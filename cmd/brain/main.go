@@ -1014,7 +1014,11 @@ func snapshotPruneLoop(ctx context.Context, life *lifecycle.Manager, interval ti
 // newer agent is always fine. Bump this by hand only when a real
 // host-agent<->brain protocol break lands (an agent older than this genuinely
 // can't serve this brain), not on every release.
-const minimumAgentVersion = "0.4.0"
+//
+// Raised to 0.18.0 for the folder pin op (#604) and the folder listing and
+// prepare ops (#657, #658): an older host-agent falls back to the weaker
+// prepare-folder re-check, which is not the guarantee this brain ships.
+const minimumAgentVersion = "0.18.0"
 
 // agentVersionAcceptable reports whether reportedVersion is new enough to
 // satisfy minimum — i.e. NOT older than it. A newer agent is always
