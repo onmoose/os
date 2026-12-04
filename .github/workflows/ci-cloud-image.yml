@@ -670,9 +670,9 @@ jobs:
           app_update_files='^(internal/lifecycle/(update|nightly|snapshot|rollback|servicemove|pinning)[^/]*\.go|internal/api/appupdate[^/]*\.go|internal/hostagent/updatetarget/|internal/hostagent/updatehold[^/]*\.go|dev/cloud/test/catalog/upnote/|dev/cloud/test/catalog-updates/|dev/cloud/cloud-assertions\.sh|dev/cloud/run-cloud-tests\.sh)'
           # The files whose change runs the access boot on a PR (#308/#660):
           # the gate, the auth, forward-auth, exposure and folder routes, the
-          # manifest flags, the hosted URL profile, host-agent's real folder
-          # ops, the lane and its fixtures.
-          access_files='^(dev/cloud/|internal/api/(api|auth|forwardauth|folders|appexposure|appfolders|install_plan|confirm|firstrun)[^_/]*\.go|internal/caddy/[^_/]*\.go|internal/lifecycle/(placement|folders|folderpins|lifecycle)[^_/]*\.go|internal/manifest/manifest\.go|internal/profile/[^_/]*\.go|internal/hostagent/)'
+          # manifest flags, the hosted URL profile, host-agent's agent handler
+          # and its folder, user and remap code, the lane and its fixtures.
+          access_files='^(dev/cloud/|internal/api/(api|auth|forwardauth|folders|appexposure|appfolders|install_plan|confirm|firstrun)[^_/]*\.go|internal/caddy/[^_/]*\.go|internal/lifecycle/(placement|folders|folderpins|lifecycle)[^_/]*\.go|internal/manifest/manifest\.go|internal/profile/[^_/]*\.go|internal/hostagent/(agent|usermgr/(folder|linux|remap))[^/]*\.go)'
           if [ "$EVENT" = "pull_request" ]; then
             # The compare API needs only `contents: read`, which this job has. The
             # PR files API would need `pull-requests: read`, and asking for it
