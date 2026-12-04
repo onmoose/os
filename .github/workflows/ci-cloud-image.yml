@@ -177,6 +177,7 @@ on:
       # upgrade and a terminal app's three flags.
       - "internal/api/api.go"
       - "internal/api/auth*.go"
+      - "internal/api/sso*.go"
       - "internal/api/forwardauth*.go"
       - "internal/api/folders*.go"
       - "internal/api/appexposure*.go"
@@ -184,6 +185,7 @@ on:
       - "internal/api/install_plan*.go"
       - "internal/api/confirm*.go"
       - "internal/api/firstrun*.go"
+      - "internal/assertion/**"
       - "internal/caddy/**"
       - "internal/lifecycle/placement*.go"
       - "internal/lifecycle/folders*.go"
@@ -226,6 +228,13 @@ on:
         description: "Boots to run, space separated (empty = the full gate list)"
         type: string
         default: ""
+      # Exercise the mirror fallback on purpose, without waiting for a runner
+      # image rollout to make the artifact mismatch. Use it with `boots: update`
+      # and `publish: false`.
+      force_qemu_mirror:
+        description: "Install QEMU from the mirror instead of the artifact (tests the fallback)"
+        type: boolean
+        default: false
       # Which brain and UI the images bake (#566, BUILD.md # Versioning).
       # `local` builds them from this commit; `released` pulls the last
       # released control plane (CONTROL_PLANE_VERSION) from ghcr by digest,
@@ -672,7 +681,7 @@ jobs:
           # the gate, the auth, forward-auth, exposure and folder routes, the
           # manifest flags, the hosted URL profile, host-agent's agent handler
           # and its folder, user and remap code, the lane and its fixtures.
-          access_files='^(dev/cloud/|internal/api/(api|auth|forwardauth|folders|appexposure|appfolders|install_plan|confirm|firstrun)[^_/]*\.go|internal/caddy/[^_/]*\.go|internal/lifecycle/(placement|folders|folderpins|lifecycle)[^_/]*\.go|internal/manifest/manifest\.go|internal/profile/[^_/]*\.go|internal/hostagent/(agent|usermgr/(folder|linux|remap))[^/]*\.go)'
+          access_files='^(dev/cloud/|internal/api/(api|auth|sso|forwardauth|folders|appexposure|appfolders|install_plan|confirm|firstrun)[^_/]*\.go|internal/assertion/[^_/]*\.go|internal/caddy/[^_/]*\.go|internal/lifecycle/(placement|folders|folderpins|lifecycle)[^_/]*\.go|internal/manifest/manifest\.go|internal/profile/[^_/]*\.go|internal/hostagent/(agent|usermgr/(folder|linux|remap))[^/]*\.go)'
           if [ "$EVENT" = "pull_request" ]; then
             # The compare API needs only `contents: read`, which this job has. The
             # PR files API would need `pull-requests: read`, and asking for it
@@ -935,6 +944,8 @@ jobs:
     # wait each (run-cloud-tests.sh VERDICT_TIMEOUT); remap is two boots. The
     # access boot allows itself up to 53 min (#598's 5-minute restart window).
     timeout-minutes: 75
+    env:
+      FORCE_QEMU_MIRROR: ${{ inputs.force_qemu_mirror }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
@@ -963,7 +974,11 @@ jobs:
         run: |
           debs="${RUNNER_TEMP}/qemu-debs"
           built_for="$(cat "${debs}/image-version" 2>/dev/null || true)"
-          if [ -n "${ImageVersion:-}" ] && [ "$built_for" = "$ImageVersion" ]; then
+          if [ "${FORCE_QEMU_MIRROR:-false}" = "true" ]; then
+            echo "FORCE_QEMU_MIRROR is set; installing QEMU from the mirror"
+            sudo apt-get update
+            sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+          elif [ -n "${ImageVersion:-}" ] && [ "$built_for" = "$ImageVersion" ]; then
             if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i "${debs}"/*.deb; then
               echo "::warning::the QEMU packages from the build job did not install; repairing the package state and using the mirror"
               sudo apt-get update
