@@ -922,6 +922,10 @@ jobs:
           if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i "${RUNNER_TEMP}"/qemu-debs/*.deb; then
             echo "::warning::the QEMU packages from the build job did not install; falling back to the mirror"
             sudo apt-get update
+            # A failed dpkg can leave dependencies half-installed, and apt then
+            # refuses the install below with "unmet dependencies". Repair that
+            # state first, then install from the mirror.
+            sudo apt-get -f install -y
             sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
           fi
           echo "kvm: $(ls -l /dev/kvm 2>/dev/null || echo 'none: test lane will use TCG')"
