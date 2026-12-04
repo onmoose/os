@@ -134,6 +134,11 @@ on:
   #                                boot proves (#630); a PR that touches it runs
   #                                that boot as well as `update`
   #   - dev/cloud/**               the lane and its in-guest assertions
+  #   - the access path: the Caddy gate, the auth, session, forward-auth,
+  #     install-plan, exposure and folder routes, the manifest flags, the hosted
+  #     URL profile and the lane's fixtures. A PR that touches them runs the
+  #     `access` boot as well as `update`, because it is the only real-Caddy
+  #     proof of the gate.
   #   - dev/control-plane/**, dev/release/ghcr-resolve.sh, Makefile
   #                                the control-plane bundle both images bake (#566)
   #   - dev/os-lock/**             the OS package lock (#560). A PR that touches
@@ -167,6 +172,24 @@ on:
       - "internal/lifecycle/servicemove*.go"
       - "internal/lifecycle/pinning*.go"
       - "internal/api/appupdate*.go"
+      # The access path the `access` boot proves (#308/#660). It is the only
+      # real-Caddy proof of the gate, the forward-auth cookies, the WebSocket
+      # upgrade and a terminal app's three flags.
+      - "internal/api/api.go"
+      - "internal/api/auth*.go"
+      - "internal/api/forwardauth*.go"
+      - "internal/api/folders*.go"
+      - "internal/api/appexposure*.go"
+      - "internal/api/appfolders*.go"
+      - "internal/api/install_plan*.go"
+      - "internal/api/confirm*.go"
+      - "internal/api/firstrun*.go"
+      - "internal/caddy/**"
+      - "internal/lifecycle/placement*.go"
+      - "internal/lifecycle/folders*.go"
+      - "internal/lifecycle/folderpins*.go"
+      - "internal/manifest/manifest.go"
+      - "internal/profile/**"
       - "dev/cloud/**"
       - "dev/os-lock/**"
       # The control-plane bundle the images bake (#566): the pull, the record
@@ -472,11 +495,15 @@ jobs:
           echo "tag ${{ github.ref_name }} matches VERSION"
 
       # The QEMU packages, downloaded ONCE here, on a fresh runner before
-      # anything else is installed, so the set is exactly what a fresh boot
-      # runner lacks. Each boot job installs them from the artifact instead of
-      # the Ubuntu mirror: with ten boot jobs at once, one slow mirror would
-      # otherwise hold up the whole run (a boot job once spent 6 min fetching
-      # these 46 MB at 135 kB/s).
+      # anything else is installed, so the set is what a fresh boot runner
+      # needs. Each boot job uses the set only when it runs the same runner
+      # image: the artifact carries the image version, and a boot job on a
+      # different version installs from the mirror instead. GitHub rolls runner
+      # images out in waves, so without that check a boot job on a newer image
+      # can fail on a dependency the build runner had and it does not.
+      # The artifact stays because, with ten boot jobs at once, one slow mirror
+      # would otherwise hold up the whole run (a boot job once spent 6 min
+      # fetching these 46 MB at 135 kB/s).
       - name: Download the QEMU packages for the boot jobs
         run: |
           set -euo pipefail
@@ -486,6 +513,7 @@ jobs:
           sudo apt-get install -y --download-only -o Dir::Cache::Archives="${debs}" qemu-system-x86 qemu-utils ovmf
           sudo rm -rf "${debs}/partial" "${debs}/lock"
           sudo chmod -R a+r "${debs}"
+          printf '%s\n' "${ImageVersion:-unknown}" > "${debs}/image-version"
           ls "${debs}" | wc -l
       - name: Upload the QEMU packages
         uses: actions/upload-artifact@v4
@@ -493,7 +521,9 @@ jobs:
           # A re-run of this job uploads again; replace, do not fail with 409.
           overwrite: true
           name: cloud-image-qemu-debs
-          path: ${{ runner.temp }}/qemu-debs/*.deb
+          path: |
+            ${{ runner.temp }}/qemu-debs/*.deb
+            ${{ runner.temp }}/qemu-debs/image-version
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
@@ -508,6 +538,7 @@ jobs:
       - name: Install QEMU + OVMF for the seeded-boot test
         run: |
           sudo DEBIAN_FRONTEND=noninteractive dpkg -i "${RUNNER_TEMP}"/qemu-debs/*.deb
+          qemu-system-x86_64 --version
           echo "kvm: $(ls -l /dev/kvm 2>/dev/null || echo 'none: test lane will use TCG')"
 
       - name: Versions
@@ -616,8 +647,9 @@ jobs:
       # under `sudo -E`, and sudo's secure_path resets PATH, so `go` on the runner's
       # PATH is invisible to the script; pass it explicitly (run-cloud-tests.sh
       # honours ${GO:-}, and -E preserves it).
-      # Which boots run. A PR boots only `update` (the updater guard, #389),
-      # unless it touches the OS package lock: a lock bump changes every package
+      # Which boots run. A PR boots `update` (the updater guard, #389), plus
+      # `app-update` when it touches that path (#630), plus `access` when it
+      # touches the access path (#308/#660). A lock bump changes every package
       # the boots stand on, so it runs the full gate list (#560). Any other run
       # takes the `boots` input or the full list. The PR's file list comes from
       # the compare API, so the checkout can stay shallow.
@@ -636,6 +668,11 @@ jobs:
           # the app update path (as in the paths filter above), the test app
           # and its catalogs, and the two lane scripts that hold the boot.
           app_update_files='^(internal/lifecycle/(update|nightly|snapshot|rollback|servicemove|pinning)[^/]*\.go|internal/api/appupdate[^/]*\.go|internal/hostagent/updatetarget/|internal/hostagent/updatehold[^/]*\.go|dev/cloud/test/catalog/upnote/|dev/cloud/test/catalog-updates/|dev/cloud/cloud-assertions\.sh|dev/cloud/run-cloud-tests\.sh)'
+          # The files whose change runs the access boot on a PR (#308/#660):
+          # the gate, the auth, forward-auth, exposure and folder routes, the
+          # manifest flags, the hosted URL profile, host-agent's real folder
+          # ops, the lane and its fixtures.
+          access_files='^(dev/cloud/|internal/api/(api|auth|forwardauth|folders|appexposure|appfolders|install_plan|confirm|firstrun)[^_/]*\.go|internal/caddy/[^_/]*\.go|internal/lifecycle/(placement|folders|folderpins|lifecycle)[^_/]*\.go|internal/manifest/manifest\.go|internal/profile/[^_/]*\.go|internal/hostagent/)'
           if [ "$EVENT" = "pull_request" ]; then
             # The compare API needs only `contents: read`, which this job has. The
             # PR files API would need `pull-requests: read`, and asking for it
@@ -643,10 +680,14 @@ jobs:
             files="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}" --jq '.files[].filename')"
             if printf '%s\n' "$files" | grep -q '^dev/os-lock/'; then
               list="$full"; why="this PR changes the OS package lock"
-            elif printf '%s\n' "$files" | grep -qE "$app_update_files"; then
-              list="update app-update"; why="this PR changes the app update path"
             else
               list="update"; why="control-plane update only"
+              if printf '%s\n' "$files" | grep -qE "$app_update_files"; then
+                list="$list app-update"; why="$why; the app update path"
+              fi
+              if printf '%s\n' "$files" | grep -qE "$access_files"; then
+                list="$list access"; why="$why; the access path"
+              fi
             fi
           else
             list="${BOOTS_INPUT:-$full}"; why="full gate list or the boots input"
@@ -905,13 +946,14 @@ jobs:
           ref: ${{ inputs.ref || '' }}
 
       # QEMU + UEFI firmware for the boot lane (run-cloud-tests.sh), from the
-      # packages the build job downloaded. dpkg, not apt: given local files
-      # whose versions are also in the mirror, apt downloads them again. If
-      # the runner image moved since the build job ran and the set no longer
-      # fits, dpkg fails and the step falls back to the mirror. Each
-      # matrix job is its own ubuntu-24.04 runner, which exposes /dev/kvm the
-      # way the single job did; the lane uses KVM when present and falls back
-      # to TCG otherwise (slower, still correct). The line below shows which.
+      # packages the build job downloaded. The artifact names the runner image
+      # it was built on; use it only when this job runs the same image, because
+      # GitHub rolls runner images out in waves and a mismatch leaves
+      # dependencies missing. On a mismatch install from the mirror. Even on a
+      # match, a failed dpkg can leave the package state broken, so repair it
+      # before the mirror fallback. Each matrix job is its own ubuntu-24.04
+      # runner, which exposes /dev/kvm the way the single job did; the lane uses
+      # KVM when present and falls back to TCG otherwise (slower, still correct).
       - name: Download the QEMU packages
         uses: actions/download-artifact@v4
         with:
@@ -919,15 +961,21 @@ jobs:
           path: ${{ runner.temp }}/qemu-debs
       - name: Install QEMU + OVMF
         run: |
-          if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i "${RUNNER_TEMP}"/qemu-debs/*.deb; then
-            echo "::warning::the QEMU packages from the build job did not install; falling back to the mirror"
+          debs="${RUNNER_TEMP}/qemu-debs"
+          built_for="$(cat "${debs}/image-version" 2>/dev/null || true)"
+          if [ -n "${ImageVersion:-}" ] && [ "$built_for" = "$ImageVersion" ]; then
+            if ! sudo DEBIAN_FRONTEND=noninteractive dpkg -i "${debs}"/*.deb; then
+              echo "::warning::the QEMU packages from the build job did not install; repairing the package state and using the mirror"
+              sudo apt-get update
+              sudo apt-get -f install -y
+              sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+            fi
+          else
+            echo "the QEMU packages were built for runner image '${built_for:-unknown}', this job is on '${ImageVersion:-unknown}'; installing from the mirror"
             sudo apt-get update
-            # A failed dpkg can leave dependencies half-installed, and apt then
-            # refuses the install below with "unmet dependencies". Repair that
-            # state first, then install from the mirror.
-            sudo apt-get -f install -y
             sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
           fi
+          qemu-system-x86_64 --version
           echo "kvm: $(ls -l /dev/kvm 2>/dev/null || echo 'none: test lane will use TCG')"
 
       # Absolute path to the runner's go, for the host-side assertion mint
