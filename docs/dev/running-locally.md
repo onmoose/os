@@ -179,6 +179,27 @@ first run the **Setup** page asks you to create the first admin and shows a
 recovery code once — save it. Then install **Whoami** from the catalog and
 watch it appear as `running`.
 
+### Store apps: `make dev APP=<id>`
+
+`make dev APP=<id>` (or `APPS="<id> <id>"`) boots the dev stack with those apps from a store checkout (`STORE=../store` by default) instead of the live catalog. It is the same as `make dev-app APP=<id>`, which stays for the name in older docs. Use it for an app that is not published yet, such as one in an open store PR: check out that branch in the store checkout first.
+
+### A hosted box: `make dev HOSTED=1`
+
+`make dev HOSTED=1` runs the same stack as a hosted box (`../specs/ENVIRONMENT.md`). Add `APP=<id>` to seed a store app, as above. The dashboard is at `http://devbox.onmoose.io` and each app at `http://<slug>.devbox.onmoose.io`, both served by the dev Caddy on `:80`. Use it to try what only hosted does: the portal sign-in, the forward-auth gate in front of each app, and terminal apps (`../specs/TERMINAL_APPS.md`).
+
+```bash
+make dev HOSTED=1 APP=opencode
+make dev-login        # in a second terminal: prints a one-time sign-in URL
+```
+
+- **Sign-in.** On a real box the portal signs the owner in (`GET /_moose/sso`). Here `dev/cloud/mkassertion` plays the portal. The first run makes a key pair in `.dev/state-hosted/hosted/portal.key` and writes a seed with its public key. `make dev-login` signs a fresh token each time, and each URL works once. The owner is `owner`, an admin.
+- **Confirming a protected change.** Adding a user or changing SSH asks the owner to confirm, and the dashboard sends you to the real portal at `mooseos.com` for it, which cannot sign for a dev box. Copy that whole address from the browser and run `make dev-login CONFIRM='<address>'`. The URL it prints carries the confirm challenge back to the box, and the change goes through.
+- **Names.** `/etc/hosts` has no wildcards, so the dashboard and each app need a line. The first run checks them and prints the line to add, such as `echo '127.0.0.1 devbox.onmoose.io opencode.devbox.onmoose.io' | sudo tee -a /etc/hosts`. The check uses the app id as the slug.
+- **Plain http.** A hosted box hands out `https://` links. The dev Caddy has no cert, so the stack sets `MOOSE_DEV_PLAIN_HTTP=1` and the brain hands out `http://` links instead. A real box never sets it.
+- **Caddy dials this machine.** The dashboard route and the forward-auth check go from the Caddy container to the brain (`:8080`) and Vite (`:5173`, which listens on every address in this mode). On Linux the address is the `moose-ingress` gateway; on Docker Desktop it is `host.docker.internal`. If every page is a `502` with `i/o timeout` in `docker logs moose-caddy`, a host firewall is dropping traffic from Docker. Let the `moose-ingress` bridge in: `sudo iptables -I INPUT -i br-$(docker network inspect moose-ingress -f '{{.Id}}' | cut -c1-12) -p tcp -m multiport --dports 8080,5173 -j ACCEPT`. The rule is gone after a reboot.
+- **A fake home.** The fake host-agent hands out `.dev/state-hosted/home` as every user's home (`MOOSE_DEV_HOME`), so a terminal app's Projects folder is there, never in your real home.
+- **Its own state.** The state dir is `.dev/state-hosted`, apart from the appliance one. The brain freezes the box id on first boot, so to change `BOX=` or start over, run `make clean HOSTED=1`.
+
 ## How the pieces talk
 
 ```
@@ -225,6 +246,8 @@ Override defaults with env vars: `MOOSE_LISTEN`, `MOOSE_STATE_DIR`, `MOOSE_CATAL
 
 Two of those are about the catalog and are easy to mix up. `MOOSE_CATALOG_CACHE_DIR` is where proxied icons and screenshots land — never the catalog itself, which the brain holds in memory and re-fetches (`../specs/APP_STORE.md` # Failure modes). `MOOSE_CATALOG_FILE` is a local snapshot the brain reads once at startup and never writes back, for working without a reachable catalog service; `make dev-app` sets it for you. A real box sets neither by hand.
 
+`make dev-app` also sets `MOOSE_DEV_ALLOW_HOSTED_ONLY=1`. The dev stack runs the appliance profile, and there the brain refuses a `hosted_only` app with a `409`. That covers every terminal app (`../specs/TERMINAL_APPS.md`). The switch skips only that refusal, so a curator can boot such an app. `personal_only` is still enforced, and `owner_only` changes nothing off hosted, so the app's route has no box login in front of it. The WebSocket through the forward-auth gate is proven by the cloud `access` boot instead (`hosted-boot-proof.md`). A real box never sets it.
+
 `MOOSE_TRUSTED_PROXIES` is the one with a security consequence: it lists the proxies (comma-separated IPs or CIDRs) whose `X-Forwarded-For` the brain will believe when deriving the client IP its per-IP throttles key on (`BRAIN_UI_PROTOCOL.md` # Rate limiting & abuse). Leave it unset and it defaults to loopback plus Docker's bridge pool (`127.0.0.0/8`, `::1/128`, `172.16.0.0/12`) — deliberately **not** all the private ranges, because a trusted hop is skipped during the chain walk, so trusting `192.168.0.0/16` or `10.0.0.0/8` would make every LAN client resolve to Caddy's address and share one throttle bucket. Set it to the empty string to ignore the header entirely and key on the peer address. A value that doesn't parse stops the brain at startup rather than silently falling back.
 
 **Why `fake-shadow.json` exists.** The password lives on the host-agent side, never in the brain (`AUTH.md` # Password storage — the brain calls `verify_password` on every login). The *real* host-agent persists it in `/etc/shadow`; the *fake* one used by `make dev` would otherwise keep it in an in-memory map that dies with the process. Because the brain's SQLite persists the user **and** session rows across a restart, that asymmetry produced a confusing bug: restart the stack, clear cookies, log in again, and the password was rejected even though the account still existed (the session cookie had masked it — a kept cookie skips the password re-check). Backing the fake maps with `fake-shadow.json` under `MOOSE_STATE_DIR` makes dev accounts survive a restart, matching the real agent. Set `MOOSE_STATE_DIR` and the fake agent picks it up automatically (the dev stack exports it); leave it unset and the fake stays purely in-memory.
@@ -233,7 +256,7 @@ Two of those are about the catalog and are easy to mix up. `MOOSE_CATALOG_CACHE_
 
 ```bash
 make clean        # stop the dev Caddy, remove moose app containers + networks,
-                  # wipe .dev/state
+                  # wipe .dev/state (make clean HOSTED=1 wipes .dev/state-hosted)
 ```
 
 ## Running host-agent-real

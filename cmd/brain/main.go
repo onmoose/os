@@ -164,6 +164,19 @@ func main() {
 	dock := lifecycle.NewCLIDocker()
 	life := lifecycle.NewManager(st, cat, host, cd, dock, bus, cfg.stateDir)
 	life.SetOfflineInstall(cfg.offlineInstall)
+	// make dev-app sets MOOSE_DEV_ALLOW_HOSTED_ONLY so a curator can boot a
+	// hosted_only app (a terminal app) on the appliance profile. A real box
+	// never sets it.
+	if cfg.devAllowHostedOnly {
+		slog.Warn("dev: hosted_only apps may be installed on this box (MOOSE_DEV_ALLOW_HOSTED_ONLY)")
+	}
+	life.SetAllowHostedOnly(cfg.devAllowHostedOnly)
+	// make dev HOSTED=1 sets MOOSE_DEV_PLAIN_HTTP: its dev Caddy serves the
+	// hosted names on :80 only, so the links the box hands out must be http.
+	if envBool("MOOSE_DEV_PLAIN_HTTP", false) {
+		slog.Warn("dev: hosted URLs use plain http (MOOSE_DEV_PLAIN_HTTP)")
+		profile.UseHTTPForDev()
+	}
 	// On hosted, per-app routes and surfaced URLs use the public
 	// "<slug>.<box-id>.onmoose.io" scheme instead of "<slug>.local"
 	// (ENVIRONMENT.md # Networking & discovery), and the resolved profile also
@@ -450,6 +463,7 @@ func main() {
 	// leaves them empty and keeps its open-on-empty-box /setup.
 	srv := api.NewServer(st, cat, life, bus, authMgr, host, auditor, healthMgr, live, applogs)
 	srv.SetEnvironment(prof, boxID, assertionKey)
+	srv.SetAllowHostedOnly(cfg.devAllowHostedOnly)
 	srv.SetTrustedProxies(trustedProxies(cfg.trustedProxies))
 	// Same dir EnsureControlPlane reconciles from (above), so the UI image
 	// GET /api/v1/system/version reports is the one the box converges to.
@@ -531,7 +545,7 @@ func fatal(msg string, args ...any) {
 }
 
 // boxMetaStore is the brain's consumer-side slice of the store the hosted-seed
-// ingestion needs (CLAUDE.md: interfaces live with the consumer). *store.Store
+// ingestion needs (AGENTS.md: interfaces live with the consumer). *store.Store
 // satisfies it; tests pass a fake to drive each branch without a real database.
 type boxMetaStore interface {
 	GetBoxMeta(key string) (string, error)
@@ -691,6 +705,7 @@ type config struct {
 	healthPollPeriod       time.Duration
 	notifyPrunePeriod      time.Duration
 	offlineInstall         bool
+	devAllowHostedOnly     bool
 	profilePath            string
 	seedPath               string
 	acmeDNSEndpoint        string
@@ -738,6 +753,9 @@ func loadConfig() config {
 		// failure (CONTROL_PLANE.md # First-boot brain bootstrap). Off by default —
 		// a box with a registry pulls and verifies against it.
 		offlineInstall: envBool("MOOSE_OFFLINE_INSTALL", false),
+		// Only make dev-app sets this: it lets the appliance-profile dev box
+		// install a hosted_only app, so a terminal app can be curated there.
+		devAllowHostedOnly: envBool("MOOSE_DEV_ALLOW_HOSTED_ONLY", false),
 		// Environment-profile marker (ENVIRONMENT.md # How the profile is realized).
 		// The image stamps /etc/moose/profile; the path is overridable for tests and
 		// `make dev`, where no marker exists and the brain defaults to appliance.
@@ -1030,7 +1048,7 @@ func versionCore(v string) string {
 }
 
 // agentStatusReader is the slice of the host client the version check needs — a
-// single GET /v1/system/status read. Consumer-side interface (CLAUDE.md) so
+// single GET /v1/system/status read. Consumer-side interface (AGENTS.md) so
 // checkAgentVersion is unit-testable with a fake host-agent reporting a chosen
 // agent_version; *hostclient.Client satisfies it.
 type agentStatusReader interface {
@@ -1057,6 +1075,10 @@ type agentStatusReader interface {
 // (like disk-full / brain-db-corrupt — allowlisted in the spec but not yet
 // sourced), so the fan-out is a no-op until that entry lands; see the progress
 // entry for why wiring it is a separate, deferred step.
+//
+// The same read also reconciles folder-pin-unsupported (#604): a host-agent
+// with no folder pin op omits SystemStatus.FolderPins, so the brain warns that
+// the box needs an OS update even though folder apps keep running.
 func checkAgentVersion(ctx context.Context, host agentStatusReader, healthMgr *health.Manager, auditor *audit.Recorder, notifier *notify.Notifier, bus *events.Bus) {
 	c, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -1077,6 +1099,20 @@ func checkAgentVersion(ctx context.Context, host agentStatusReader, healthMgr *h
 		}
 	} else if healthMgr.Clear("version-mismatch", "") {
 		cleared = []health.IssueKey{{ID: "version-mismatch"}}
+	}
+
+	// A host-agent with no POST /v1/folders/pin cannot pin a folder source by
+	// inode (#604). Folder apps still run through the prepare-folder re-check,
+	// but a symlink swapped in between two starts can still win. The same
+	// status read is the handshake, so this is 1-shot like the version check.
+	if !status.FolderPins {
+		details := "The system agent on this box is too old to lock a folder app's folder to the folder itself. Folder apps still work, but until the box updates, another app on the box could point one at a different folder. The update runs by itself; if this stays, check the box's internet connection."
+		if healthMgr.Raise("folder-pin-unsupported", "", details) {
+			raised = append(raised, health.IssueKey{ID: "folder-pin-unsupported"})
+			slog.Warn("version check: host-agent cannot pin folder sources; folder apps keep the older re-check")
+		}
+	} else if healthMgr.Clear("folder-pin-unsupported", "") {
+		cleared = append(cleared, health.IssueKey{ID: "folder-pin-unsupported"})
 	}
 	emitHealthTransitions(ctx, auditor, bus, raised, cleared)
 	emitHealthNotifications(notifier, healthMgr, raised, cleared)
@@ -1105,7 +1141,7 @@ func versionCheckPollLoop(ctx context.Context, host agentStatusReader, healthMgr
 const dbIntegrityCheckPeriod = 6 * time.Hour
 
 // integrityChecker is the consumer-side seam for the store's PRAGMA
-// integrity_check (CLAUDE.md: interfaces live with the consumer). *store.Store
+// integrity_check (AGENTS.md: interfaces live with the consumer). *store.Store
 // satisfies it; tests pass a fake to drive each branch without a real database.
 type integrityChecker interface {
 	IntegrityCheck() (string, error)
@@ -1169,7 +1205,7 @@ const (
 
 // restartCountReader is the brain's consumer-side slice of the Docker seam:
 // just the per-instance restart counts the loop detector needs.
-// lifecycle.DockerDriver satisfies it; tests pass a fake (CLAUDE.md:
+// lifecycle.DockerDriver satisfies it; tests pass a fake (AGENTS.md:
 // consumer-side interfaces).
 type restartCountReader interface {
 	RestartCounts(ctx context.Context) (map[string]int, error)

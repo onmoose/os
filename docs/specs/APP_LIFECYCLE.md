@@ -34,6 +34,8 @@ The Docker HTTP API (via the socket proxy) is used directly only for things the 
 ├── manifest.yml              # author's, verbatim
 ├── compose.yml               # author's, verbatim
 ├── compose.override.yml      # moose-generated, regenerated on update
+├── compose.pins.yml          # moose-generated folder pins, merged after the override (#604)
+├── folder-pins.json          # what moose-folder-pins.service restores at boot (#604)
 ├── .env                      # moose-injected variables
 ├── manifest.yml.prev         # the previous generation an update keeps (# update + rollback):
 ├── compose.yml.prev          #   copies of the four files above as they were before the
@@ -135,6 +137,8 @@ The brain-generated `compose.override.yml` applies isolation and appliance behav
 - The `moose-app-<id>` network is created with `internal: true` if `permissions.internet: false`.
 
 The override **does not** touch images, env, command, entrypoint, healthcheck, ports, depends_on. It is purely additive-isolation, not a rewrite.
+
+**`compose.pins.yml` is the folder-source companion.** It is generated before every `compose up` and `compose create` and merged after the override, so a `volumes` entry with the same container target replaces the override's real path with a pinned path. It carries only folder-source volumes; every other key still comes from the override. The override is never rewritten for a pin, so update, rollback and source detection keep reading the real path (`APP_ISOLATION.md` # Folder source pins, #604).
 
 ## Locked: admission policy
 
@@ -250,7 +254,7 @@ Built in #631 (`internal/lifecycle/update.go`), in this order:
 
 The order is set by the snapshot (#347, `UPDATES.md` # Pre-update snapshot # As built): it needs the app stopped, and it reads the manifest **on disk** to find the data volumes. So the old version stops at step 6, after the pull (the downtime is only the switch, not the download), the snapshot comes next, and nothing new is written before it.
 
-**The folder binds of step 8** (#633) keep the host path the old override binds for every folder both versions declare, so an update binds exactly the source the installer elected. Only an update the owner allowed (`UPDATES.md` # Who gets prompted # As built (#633)) can change them: a folder the new version adds is bound with the install default (the owner's own folder for a personal app, the household's shared folder for a household app, the manifest's `default` subfolder for `pick-subfolder`) and made ready the way install does it (`prepareFolderSources`), and a `pick-subfolder` folder that becomes `whole` binds the whole folder from the same source.
+**The folder binds of step 8** (#633) keep the host path the old override binds for every folder both versions declare, so an update binds exactly the source the installer elected. Only an update the owner allowed (`UPDATES.md` # Who gets prompted # As built (#633)) can change them: a folder the new version adds is bound with the install default (the owner's own folder for a personal app, the household's shared folder for a household app, the manifest's `default` subfolder for `pick-subfolder`) and made ready the way install does it (`prepareFolderSources`), and a `pick-subfolder` folder that becomes `whole` binds the whole folder from the same source. Since #657 (#655) `scope` means nothing, so the `whole` case is gone: a folder both versions declare always keeps its bind, a new required folder (or a skipped one that became required) gets its suggestion, a new optional one is left off, and the extra folders are kept while the new version declares `extra_folders` (`UPDATES.md` # What an allowed update turns on).
 
 **The network of step 8** (#633). Docker cannot change the `--internal` flag of a network that exists, so when the flag of `moose-app-<id>` does not match the new version's `internet` permission (in either direction), the brain takes the containers on it now off it (Caddy), removes it, creates it with the new flag, puts them back, and makes the app's stopped containers again from the files on disk with `docker compose create --force-recreate`. That is needed because a container on a removed network cannot start, and compose does not see the change; `create` keeps their anonymous volumes and starts nothing. `update.json` records it first (`network_remade`), and a rollback, after it puts the previous files back, makes the network and the containers again for the old version's flag.
 

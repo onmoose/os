@@ -428,6 +428,20 @@ components:
             type: string
           type: object
       type: object
+    AppExtraFolderDTO:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        source:
+          type: string
+      required:
+        - name
+        - source
+        - path
+      type: object
     AppFit:
       additionalProperties: false
       properties:
@@ -469,6 +483,94 @@ components:
         - state
         - box_memory_bytes
         - free_memory_bytes
+      type: object
+    AppFolderDTO:
+      additionalProperties: false
+      properties:
+        folder:
+          type: string
+        mode:
+          type: string
+        optional:
+          type: boolean
+        path:
+          type: string
+        scope:
+          type: string
+        skipped:
+          type: boolean
+        source:
+          type: string
+        sources:
+          $ref: "#/components/schemas/FolderSources"
+        subfolder_default:
+          type: string
+      required:
+        - folder
+        - mode
+        - scope
+        - optional
+        - sources
+        - skipped
+      type: object
+    AppFoldersDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AppFoldersDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        can_change:
+          type: boolean
+        extra_folders:
+          items:
+            $ref: "#/components/schemas/AppExtraFolderDTO"
+          type:
+            - array
+            - "null"
+        extra_folders_mode:
+          type: string
+        folders:
+          items:
+            $ref: "#/components/schemas/AppFolderDTO"
+          type:
+            - array
+            - "null"
+        scope:
+          type: string
+      required:
+        - scope
+        - can_change
+        - folders
+        - extra_folders
+      type: object
+    AppFoldersUpdateBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AppFoldersUpdateBody.json
+          format: uri
+          readOnly: true
+          type: string
+        extra_folders:
+          items:
+            $ref: "#/components/schemas/ExtraFolderElection"
+          type:
+            - array
+            - "null"
+        folders:
+          items:
+            $ref: "#/components/schemas/FolderElection"
+          type:
+            - array
+            - "null"
+      required:
+        - folders
       type: object
     AppSecretDTO:
       additionalProperties: false
@@ -773,6 +875,12 @@ components:
         ai_bindings:
           items:
             $ref: "#/components/schemas/AIBindingBody"
+          type:
+            - array
+            - "null"
+        extra_folders:
+          items:
+            $ref: "#/components/schemas/ExtraFolderElection"
           type:
             - array
             - "null"
@@ -1149,17 +1257,69 @@ components:
         - description
         - required
       type: object
+    ExtraFolderElection:
+      additionalProperties: false
+      properties:
+        new:
+          type: boolean
+        path:
+          type: string
+        source:
+          type: string
+      required:
+        - path
+      type: object
     FolderElection:
       additionalProperties: false
       properties:
         folder:
           type: string
+        new:
+          type: boolean
+        path:
+          type: string
+        skip:
+          type: boolean
         source:
           type: string
         subfolder:
           type: string
       required:
         - folder
+      type: object
+    FolderEntryDTO:
+      additionalProperties: false
+      properties:
+        made_by_moose:
+          type: boolean
+        missing:
+          type: boolean
+        name:
+          type: string
+      required:
+        - name
+      type: object
+    FolderListDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/FolderListDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        folders:
+          items:
+            $ref: "#/components/schemas/FolderEntryDTO"
+          type:
+            - array
+            - "null"
+        truncated:
+          type: boolean
+      required:
+        - folders
+        - truncated
       type: object
     FolderSources:
       additionalProperties: false
@@ -1475,6 +1635,7 @@ components:
           enum:
             - needs-remap
             - too-big
+            - hosted-only
           type: string
         version:
           type: string
@@ -1512,6 +1673,8 @@ components:
           type: string
         mode:
           type: string
+        optional:
+          type: boolean
         scope:
           type: string
         sources:
@@ -1522,6 +1685,7 @@ components:
         - folder
         - mode
         - scope
+        - optional
         - sources
       type: object
     InstallPlanFootprint:
@@ -1568,6 +1732,8 @@ components:
           type:
             - array
             - "null"
+        extra_folders:
+          type: string
         folders:
           items:
             $ref: "#/components/schemas/InstallPlanFolder"
@@ -1606,6 +1772,8 @@ components:
             - restricted
             - public
           type: string
+        exposure_locked:
+          type: boolean
         icon_glyph:
           type: string
         icon_url:
@@ -3594,6 +3762,59 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Set an app's access mode — restricted (owner-only) or public (hosted; owner or admin)
+  /api/v1/apps/{id}/folders:
+    get:
+      operationId: get-app-folders
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppFoldersDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read the folders an app uses and where they point (owner or admin)
+    put:
+      operationId: update-app-folders
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppFoldersUpdateBody"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          description: Accepted
+        "204":
+          description: Nothing changed, so no job was started
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Change the folders an app uses (job; the owner of a personal app, an admin for a household app)
   /api/v1/apps/{id}/mail-binding:
     put:
       operationId: set-app-mail-binding
@@ -4360,6 +4581,42 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Identity of the current session
+  /api/v1/me/folders:
+    get:
+      operationId: list-my-folders
+      parameters:
+        - description: personal (your home) or shared (the household's shared folders)
+          explode: false
+          in: query
+          name: source
+          schema:
+            default: personal
+            description: personal (your home) or shared (the household's shared folders)
+            enum:
+              - personal
+              - shared
+            type: string
+        - description: The folder to list, relative to the top, such as Documents/Taxes. Empty lists the top.
+          explode: false
+          in: query
+          name: path
+          schema:
+            description: The folder to list, relative to the top, such as Documents/Taxes. Empty lists the top.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FolderListDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: One level of the caller's own folders, for the folder chooser
   /api/v1/me/password:
     post:
       operationId: change-my-password

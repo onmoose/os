@@ -230,6 +230,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/{id}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the folders an app uses and where they point (owner or admin) */
+        get: operations["get-app-folders"];
+        /** Change the folders an app uses (job; the owner of a personal app, an admin for a household app) */
+        put: operations["update-app-folders"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/{id}/mail-binding": {
         parameters: {
             query?: never;
@@ -768,6 +786,23 @@ export interface paths {
         };
         /** Identity of the current session */
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One level of the caller's own folders, for the folder chooser */
+        get: operations["list-my-folders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1410,6 +1445,11 @@ export interface components {
                 [key: string]: string;
             };
         };
+        AppExtraFolderDTO: {
+            name: string;
+            path: string;
+            source: string;
+        };
         AppFit: {
             /** Format: int64 */
             box_cores?: number;
@@ -1428,6 +1468,40 @@ export interface components {
             state: "fits" | "tight" | "too-big";
             too_big_cpu?: boolean;
             too_big_memory?: boolean;
+        };
+        AppFolderDTO: {
+            folder: string;
+            mode: string;
+            optional: boolean;
+            path?: string;
+            scope: string;
+            skipped: boolean;
+            source?: string;
+            sources: components["schemas"]["FolderSources"];
+            subfolder_default?: string;
+        };
+        AppFoldersDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AppFoldersDTO.json
+             */
+            readonly $schema?: string;
+            can_change: boolean;
+            extra_folders: components["schemas"]["AppExtraFolderDTO"][] | null;
+            extra_folders_mode?: string;
+            folders: components["schemas"]["AppFolderDTO"][] | null;
+            scope: string;
+        };
+        AppFoldersUpdateBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AppFoldersUpdateBody.json
+             */
+            readonly $schema?: string;
+            extra_folders?: components["schemas"]["ExtraFolderElection"][] | null;
+            folders: components["schemas"]["FolderElection"][] | null;
         };
         AppSecretDTO: {
             name: string;
@@ -1567,6 +1641,7 @@ export interface components {
         };
         ConfigStruct: {
             ai_bindings?: components["schemas"]["AIBindingBody"][] | null;
+            extra_folders?: components["schemas"]["ExtraFolderElection"][] | null;
             fields?: {
                 [key: string]: string;
             };
@@ -1747,10 +1822,33 @@ export interface components {
             required: boolean;
             title: string;
         };
+        ExtraFolderElection: {
+            new?: boolean;
+            path: string;
+            source?: string;
+        };
         FolderElection: {
             folder: string;
+            new?: boolean;
+            path?: string;
+            skip?: boolean;
             source?: string;
             subfolder?: string;
+        };
+        FolderEntryDTO: {
+            made_by_moose?: boolean;
+            missing?: boolean;
+            name: string;
+        };
+        FolderListDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/FolderListDTO.json
+             */
+            readonly $schema?: string;
+            folders: components["schemas"]["FolderEntryDTO"][] | null;
+            truncated: boolean;
         };
         FolderSources: {
             household: components["schemas"]["SourceMenu"];
@@ -1878,7 +1976,7 @@ export interface components {
             scope_default: string;
             scope_options: string[] | null;
             /** @enum {string} */
-            unavailable?: "needs-remap" | "too-big";
+            unavailable?: "needs-remap" | "too-big" | "hosted-only";
             version: string;
         };
         InstallPlanExisting: {
@@ -1890,6 +1988,7 @@ export interface components {
         InstallPlanFolder: {
             folder: string;
             mode: string;
+            optional: boolean;
             scope: string;
             sources: components["schemas"]["FolderSources"];
             subfolder_default?: string;
@@ -1910,6 +2009,7 @@ export interface components {
         };
         InstallPlanPermissions: {
             devices: string[] | null;
+            extra_folders?: string;
             folders: components["schemas"]["InstallPlanFolder"][] | null;
             gpu: boolean;
             internet: boolean;
@@ -1926,6 +2026,7 @@ export interface components {
             auto_update: boolean;
             /** @enum {string} */
             exposure: "restricted" | "public";
+            exposure_locked?: boolean;
             icon_glyph?: string;
             icon_url?: string;
             id: string;
@@ -3274,6 +3375,79 @@ export interface operations {
             };
         };
     };
+    "get-app-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppFoldersDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-app-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppFoldersUpdateBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Nothing changed, so no job was started */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "set-app-mail-binding": {
         parameters: {
             query?: never;
@@ -4357,6 +4531,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-my-folders": {
+        parameters: {
+            query?: {
+                /** @description personal (your home) or shared (the household's shared folders) */
+                source?: "personal" | "shared";
+                /** @description The folder to list, relative to the top, such as Documents/Taxes. Empty lists the top. */
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderListDTO"];
                 };
             };
             /** @description Error */

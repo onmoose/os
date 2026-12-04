@@ -115,6 +115,8 @@ health_probe: /healthz                # optional; enables the "responding" check
 service_user: false                   # optional; default false. Dedicated non-root identity for folderless apps. See below.
 root_setup: false                     # optional; default false. The image's entrypoint needs root powers at start. Folderless only. See below.
 image_user: false                     # optional; default false. Run as the user the image already sets. Folderless only. See below.
+personal_only: false                  # optional; default false. Never a household instance. See below.
+hosted_only: false                    # optional; default false. Runs only on the hosted profile. See below.
 ```
 
 **`id` and `preferred_slugs`** must be strict kebab-case — lowercase alphanumerics joined by single internal hyphens (`home-assistant` ✓; `whoami-`, `-x`, `who--ami`, `xn--y`, `Foo` ✗). This keeps the `<slug>--<user>` personal-instance scheme parseable (`DASHBOARD.md` # instance naming): no leading/trailing hyphen and no `--` run (which would collide with the owner separator and also covers the reserved `xn--` prefix). Catalog CI and the manifest parser both reject violations.
@@ -184,6 +186,21 @@ The rules:
 **Versioning.** Like `root_setup`, an optional field with a default that keeps today's behaviour, so `manifest_version` stays `1`. A brain that does not model it ignores it and installs the app in the default tier, where it fails at start as it does today. The catalog must not offer such an app to a box that cannot run it.
 
 **Status.** Built (#537): parsed, the refusals above run at install and in `moose manifest check`, and on a remapped box the brain picks the image tier. Both images turn the remap on (#530), so a new box accepts an `image_user` app, and a box built before that refuses it.
+
+**`personal_only`** declares that the app can only be installed **just for one person**, never as a household instance (#660). A terminal app needs it (`TERMINAL_APPS.md` # Security and access): git refuses a repo whose owner is not the user running it ("dubious ownership"), and the logins the agent keeps belong to one person. The rules:
+
+- **The install plan offers "Just for me" only**, to an admin too: `scope_options` is `["personal"]` (`BRAIN_UI_PROTOCOL.md` # install-plan). An install that asks for no scope is personal, although an admin's default is household.
+- **A household install is refused** with `409`, audited, and `lifecycle.Install` refuses it again as the backstop.
+- **An update that adds it to a household instance** is `blocked` (`UPDATES.md` # 4), with a sentence that says to install the app again just for you.
+
+**`hosted_only`** declares that the app runs **only on the hosted profile** (`ENVIRONMENT.md`, #660). The appliance puts no box login in front of an app, so an app that is an open shell must not run there. The rules:
+
+- **The store hides it on the appliance** through the catalog service's environment filter: the catalog lists the app for `hosted` only (`APP_STORE.md` # Apps this box cannot run). The box reads no extra field for it.
+- **A direct link still loads**, and its install plan carries `unavailable: "hosted-only"`, so the page shows a sentence in place of Install.
+- **The install is refused** off hosted with `409`, audited, and `lifecycle.Install` refuses it again. An update that adds it on the appliance is `blocked`.
+- **One exception, for curation only.** `make dev-app` sets `MOOSE_DEV_ALLOW_HOSTED_ONLY`, so the dev stack (the appliance profile) can install the app and a curator can boot it. It turns off only this rule. `dev/running-locally.md` has the details. A real box never sets it.
+
+Both are the snake_case boolean style of `service_user` and `root_setup`. **Door-2 synthetic manifests never set them.** **Versioning:** optional fields with a default that keeps today's behaviour, so `manifest_version` stays `1`. A brain from before #660 does not model them and ignores them, so it would install such an app as a household app, or on the appliance. The catalog holds such an app back until the boxes run a brain that reads them. A terminal app is held back anyway: it binds `projects`, which a brain from before #657 refuses. **Status:** built (#660).
 
 ### B2. Resources (recommended, never a limit)
 
@@ -305,7 +322,7 @@ mail:
   optional: true       # the app must run fine unbound (email features off)
 ```
 
-When the instance is bound to a provider, the brain injects `MOOSE_MAIL_HOST/_PORT/_USER/_PASSWORD/_FROM/_ENCRYPTION` plus a Symfony-style `MOOSE_MAIL_DSN`; unbound, **nothing is injected**. The compose maps the vars app-defined as usual, with a default for the unbound case so absence degrades to the app's own "email off" mode:
+When the instance is bound to a provider, the brain injects `MOOSE_MAIL_HOST/_PORT/_USER/_PASSWORD/_FROM/_ENCRYPTION` plus a Symfony-style `MOOSE_MAIL_DSN`; unbound, the provider lines are not injected (an app that declares `mail.env` still gets its own vars, see below). The compose maps the vars app-defined as usual, with a default for the unbound case so absence degrades to the app's own "email off" mode:
 
 ```yaml
 # inside the app's docker-compose.yml (Kimai)
@@ -313,6 +330,22 @@ environment:
   MAILER_URL: "${MOOSE_MAIL_DSN:-null://null}"
   MAILER_FROM: "${MOOSE_MAIL_FROM:-kimai@example.com}"
 ```
+
+**Enum-style config a compose gate can't reach (`mail.env`).** Some apps take a mail setting as a *boot-validated enum*, not a boolean or free string. Twenty's `EMAIL_DRIVER` is `logger` | `smtp` and rejects empty; vaultwarden's `SMTP_SECURITY` is `off` | `starttls` | `force_tls`, whose tokens differ from moose's `none`/`starttls`/`tls`. Compose `environment:` interpolation can substitute, default (`:-`), or test presence (`:+`), but it cannot *remap* one enum's tokens onto another's. The established `${MOOSE_MAIL_HOST:+…}` gate expands to the empty string on an unbound box, which boot-rejects the enum. So the manifest declares the mapping and the brain resolves the final token in Go. It stamps the token into the `.env` under the app's own name, with no `MOOSE_` indirection, the same direct-stamp convention `config:` uses (# D4, `DECISIONS.md` 2026-11-12):
+
+```yaml
+mail:
+  optional: true
+  env:
+    EMAIL_DRIVER:                                    # twenty: is a provider bound?
+      from: bound                                    # domain: bound | unbound
+      map: { bound: smtp, unbound: logger }
+    SMTP_SECURITY:                                   # vaultwarden: the provider's mode
+      from: encryption                               # domain: none | starttls | tls (unbound ⇒ none)
+      map: { none: "off", starttls: starttls, tls: force_tls }
+```
+
+Each entry's `from` names a mail-state domain: `bound` (whether any provider is bound) or `encryption` (the bound provider's mode, treated as `none` when unbound). `map` must cover that domain exactly: every value, none extra, so resolution never hits an undeclared token. The var name is validated like a config `app_env` (uppercase identifier, never the `MOOSE_` prefix or a loader/runtime var). It may not also be a config `app_env`, because the config value would win over the `.env` line. A token must be a single word of letters, digits, or `_ . : + -`, so the `.env` line and compose substitution pass it through unchanged. **Unlike the rest of `MOOSE_MAIL_*`, these vars are stamped in *both* states:** unbound resolves the `unbound`/`none` tokens, so the enum is always present and valid and the app never boot-rejects on an empty value. The app's compose passes the resolved value straight through (`EMAIL_DRIVER: ${EMAIL_DRIVER}`), with no remap, because the brain already did it.
 
 v1 admits only `optional: true` — an app that *can't* run unbound (`optional: false` or a bare `mail: {}`) is rejected at parse, because a box with no registered providers couldn't install it. Required-mail semantics (blocking install until a provider is picked) is a possible later loosening; declare-and-degrade is the v1 contract.
 
@@ -418,25 +451,32 @@ Store review checks the declared permissions match the app's actual usage.
 
 #### `folders` — access to use-case content
 
-How an app reads/writes content in the use-case folders (`STORAGE.md` # What apps and users actually see). For each folder, declare the folder name, mode, and subfolder scope:
+How an app reads/writes content in the user's folders (`STORAGE.md` # What apps and users actually see). The manifest says which folders the app needs and what it does there. **The user chooses where each one points**, at install, and can change it later (#655, `DECISIONS.md` 2026-11-10):
 
 ```yaml
 permissions:
   folders:
-    - folder: photos                  # photos | music | movies | documents | notes | downloads
+    - folder: photos                  # photos | music | movies | documents | notes | downloads | projects
       mode: write                     # read | write  (default: read)
-      scope: whole                    # whole | pick-subfolder  (default: whole)
     - folder: notes
       mode: write
-      scope: pick-subfolder           # user picks the subfolder at install
-      default: Notes/Obsidian         # default subfolder; user can override
+      default: Obsidian               # the suggested subfolder, under the folder; the user can pick another
+      optional: true                  # the user may skip it (default: false, the app needs it to run)
+  extra_folders: write                # read | write; the user may add more folders (default: none)
 ```
 
+- **`folder`** is one of seven names: the six use-case folders and `projects` (`~/Projects`, `STORAGE.md` # What apps and users actually see). It is two things at once: the folder the install suggests (`~/Photos`), and the name the app sees (`/moose/photos`, `MOOSE_FOLDER_PHOTOS`). The name stays the same wherever the user points it. The list grows only by a spec change, so the catalog cannot put new folders in people's homes. A folder can appear only once.
 - **`mode`** defaults to **`read`** when unspecified — least privilege, and `write` is a deliberate choice the catalog reviewer notices. `mode: write` shows up on the install screen as "this app can ADD, CHANGE, AND DELETE files in your X folder" — read-only declarations are visibly different.
-- **`scope: whole`** (default) — brain bind-mounts the entire folder (e.g., all of the chosen `Photos/`) into the container.
-- **`scope: pick-subfolder`** — install screen prompts the user: "Which folder should this app manage?" Default is the manifest's `default` (auto-created if absent), user can choose any path under the folder. Used for notes apps (one vault per "context"), media apps that should manage a subset of a library, etc.
+- **`default`** is the suggested subfolder, relative to the folder (`default: Obsidian` suggests `~/Notes/Obsidian`). Without it, the suggestion is the whole folder. The suggested folder is created if it does not exist yet.
+- **`optional: true`** means the app runs without the folder, and the user may skip it. A skipped folder is not mounted, and its `MOOSE_FOLDER_<NAME>` is not set, so the app must cope with both. Without `optional`, the app needs the folder: the user must point it at some folder, but any allowed folder will do, an empty new one too. "Required" means "point this at a folder", never "this exact folder".
+- **`extra_folders`** lets the user add any number of further folders, with the mode given. Each one mounts at `/moose/extra/<Name>`, where `<Name>` is the last part of its path; when two have the same name, the second is `<Name> 2`, then `<Name> 3`. The brain sets `MOOSE_FOLDER_EXTRA=/moose/extra`, the folder that holds them, when the user added at least one (as built, #657: like a skipped folder's variable, it is not set when there is nothing to mount). Absent means none. An app that declares `folders` or `extra_folders` is a folder app (it runs as the owner's UID, `APP_ISOLATION.md` # Runtime identity & data ownership) even when the user chose no folder for it, so adding one later does not change how it runs. File managers and terminal apps use it, so the user can give them, for example, a folder of notes; an app like Immich does not declare it.
+- **`scope` is gone.** Before #655 an author chose `scope: whole` or `scope: pick-subfolder`, and only the second let the user narrow the folder. Now the user can always choose. A manifest that still sets `scope` is accepted, and the field does nothing.
 
-**Source is the installer's choice, not the author's.** The manifest declares *what* content the app touches and *how* (`mode`/`scope`); it deliberately does **not** declare whether the folder is the user's **personal** `~/<Folder>/` or the **household-shared** `/srv/moose/shared/<Folder>/`. The author can't know a given household's intent — "I want *my own* Jellyfin on *my* movies" and "I want it on the *family* library" are both valid and the app code is identical. So source is elected per folder at install (`DASHBOARD.md` # install authorization, `DECISIONS.md` 2026-05-30):
+**Where a folder can point.** For a personal instance, the user chooses any folder in their own home that is a use-case folder, or a folder created through moose, or any folder inside one of those. They can also make a new folder on the spot. For a household instance, the folder is in the household shared tree: the shared `<Folder>` or a folder inside it, as before. The rules and why they are what they are are in `APP_ISOLATION.md` # User content. The install screen and the app's settings page use one folder chooser for this (`DASHBOARD.md` # Folder chooser).
+
+**Older brains reading a newer manifest.** A brain from before #655 refuses the folder name `projects` and a `default` without `scope: pick-subfolder`, and it ignores `optional` and `extra_folders` (the parser drops keys it does not know). So until every box runs a brain that reads the new form, a catalog manifest keeps `scope: pick-subfolder` next to a `default`, and an app that uses `projects` is published only after that brain is on every box. Hosted boxes take control-plane updates on their own, so this is a short wait there. `moose manifest lint` and `moose manifest check` warn about both cases (#657), and the warning does not fail the check.
+
+**Source is the installer's choice, not the author's.** The manifest declares *what* content the app touches and *how* (`mode`); it deliberately does **not** declare whether the folder is the user's **personal** `~/<Folder>/` or the **household-shared** `/srv/moose/shared/<Folder>/`. The author can't know a given household's intent: "I want *my own* Jellyfin on *my* movies" and "I want it on the *family* library" are both valid and the app code is identical. So source is elected per folder at install (`DASHBOARD.md` # install authorization, `DECISIONS.md` 2026-05-30):
 
 - **Personal instance** — the install screen offers, per folder, **your `<Folder>`** (default) or the **household Shared `<Folder>`**. Choosing shared adds the container to the `moose-shared` group; it reaches exactly what the owner can already reach as a household member.
 - **Household instance** — always the household Shared `<Folder>` (a shared instance has no single owner whose `~/` it could bind). No per-folder toggle.
@@ -451,7 +491,7 @@ environment:
   PHOTOPRISM_ORIGINALS_PATH: ${MOOSE_FOLDER_PHOTOS}
 ```
 
-This is the same injection convention as managed services (`MOOSE_SERVICE_*`) and `MOOSE_DATA_DIR` — the manifest stays declarative about *intent*, the app does the wiring, and the app stays portable. The in-container mount path and the env var are stable regardless of the elected source or subfolder; only the **host source** varies (personal `~/<Folder>/` vs shared `/srv/moose/shared/<Folder>/`, narrowed further by a `pick-subfolder` choice). The source side is resolved by the brain at install time — it learns the owner's home path and UID from host-agent (`BRAIN_HOST_PROTOCOL.md`), never declared by the author.
+This is the same injection convention as managed services (`MOOSE_SERVICE_*`) and `MOOSE_DATA_DIR`. The manifest stays declarative about *intent*, the app does the wiring, and the app stays portable. The in-container mount path and the env var are stable regardless of the elected source or subfolder; only the **host source** varies (a folder in the owner's home or in the shared tree, as the user chose it, # Where a folder can point above). The source side is resolved by the brain at install time. It learns the owner's home path and UID from host-agent (`BRAIN_HOST_PROTOCOL.md`), never declared by the author.
 
 #### External-storage convention for popular apps
 
@@ -481,6 +521,18 @@ access:
 - **The trust boundary is catalog review**, not this validation. These paths ship in the catalog, which moose curates; the rules above catch an author's mistake, and a manifest that wanted to be hostile already chooses the app's images. A reviewer should ask one question: is every declared path authenticated by the app itself?
 - **The dashboard says so.** An app that declares public paths shows them on its access control instead of a bare "Only you can open it" (`DASHBOARD.md` # Settings).
 
+**`owner_only` locks the access mode** (#660):
+
+```yaml
+access:
+  owner_only: true    # always "Only me" on hosted; the owner cannot make it Public
+```
+
+- **It is the brain's lock, not a hidden switch.** `PUT /api/v1/apps/{id}/exposure` with `public` answers `409`, audited. The central route builder gates the app whatever its row says, so a row left public by any path still never serves the app to anyone. An update that adds the flag sets a public app back to "Only me" when the new version starts, and stops before the old version stops if the "updating" page cannot be put up.
+- **The dashboard shows no toggle**, only the sentence that the app is always private, or, when it also declares public paths, the public-path line. The app's record carries `exposure_locked: true` (`BRAIN_UI_PROTOCOL.md`).
+- **It does not close `public_paths`.** Those are the author's own exception, reviewed in the catalog. A terminal app declares none.
+- **On the appliance it changes nothing**, like `public_paths`: there is no gate there. A terminal app also sets `hosted_only` (# B).
+
 ### F. Lifecycle hooks — deferred from MVP
 
 The `hooks:` block is **not part of v1.** Apps already run their own migrations on container start; the brain's **pre-update snapshot** (`UPDATES.md` # Pre-update snapshot) is the v1 safety net for migrations that go wrong.
@@ -504,7 +556,7 @@ The brain will run the hook image as a transient container with the app's volume
 - A **member** can only create a **personal** instance.
 - Every user sees their own personal instances plus the household instances they're permitted to open.
 
-There is deliberately **no `multi_user.mode` field** — an earlier draft had `shared | per_user`, removed because scope is a runtime election, not a static property of the app. The brain realizes a personal instance as the per-owner compose-project shape already locked in `APP_LIFECYCLE.md` # an app instance is a Docker Compose project; folder bindings resolve to the owner's `~/<Folder>/`.
+There is deliberately **no `multi_user.mode` field** — an earlier draft had `shared | per_user`, removed because scope is a runtime election, not a static property of the app. The one exception is `personal_only` (# B, #660): it takes the household choice away for an app that cannot work as one, and it never forces a household instance. The brain realizes a personal instance as the per-owner compose-project shape already locked in `APP_LIFECYCLE.md` # an app instance is a Docker Compose project; folder bindings resolve to the owner's `~/<Folder>/`.
 
 Mesh-guest sharing (`guest_shareable`) and per-app household visibility (which members may open a given household instance) are **deferred** — guest sharing rides on the mesh (deferred), and the visibility/authorization model is owned by `AUTH.md` / `DASHBOARD.md`, not the manifest. Neither is a v1 manifest field.
 
@@ -596,15 +648,15 @@ permissions:
 - **`resources.recommended` is never a cap.** No `limit` field exists in the manifest; authors can't see the user's hardware. Default runtime is uncapped burst; user-set memory caps and control-plane OOM protection live in `APP_ISOLATION.md` # Resource limits. It is a gate in one case only: an app that recommends more memory or CPU cores than the box has is refused at install (`DECISIONS.md` 2026-10-13).
 - **Permissions are declared and enforced.** Not just metadata.
 - **User content vs. app state are separate stores.** User content (`/home/<user>/Photos/`, etc.) accessed by manifest-declared bind mounts of use-case folders; app state in `/var/lib/moose/state/instances/<id>/data/`. Apps reach user content by reference, never by copy.
-- **`scope: pick-subfolder`** for `folders` — install-time prompt for apps that should manage a subset (notes apps, media subsets). Default is provided by the manifest; user can override.
-- **Folder source (personal vs household-shared) is installer-elected, not a manifest field.** The manifest declares only the folder + `mode` + `scope`; whether it binds the owner's `~/<Folder>/` or the household `/srv/moose/shared/<Folder>/` is the installer's per-folder choice (personal instances pick, defaulting to personal; household instances are always shared). Replaces the old `user_folders` / `shared_folders` keys. See `DECISIONS.md` 2026-05-30.
-- **`folders` mount at a fixed path + injected env var (store apps).** A store manifest declares folder + `mode` + `scope` but no in-container path; the brain mounts each at `/moose/<folder>` and injects `MOOSE_FOLDER_<NAME>`. The app's compose maps that variable to its own library path. `mode` defaults to `read`. Same injection pattern as `MOOSE_SERVICE_*` / `MOOSE_DATA_DIR`. **Door-2 custom apps diverge:** their verbatim compose has no author to map the env var, so a Door-2 folder grant carries an explicit `target` (the destination path the admin types) and the brain binds straight there. `target` is Door-2-only; store grants omit it (# Custom container — synthetic manifest, `DECISIONS.md` 2026-06-02).
+- **The user chooses where each folder points** (#655, `DECISIONS.md` 2026-11-10). The manifest names the folder (one of seven), its `mode`, an optional suggested subfolder (`default`) and whether the app can run without it (`optional`); the user points it at the suggestion or at any other allowed folder, at install and later. `scope` is gone (still parsed, does nothing). `extra_folders` lets the user add more.
+- **Folder source (personal vs household-shared) is installer-elected, not a manifest field.** The manifest declares only the folder + `mode`; whether it binds the owner's `~/<Folder>/` or the household `/srv/moose/shared/<Folder>/` is the installer's per-folder choice (personal instances pick, defaulting to personal; household instances are always shared). Replaces the old `user_folders` / `shared_folders` keys. See `DECISIONS.md` 2026-05-30.
+- **`folders` mount at a fixed path + injected env var (store apps).** A store manifest declares folder + `mode` but no in-container path; the brain mounts each at `/moose/<folder>` and injects `MOOSE_FOLDER_<NAME>`. The app's compose maps that variable to its own library path. `mode` defaults to `read`. Same injection pattern as `MOOSE_SERVICE_*` / `MOOSE_DATA_DIR`. **Door-2 custom apps diverge:** their verbatim compose has no author to map the env var, so a Door-2 folder grant carries an explicit `target` (the destination path the admin types) and the brain binds straight there. `target` is Door-2-only; store grants omit it (# Custom container — synthetic manifest, `DECISIONS.md` 2026-06-02).
 - **`gpu` is its own field, separate from `devices`.** `devices` passes through explicit `/dev/...` paths; `gpu: true` selects the platform GPU runtime. No-GPU box fails at the capacity check.
 - **`app_managed_user_content: true`** is the opt-in for apps that don't expose user content via use-case folders. Triggers an install-time warning. Curated store prefers apps without it.
 - **`service_user: true`** opts a *folderless* app into a dedicated, moose-allocated non-root runtime identity, stable per instance, drawn from a reserved app-service band below the 3000 user floor; the brain pins `user:` and chowns `data/` to it. The manifest declares **intent only: no numeric UID is namable** (a host-namespace UID could alias a real principal in a host-tier container or on a box without the remap); a numeric `user:`, or `service_user: true` alongside a `folders` grant, is an admission rejection. Does not cover images that hardcode a *different* non-root internal UID (those need the remap tiers and, for a root entrypoint, `root_setup`). `APP_ISOLATION.md` # Runtime identity & data ownership, `DECISIONS.md` 2026-06-10.
 - **`root_setup: true`** declares that a *folderless* app's entrypoint must do root work at start (`chown`, or switching to its own user). The brain runs it remapped with a fixed set of five capabilities (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`) and no `user:` pin. It is an **intent, never a capability list or a UID**. Admission refuses it with `folders`, `gpu: true`, `devices` or `service_user: true`, and the brain refuses it on a box without the remap. `APP_ISOLATION.md` # User-namespace tiers, `DECISIONS.md` 2026-09-29.
 - **`image_user: true`** declares that a *folderless* app must run as the user its image already sets. The brain runs it remapped with `cap_drop: [ALL]`, no capability back and no `user:` pin, and gives each bind dir to that user, remapped. It is an **intent, never a UID**: the brain reads the user from the image. Admission refuses it with `folders`, `gpu: true`, `devices`, `service_user: true`, `root_setup: true` or a `user:` in the compose, and the brain refuses it on a box without the remap. `APP_ISOLATION.md` # User-namespace tiers, `DECISIONS.md` 2026-09-29 (image_user).
-- **Scope (household vs. personal) is installer-elected, not a manifest field.** No `multi_user.mode`. Admins choose household or personal; members install personal only (`DASHBOARD.md`, `DECISIONS.md` 2026-05-29). Guest-sharing and household visibility are deferred and not manifest fields.
+- **Scope (household vs. personal) is installer-elected, not a manifest field.** No `multi_user.mode`. Admins choose household or personal; members install personal only (`DASHBOARD.md`, `DECISIONS.md` 2026-05-29). The one exception: `personal_only: true` removes the household choice for an app that cannot work as one (# B, `DECISIONS.md` 2026-11-12). Guest-sharing and household visibility are deferred and not manifest fields.
 - **No added Linux capabilities for store apps, except `root_setup`.** Override is `cap_drop: [ALL]`; admission rejects `cap_add` in the compose. The one exception is the brain's own fixed set for a `root_setup` app, inside a remapped namespace only. Capability / `privileged` / Docker-socket needs go through Door-2 or Tier 2. A reviewed `permissions.capabilities` escape hatch is not in the v1 store schema (open in `NEXT.md`).
 - **Bind mounts only — no Docker named volumes for app data.** All data lives under the instance's `data/` dir.
 - **Hooks deferred from MVP.** When reintroduced, they will be one-shot container images, not in-container scripts.
@@ -614,7 +666,7 @@ permissions:
 - **Env-var injection: app-defined naming.** App's compose maps moose's stable `MOOSE_SERVICE_*` variables to whatever names the app expects. No auto-rewrite. Authors adapt; we document.
 - **Generated secrets are declared, brain-generated, and stable.** A manifest declares `secrets: [{name, bytes?, show?}]`; the brain draws each from a CSPRNG once at install, persists it, and injects it as `MOOSE_SECRET_<NAME>` — re-emitted verbatim on every restart so token-signing secrets don't rotate underneath live sessions. Same app-defined wiring as `MOOSE_SERVICE_*` (# D2). `show: true` makes one owner-visible on the app detail page (so a self-auth app's bootstrap token can be per-instance random, not a published constant — #152); omitted keeps it internal. Security hardening (delivery surface, at-rest, rotation) is tracked open in `NEXT.md` # App-secret injection hardening.
 - **User-supplied config is declared, form-collected, and injected under the app's own var name — no `MOOSE_*` indirection.** A manifest declares `config: [{app_env, title, description, secret?, required?, type?, options?, default?, service?}]` (# D4); the brain renders a form, collects answers at install (required ones gate the install button) and on the app detail page after, and stamps each value into the target service's `environment:` override under `app_env` verbatim. Unlike `MOOSE_SERVICE_*`/`MOOSE_SECRET_*`/`MOOSE_FOLDER_*`/`MOOSE_MAIL_*`, the value is the app's own native variable the user would set by hand, not a moose-owned value the app must adapt to — so there is no indirection and no compose mapping line. Because the override wins over the base compose, `app_env` is reserved-name checked at parse: never the `MOOSE_` prefix and never a loader/runtime-critical var (`PATH`, `LD_PRELOAD`, …), so user input can't clobber brain-owned or process-critical environment (# D4 # Reserved names). `secret: true` masks + protects the value like a generated secret (folds into `NEXT.md` # App-secret injection hardening). Closes the `operator-env-config` catalog gap. Door-2 paste has no `config:` (the admin edits env in the YAML escape hatch). See `DECISIONS.md` 2026-06-26 (#264). A field may carry a `role` and the manifest a `requires` list, read leniently by the box and strictly by the lint (# D4 # Roles and requires, `INSTALL_SETUP.md`).
-- **Outgoing mail is declared optional-only (`mail: {optional: true}`).** The declaration unlocks the install-time provider picker and per-instance `MOOSE_MAIL_*` injection (# D3, `SERVICE_PROVISIONING.md` # BYO outgoing mail); unbound apps get nothing injected and must run with email off. `optional: false` (and a bare `mail: {}`) is rejected at parse in v1.
+- **Outgoing mail is declared optional-only (`mail: {optional: true}`).** The declaration unlocks the install-time provider picker and per-instance `MOOSE_MAIL_*` injection (# D3, `SERVICE_PROVISIONING.md` # BYO outgoing mail); unbound apps get no provider lines (`mail.env` vars are still stamped with their unbound tokens) and must run with email off. `optional: false` (and a bare `mail: {}`) is rejected at parse in v1.
 - **Permissions granularity: medium for v1.** Internet, LAN, shared storage, devices, privileged, network isolation. Not coarse-only, not fine-grained Kubernetes-style.
 - **Custom apps can request managed services.** Allowed, not encouraged.
 - **No inter-app dependencies in v1.** Apps are self-contained. If they need multiple services, they go in the same compose. Cross-app sharing only via shared use-case folders (two of the same user's apps both binding the same `folders` entry; the installer points each at the same personal or shared source).

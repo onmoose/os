@@ -214,22 +214,28 @@ mail:
 	}
 }
 
-func TestParseMailAbsentIsNil(t *testing.T) {
+func TestValidateMailEnvRejectsConfigOverlap(t *testing.T) {
 	src := []byte(`
-id: whoami
+id: app
 manifest_version: 1
-name: Whoami
-version: "1.10"
+name: App
+version: "1.0"
 compose_file: compose.yml
-main_service: whoami
-main_port: 80
+main_service: app
+main_port: 8080
+config:
+  - app_env: EMAIL_DRIVER
+    title: Mail driver
+    description: The user's choice.
+mail:
+  optional: true
+  env:
+    EMAIL_DRIVER:
+      from: bound
+      map: { bound: smtp, unbound: logger }
 `)
-	m, err := Parse(src)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if m.Mail != nil {
-		t.Fatalf("absent mail block must stay nil, got %+v", m.Mail)
+	if _, err := Parse(src); err == nil {
+		t.Fatal("parse must reject a mail.env name that is also a config app_env")
 	}
 }
 
@@ -249,6 +255,111 @@ main_port: 8001
 ` + block + "\n")
 		if _, err := Parse(src); err == nil {
 			t.Errorf("%s: parse must reject non-optional mail", name)
+		}
+	}
+}
+
+func TestParseMailEnvMap(t *testing.T) {
+	src := []byte(`
+id: twenty
+manifest_version: 1
+name: Twenty
+version: "1.0"
+compose_file: compose.yml
+main_service: app
+main_port: 3000
+mail:
+  optional: true
+  env:
+    EMAIL_DRIVER:
+      from: bound
+      map: { bound: smtp, unbound: logger }
+    SMTP_SECURITY:
+      from: encryption
+      map: { none: "off", starttls: starttls, tls: force_tls }
+`)
+	m, err := Parse(src)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got := m.Mail.Env["EMAIL_DRIVER"]; got.From != MailFromBound || got.Map[MailBound] != "smtp" || got.Map[MailUnbound] != "logger" {
+		t.Fatalf("EMAIL_DRIVER map not parsed: %+v", got)
+	}
+	if got := m.Mail.Env["SMTP_SECURITY"]; got.From != MailFromEncryption || got.Map["tls"] != "force_tls" || got.Map["none"] != "off" {
+		t.Fatalf("SMTP_SECURITY map not parsed: %+v", got)
+	}
+}
+
+func TestParseMailAbsentIsNil(t *testing.T) {
+	src := []byte(`
+id: whoami
+manifest_version: 1
+name: Whoami
+version: "1.10"
+compose_file: compose.yml
+main_service: whoami
+main_port: 80
+`)
+	m, err := Parse(src)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if m.Mail != nil {
+		t.Fatalf("absent mail block must stay nil, got %+v", m.Mail)
+	}
+}
+
+func TestValidateMailEnvRejects(t *testing.T) {
+	cases := map[string]string{
+		"unknown from": `    EMAIL_DRIVER:
+      from: mystery
+      map: { bound: smtp, unbound: logger }`,
+		"incomplete encryption domain": `    SMTP_SECURITY:
+      from: encryption
+      map: { none: "off", tls: force_tls }`,
+		"extra key": `    EMAIL_DRIVER:
+      from: bound
+      map: { bound: smtp, unbound: logger, other: x }`,
+		"misspelled key (right count)": `    EMAIL_DRIVER:
+      from: bound
+      map: { bound: smtp, notunbound: logger }`,
+		"empty token": `    EMAIL_DRIVER:
+      from: bound
+      map: { bound: smtp, unbound: "" }`,
+		"token with a line break": `    EMAIL_DRIVER:
+      from: bound
+      map: { bound: "sm\n", unbound: logger }`,
+		"token with a dollar sign": `    EMAIL_DRIVER:
+      from: bound
+      map: { bound: "$smtp", unbound: logger }`,
+		"token with a space": `    EMAIL_DRIVER:
+      from: bound
+      map: { bound: "smtp now", unbound: logger }`,
+		"moose-prefixed name": `    MOOSE_MAIL_HOST:
+      from: bound
+      map: { bound: smtp, unbound: logger }`,
+		"lowercase name": `    email_driver:
+      from: bound
+      map: { bound: smtp, unbound: logger }`,
+		"reserved runtime name": `    PATH:
+      from: bound
+      map: { bound: smtp, unbound: logger }`,
+	}
+	for name, env := range cases {
+		src := []byte(`
+id: app
+manifest_version: 1
+name: App
+version: "1.0"
+compose_file: compose.yml
+main_service: app
+main_port: 8080
+mail:
+  optional: true
+  env:
+` + env + "\n")
+		if _, err := Parse(src); err == nil {
+			t.Errorf("%s: parse must reject the mail.env map", name)
 		}
 	}
 }
@@ -994,12 +1105,71 @@ func TestParseFoldersRejectsBadModeAndScope(t *testing.T) {
 }
 
 func TestParseFoldersRejectsDefaultMisuse(t *testing.T) {
-	// default only valid with pick-subfolder; no traversal/absolute paths.
-	if _, err := Parse(withPerms("  folders:\n    - { folder: photos, default: Sub }\n")); err == nil || !strings.Contains(err.Error(), "default is only valid") {
-		t.Fatalf("want default-with-whole error, got %v", err)
+	// No traversal, absolute path or dot level in a default.
+	for _, bad := range []string{"../etc", "/etc", "Sub/.git", ".hidden", "a//b", "a:b"} {
+		if _, err := Parse(withPerms("  folders:\n    - { folder: photos, scope: pick-subfolder, default: \"" + bad + "\" }\n")); err == nil || !strings.Contains(err.Error(), "relative subfolder") {
+			t.Errorf("default %q: want a bad-default error, got %v", bad, err)
+		}
 	}
-	if _, err := Parse(withPerms("  folders:\n    - { folder: photos, scope: pick-subfolder, default: ../etc }\n")); err == nil || !strings.Contains(err.Error(), "relative subpath") {
-		t.Fatalf("want traversal error, got %v", err)
+}
+
+// #655: default no longer needs scope: pick-subfolder, projects is the
+// seventh folder, optional and extra_folders parse, and scope still parses.
+func TestParseFoldersChosenByTheUser(t *testing.T) {
+	m, err := Parse(withPerms(`  folders:
+    - { folder: projects, mode: write }
+    - { folder: notes, default: Obsidian, optional: true }
+    - { folder: photos, scope: pick-subfolder, default: Trips }
+  extra_folders: write
+`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	p := m.Permissions
+	if p.Folders[0].Folder != "projects" || p.Folders[0].Optional {
+		t.Errorf("projects parsed wrong: %+v", p.Folders[0])
+	}
+	if n := p.Folders[1]; n.Default != "Obsidian" || !n.Optional || n.Scope != "whole" {
+		t.Errorf("notes parsed wrong: %+v", n)
+	}
+	if p.ExtraFolders != "write" || !p.FolderApp() {
+		t.Errorf("extra_folders = %q, FolderApp = %v", p.ExtraFolders, p.FolderApp())
+	}
+	only, err := Parse(withPerms("  extra_folders: read\n"))
+	if err != nil || !only.Permissions.FolderApp() {
+		t.Errorf("extra_folders alone makes a folder app: %v, %+v", err, only.Permissions)
+	}
+	if _, err := Parse(withPerms("  extra_folders: all\n")); err == nil || !strings.Contains(err.Error(), "extra_folders") {
+		t.Errorf("want an extra_folders error, got %v", err)
+	}
+	if _, err := Parse(withPerms("  folders:\n    - { folder: notes }\n    - { folder: notes, mode: write }\n")); err == nil || !strings.Contains(err.Error(), "listed twice") {
+		t.Errorf("want a listed-twice error, got %v", err)
+	}
+	// A Door-2 grant may bind one folder at two targets.
+	door2 := Permissions{Folders: []Folder{{Folder: "documents", Target: "/a"}, {Folder: "documents", Target: "/b"}}}
+	if err := ValidatePermissions(&door2); err != nil {
+		t.Errorf("Door-2 grants of one folder at two targets: %v", err)
+	}
+}
+
+// A brain from before #655 refuses projects and a default without scope:
+// pick-subfolder, so the lint warns about both (APP_MANIFEST.md # folders).
+func TestLintWarnsWhatOlderBrainsRefuse(t *testing.T) {
+	m, err := Parse(withPerms(`  folders:
+    - { folder: projects }
+    - { folder: notes, default: Obsidian }
+    - { folder: photos, scope: pick-subfolder, default: Trips }
+    - { folder: music, optional: true }
+`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	errs, warns := Lint(m, LintOptions{})
+	if len(errs) != 0 {
+		t.Fatalf("errs = %v", errs)
+	}
+	if len(warns) != 2 || !strings.Contains(warns[0], "folders[projects]") || !strings.Contains(warns[1], "folders[notes]") {
+		t.Fatalf("warns = %v; want one for projects and one for notes", warns)
 	}
 }
 
@@ -1403,5 +1573,32 @@ func TestCleanStoragePath(t *testing.T) {
 	}
 	if !PathWithin("data/cache", "data") || !PathWithin("data", "data") || PathWithin("data2", "data") {
 		t.Error("PathWithin is wrong")
+	}
+}
+
+// The three flags of a terminal app (#660). Each is off unless set.
+func TestParseTerminalFlags(t *testing.T) {
+	base := `
+id: term
+manifest_version: 1
+name: Term
+version: "1.0"
+compose_file: compose.yml
+main_service: app
+main_port: 80
+`
+	m, err := Parse([]byte(base + "personal_only: true\nhosted_only: true\naccess:\n  owner_only: true\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !m.PersonalOnly || !m.HostedOnly || !m.Access.OwnerOnly {
+		t.Errorf("flags = personal_only %v, hosted_only %v, owner_only %v; want all true", m.PersonalOnly, m.HostedOnly, m.Access.OwnerOnly)
+	}
+	m, err = Parse([]byte(base))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if m.PersonalOnly || m.HostedOnly || m.Access.OwnerOnly {
+		t.Error("the flags must default to false")
 	}
 }

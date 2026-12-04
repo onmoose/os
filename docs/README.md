@@ -9,7 +9,7 @@ The map of all documentation. Three homes:
 - **[`dev/`](dev/)** — developer how-to. Running locally, code-level
   architecture, tooling.
 
-Every change ships with documentation (see [`../CLAUDE.md`](../CLAUDE.md) #
+Every change ships with documentation (see [`../AGENTS.md`](../AGENTS.md) #
 Documentation discipline).
 
 **New contributor?** Start with [`dev/contributing.md`](dev/contributing.md) — the
@@ -20,7 +20,7 @@ Actionable parallel work lives in [GitHub Issues](https://github.com/onmoose/os/
 ## Specs
 
 `specs/` holds the design docs. [`specs/SPEC.md`](specs/SPEC.md) is the entry
-point, and [`../CLAUDE.md`](../CLAUDE.md) holds the big decisions the specs
+point, and [`../AGENTS.md`](../AGENTS.md) holds the big decisions the specs
 build on. The list below groups every spec in `specs/`. If a doc is in that
 folder and not in this list, that is a bug: fix it in the same change. Inside
 the specs, cross-references are bare filenames, relative to `specs/`.
@@ -28,7 +28,7 @@ the specs, cross-references are bare filenames, relative to `specs/`.
 Orientation:
 
 - **Start here:** `SPEC.md`, `CONTROL_PLANE.md`, `ENVIRONMENT.md` (the two environment profiles — `appliance` vs moose-operated `hosted` — and every hosted-specific delta).
-- **Apps:** `APP_LIFECYCLE.md`, `APP_MANIFEST.md`, `APP_STORE.md`, `APP_ISOLATION.md`, `SERVICE_PROVISIONING.md`, `INSTALL_SETUP.md` (the install setup plan, built on the `os` side: the record of the install page, provider accounts and role-mapped env vars; the built shape lives in the specs it names), `INSTALL_STEPS.md` (the install flow as one need per step, the last step installing, with its build rules; steps 1 to 3 built, the `recommends` need level still planned), `CAPABILITIES.md` (the machine-readable ledger of shipped platform capabilities, so catalog curation stops depending on someone remembering: the manifest itself is [`dev/capabilities.yml`](dev/capabilities.yml)).
+- **Apps:** `APP_LIFECYCLE.md`, `APP_MANIFEST.md`, `APP_STORE.md`, `APP_ISOLATION.md`, `SERVICE_PROVISIONING.md`, `INSTALL_SETUP.md` (the install setup plan, built on the `os` side: the record of the install page, provider accounts and role-mapped env vars; the built shape lives in the specs it names), `INSTALL_STEPS.md` (the install flow as one need per step, the last step installing, with its build rules; steps 1 to 3 built, the `recommends` need level still planned), `TERMINAL_APPS.md` (draft, not built: terminal apps such as AI coding agents in a browser tab, hosted only, the `moose-terminal` base image built in `onmoose/app-images`, Claude Code installed on the box; the folders the user chooses are specced in `APP_MANIFEST.md` # `folders`), `CAPABILITIES.md` (the machine-readable ledger of shipped platform capabilities, so catalog curation stops depending on someone remembering: the manifest itself is [`dev/capabilities.yml`](dev/capabilities.yml)).
 - **Protocols:** `BRAIN_UI_PROTOCOL.md`, `BRAIN_HOST_PROTOCOL.md` (Pattern C stream 1 — `journal_follow` per-app log tail — is now implemented; `journal_query` and `journal_export_range` remain deferred).
 - **Frontend:** `WEB_UI.md` (stack/deploy), `DASHBOARD.md` (logged-in IA + the owner-scoped apps model + install flows, incl. Door-2 custom-container), `SETTINGS.md` (Settings IA: My-account / Box-settings split, panel inventory, role gating), `FILES.md` (in-dashboard file manager).
 - **System:** `STORAGE.md`, `BOOT.md`, `DISCOVERY.md`, `MOOSE_NETWORK.md`, `TIME.md`, `USERS_AND_GROUPS.md`, `AUTH.md`.

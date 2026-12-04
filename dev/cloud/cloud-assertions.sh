@@ -276,6 +276,29 @@ for u in docker.service systemd-networkd.service host-agent.service moose-load-i
     grep -qx "$u" <<<"$failed" && fail "control-plane unit failed: $u (failed: $(tr '\n' ' ' <<<"$failed"))"
 done
 
+# --- 1a. host-agent's hardening, and the mount namespace it must keep (#667,
+# CONTROL_PLANE.md # Locked: host-agent hardening directives). Every boot, so
+# PAM verify, useradd, the update paths and RAUC all run under these lines.
+# host-agent has to mount in the host's namespace: a folder pin made in a
+# private one never reaches Docker, and the app starts on an empty folder.
+ha_pid=""
+for _ in $(seq 1 30); do
+    ha_pid="$(systemctl show host-agent.service -p MainPID --value 2>/dev/null)"
+    [ -n "$ha_pid" ] && [ "$ha_pid" != 0 ] && break
+    sleep 1
+done
+[ -n "$ha_pid" ] && [ "$ha_pid" != 0 ] || fail "host-agent: no main PID: $(systemctl status --no-pager host-agent.service 2>&1 | tail -10)"
+for p in NoNewPrivileges LockPersonality; do
+    [ "$(systemctl show host-agent.service -p "$p" --value 2>/dev/null)" = yes ] \
+        || fail "host-agent: $p is '$(systemctl show host-agent.service -p "$p" --value 2>/dev/null)', want yes"
+done
+grep -qE '^NoNewPrivs:[[:space:]]+1$' "/proc/$ha_pid/status" \
+    || fail "host-agent: the running process (pid $ha_pid) has no no_new_privs: $(grep NoNewPrivs "/proc/$ha_pid/status" 2>&1)"
+ha_mnt="$(readlink "/proc/$ha_pid/ns/mnt" 2>/dev/null)"
+[ -n "$ha_mnt" ] && [ "$ha_mnt" = "$(readlink /proc/1/ns/mnt)" ] \
+    || fail "host-agent: runs in mount namespace '$ha_mnt', not the host's '$(readlink /proc/1/ns/mnt)'. Its folder pins would not reach Docker"
+echo "cloud-assertions: host-agent runs with NoNewPrivileges and LockPersonality, in the host mount namespace $ha_mnt"
+
 # --- 1b. the A/B layout (#561, BUILD.md # 1b). Every boot, both firmwares.
 # The image carries 3 partitions (ESP 128 MiB, BIOS boot, slot A: a 1 GiB
 # squashfs); the initramfs (state-setup, via the
@@ -712,6 +735,22 @@ full_send() { # METHOD PATH HOST COOKIE JSON -> full response
     exec 3>&- 3<&-
 }
 status_of() { head -1 <<<"$1" | tr -d '\r'; }
+# A WebSocket upgrade through Caddy, then one masked text frame "mooseping"
+# (mask key 0, so the payload is plain). The answer is the response head and,
+# after a 101, the frames the app sent back (#660). HTTP/1.1, so it reads
+# until the timeout: the connection stays open after an upgrade.
+ws_send() { # PATH HOST [COOKIE] -> response (NUL bytes dropped)
+    exec 3<>/dev/tcp/127.0.0.1/80 || return 1
+    if [ -n "${3:-}" ]; then
+        printf 'GET %s HTTP/1.1\r\nHost: %s\r\nCookie: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n' "$1" "$2" "$3" >&3
+    else
+        printf 'GET %s HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n' "$1" "$2" >&3
+    fi
+    sleep 1
+    printf '\x81\x89\x00\x00\x00\x00mooseping' >&3
+    timeout 3 cat <&3 | tr -d '\0'
+    exec 3>&- 3<&-
+}
 # Extract NAME=VALUE from the first Set-Cookie carrying NAME (drops attributes).
 cookie_val() { grep -i '^Set-Cookie:' <<<"$1" | grep -oE "$2=[^;[:space:]]+" | head -1; }
 # The WHOLE raw Set-Cookie line for NAME, attributes included — cookie_val above
@@ -1113,6 +1152,61 @@ access)
         || fail "access: restricted-app 302 Location is not the box login: $(grep -i '^Location:' <<<"$n_resp" | tr -d '\r')"
     echo "cloud-assertions: restricted app gates an unauthenticated request (302 → box login)"
 
+    # 3w. WEBSOCKETS THROUGH THE GATE (#660). A terminal app's browser page
+    #     talks to ttyd over a WebSocket, so the upgrade must pass forward_auth
+    #     for the owner and be gated for anyone else. whoami's /echo is a
+    #     WebSocket echo: a 101 and the frame coming back prove the whole path.
+    ws_resp="$(ws_send /echo "$app_host" "${fa_cookie}; probe=leakcheck" 2>/dev/null || true)"
+    grep -q ' 101' <<<"$(status_of "$ws_resp")" \
+        || fail "access: WebSocket upgrade with the owner's forward-auth cookie was not switched: status='$(status_of "$ws_resp")'"
+    grep -aq 'mooseping' <<<"$ws_resp" \
+        || fail "access: WebSocket upgraded but the echo frame never came back through Caddy"
+    ws_anon="$(ws_send /echo "$app_host" 2>/dev/null || true)"
+    grep -q ' 302' <<<"$(status_of "$ws_anon")" \
+        || fail "access: WebSocket upgrade with no session was not sent to the box login: status='$(status_of "$ws_anon")'"
+    #     The strip holds on an upgrade request too. whoami's / answers an
+    #     upgrade request with its normal echo of the headers it received.
+    ws_dump="$(ws_send / "$app_host" "${fa_cookie}; probe=leakcheck" 2>/dev/null || true)"
+    grep -qi 'Hostname:' <<<"$ws_dump" || fail "access: upgrade-header probe did not reach whoami: status='$(status_of "$ws_dump")'"
+    grep -qiE '^Upgrade: *websocket' <<<"$ws_dump" \
+        || fail "access: the app upstream did not receive the Upgrade header; Caddy is not passing WebSocket upgrades through"
+    grep -qiE '^Cookie:.*moose_forward_auth=' <<<"$ws_dump" \
+        && fail "access: COOKIE LEAK (WebSocket): an upgrade request reached the app upstream with moose_forward_auth"
+    grep -qiE '^Cookie:.*probe=leakcheck' <<<"$ws_dump" \
+        || fail "access: the upgrade request lost the app's own cookie; the strip is removing more than moose_forward_auth"
+    echo "cloud-assertions: a WebSocket passes the forward-auth gate for the owner (101 + echo), is gated without a session, and only moose_forward_auth is stripped"
+
+    # 3t. A TERMINAL APP'S FLAGS (#660). termwho sets personal_only,
+    #     hosted_only and access.owner_only. A household install is refused,
+    #     an install with no scope (an admin's default is household) comes up
+    #     personal, the access mode cannot be made public, and the app says so.
+    tw_house="$(status_of "$(full_send POST /api/v1/apps "$apex" "$session_cookie" '{"manifest_id":"termwho","scope":"household"}' 2>/dev/null)")"
+    grep -q ' 409' <<<"$tw_house" || fail "access: a household install of a personal_only app answered '$tw_house'; wanted 409"
+    tw_inst="$(status_of "$(full_send POST /api/v1/apps "$apex" "$session_cookie" '{"manifest_id":"termwho"}' 2>/dev/null)")"
+    case "$tw_inst" in
+        *" 202"*|*" 200"*) ;;
+        *) fail "access: install termwho with no scope did not start: status='$tw_inst'" ;;
+    esac
+    tw_host="termwho.${apex}"
+    tw_resp=""
+    for _i in $(seq 1 150); do
+        tw_resp="$(full_get / "$tw_host" "$fa_cookie" 2>/dev/null || true)"
+        grep -q ' 200' <<<"$(status_of "$tw_resp")" && grep -qi 'Hostname:' <<<"$tw_resp" && break
+        sleep 1
+    done
+    grep -qi 'Hostname:' <<<"$tw_resp" || fail "access: termwho never answered the owner after 150s: status='$(status_of "$tw_resp")'"
+    tw_cname="$(docker ps --format '{{.Names}}' | grep -i termwho | head -1)"
+    tw_id="$(docker inspect "$tw_cname" --format '{{ index .Config.Labels "moose.instance_id" }}' 2>/dev/null)"
+    [ -n "$tw_id" ] || fail "access: no moose.instance_id label on the termwho container '$tw_cname'"
+    tw_app="$(full_get "/api/v1/apps/${tw_id}" "$apex" "$session_cookie" 2>/dev/null || true)"
+    grep -qF '"scope":"personal"' <<<"$tw_app" || fail "access: termwho was not installed as a personal app: $(grep -oE '"scope":"[a-z]*"' <<<"$tw_app" | head -1)"
+    grep -qF '"exposure_locked":true' <<<"$tw_app" || fail "access: termwho does not report exposure_locked"
+    tw_pub="$(status_of "$(full_send PUT "/api/v1/apps/${tw_id}/exposure" "$apex" "$session_cookie" '{"exposure":"public"}' 2>/dev/null)")"
+    grep -q ' 409' <<<"$tw_pub" || fail "access: making an owner_only app public answered '$tw_pub'; wanted 409"
+    tw_anon="$(status_of "$(full_get / "$tw_host" 2>/dev/null || true)")"
+    grep -q ' 302' <<<"$tw_anon" || fail "access: termwho answered '$tw_anon' with no session after the refused toggle; wanted 302"
+    echo "cloud-assertions: a terminal app's flags hold on a booted box (household refused, personal by default, Only me locked)"
+
     # 3b. PATH-SCOPED EXPOSURE (#415). The app is still restricted, and its manifest
     #     declares access.public_paths ["/v1", "/v1/*"]. The claim: those paths
     #     answer anonymously (an external SDK can post to the API) while every other
@@ -1152,7 +1246,7 @@ access)
     grep -qiE '^Cookie:.*moose_forward_auth=' <<<"$pc_resp" \
         && fail "access: COOKIE LEAK (public path) — the app upstream received moose_forward_auth on a declared public path"
     grep -qiE '^Cookie:.*probe=leakcheck' <<<"$pc_resp" \
-        || fail "access: public path lost the app's own cookie — the strip is removing more than moose_forward_auth"
+        || fail "access: public path lost the app's own cookie; the strip is removing more than moose_forward_auth"
     echo "cloud-assertions: public paths strip only moose_forward_auth (same proxy handler as the gated branch)"
 
     # 3e. THE BYPASS TABLE — the point of running this through real Caddy. Every
@@ -1293,6 +1387,52 @@ access)
         return 1
     }
 
+    # folder_job METHOD PATH BODY runs a stop/start job and waits for it to end.
+    # Sets FJ_STATUS, FJ_ERROR and FJ_JOB. FJ_ERROR is the job's own error
+    # object, so a refusal test reads the reason the brain gave.
+    folder_job() {
+        local method="$1" path="$2" body="$3" resp job st jr
+        FJ_STATUS=""; FJ_ERROR=""; FJ_JOB=""
+        resp="$(full_send "$method" "$path" "$apex" "$session_cookie" "$body" 2>/dev/null)"
+        if ! grep -qE ' 20[02]' <<<"$(status_of "$resp")"; then
+            FJ_STATUS="http-error"
+            FJ_ERROR="$(tail -1 <<<"$resp" | cut -c1-800)"
+            return 0
+        fi
+        job="$(json_str_of "$resp" job_id)"
+        if [ -z "$job" ]; then
+            FJ_STATUS="no-job"
+            FJ_ERROR="$(tail -1 <<<"$resp" | cut -c1-800)"
+            return 0
+        fi
+        st=""
+        for _i in $(seq 1 240); do
+            jr="$(full_get "/api/v1/jobs/${job}" "$apex" "$session_cookie" 2>/dev/null || true)"
+            st="$(json_str_of "$jr" status)"
+            case "$st" in completed|failed|cancelled) break ;; esac
+            sleep 1
+        done
+        FJ_STATUS="$st"
+        FJ_JOB="$jr"
+        FJ_ERROR="$(grep -o '"error":{[^}]*}' <<<"$jr" | cut -c1-1000)"
+    }
+
+    # folder_state ID prints the app row's state.
+    folder_state() {
+        json_str_of "$(full_get "/api/v1/apps/${1}" "$apex" "$session_cookie" 2>/dev/null || true)" state
+    }
+
+    # folder_wait_down ID waits until the row is stopped or failed.
+    folder_wait_down() {
+        local st=""
+        for _i in $(seq 1 60); do
+            st="$(folder_state "$1")"
+            case "$st" in stopped|failed|update_failed) return 0 ;; esac
+            sleep 1
+        done
+        return 1
+    }
+
     # Household: the admin default. Runs as moose-app (2000) with the moose-shared
     # group (2001) added, and binds /srv/moose/shared/Documents, which the brain
     # creates root:moose-shared 2770 through its mount.
@@ -1337,6 +1477,165 @@ access)
     [ "$pp_file_owner" = "$pp_uid:$pp_gid" ] \
         || fail "folders: $pp_file is owned '$pp_file_owner', want the owner $pp_uid:$pp_gid"
     echo "cloud-assertions: personal folder app wrote $pp_file on the host as $pp_file_owner (Documents owned by the owner)"
+
+    # 4c-2. A FOLDER SOURCE IS PINNED BY INODE (#604). The exact issue case:
+    #       the app binds ~/Documents/Notebooks, a terminal app stops it and
+    #       swaps that folder for a symlink to ~/.ssh, then starts it again.
+    #       Before #604 Docker followed the link and the app wrote into the
+    #       owner's keys. Now host-agent pins the source's inode, the container
+    #       binds the pin, and a start with a swapped source is refused with a
+    #       reason. The same proof runs for the household shared tree.
+    filedrop_install '{"manifest_id":"filedropsub","scope":"personal"}' personal-sub
+    sub_id="$FD_ID"
+    filedrop_user "$sub_id"; sub_user="$FD_USER"
+    sub_uid="${sub_user%%:*}"; sub_gid="${sub_user##*:}"
+    sub_home="$(getent passwd "$sub_uid" | cut -d: -f6)"
+    case "$sub_home" in /home/?*) ;; *) sub_home="" ;; esac
+    [ -n "$sub_home" ] \
+        || fail "folders: personal sub app runs as '$sub_user', want the owner's own account with a home under /home; getent: $(getent passwd "$sub_uid")"
+    sub_dir="$sub_home/Documents/Notebooks"
+    wait_file "$sub_dir/filedrop.txt" \
+        || fail "folders: personal sub app wrote no file at $sub_dir/filedrop.txt: $(ls -la "$sub_home" "$sub_home/Documents" 2>&1 | tr '\n' ' ')"
+    echo "cloud-assertions: personal sub app wrote $sub_dir/filedrop.txt"
+
+    # The container's source is the pin, and the pin is the source's inode.
+    # docker inspect reports the path as written, so compare device:inode.
+    sub_c="$(docker ps --filter "label=moose.instance_id=$sub_id" --format '{{.Names}}' | head -1)"
+    [ -n "$sub_c" ] || fail "folders: no running container for personal sub app $sub_id"
+    sub_src="$(docker inspect "$sub_c" --format '{{range .Mounts}}{{if eq .Destination "/moose/documents"}}{{.Source}}{{end}}{{end}}')"
+    case "$sub_src" in /run/moose/folder-pins/*) ;; *) fail "folders: personal sub app binds '$sub_src', want a /run/moose/folder-pins/ pin" ;; esac
+    [ "$(stat -c '%d:%i' "$sub_src")" = "$(stat -c '%d:%i' "$sub_dir")" ] \
+        || fail "folders: the pin $sub_src is not the folder $sub_dir (stat $(stat -c '%d:%i' "$sub_src") vs $(stat -c '%d:%i' "$sub_dir"))"
+
+    # The pin is a mount in the host's namespace, not only in host-agent's
+    # (#667). This script runs in the host namespace, as Docker does. A pin
+    # made in a private namespace leaves an empty directory here, and Docker
+    # binds that. Then the app sees none of the folder's files, so check one
+    # the host wrote, read from inside the app.
+    grep -qF " ${sub_src} " /proc/self/mountinfo \
+        || fail "folders: the pin $sub_src is not a mount in the host namespace (host-agent mounts in a private one?): $(grep -F folder-pins /proc/self/mountinfo | tr '\n' ' ')"
+    echo "seen-by-the-app" > "$sub_dir/host-marker.txt"
+    [ "$(docker exec "$sub_c" cat /moose/documents/host-marker.txt 2>&1)" = seen-by-the-app ] \
+        || fail "folders: the app does not see $sub_dir/host-marker.txt through its pin: $(docker exec "$sub_c" ls -la /moose/documents 2>&1 | tr '\n' ' ')"
+    rm -f "$sub_dir/host-marker.txt"
+    echo "cloud-assertions: the pin $sub_src is a host mount, and the app reads a file the host put in $sub_dir"
+
+    folder_job POST "/api/v1/apps/${sub_id}/stop" '{}'
+    [ "$FJ_STATUS" = completed ] || fail "folders: stopping the personal sub app ended '$FJ_STATUS': $FJ_ERROR"
+    folder_wait_down "$sub_id" || fail "folders: personal sub app row did not go down after stop: $(folder_state "$sub_id")"
+
+    # Plant the exact swap: the folder the app chose becomes a link to the
+    # owner's own ~/.ssh. The app would run as that owner, so a followed link
+    # would let it read the keys and write filedrop.txt there.
+    mkdir -p "$sub_home/.ssh"
+    chown "$sub_uid:$sub_gid" "$sub_home/.ssh"
+    chmod 0700 "$sub_home/.ssh"
+    echo "private key placeholder" > "$sub_home/.ssh/id_ed25519"
+    chown "$sub_uid:$sub_gid" "$sub_home/.ssh/id_ed25519"
+    mv "$sub_dir" "$sub_dir.real"
+    ln -s "$sub_home/.ssh" "$sub_dir"
+
+    folder_job POST "/api/v1/apps/${sub_id}/start" '{}'
+    [ "$FJ_STATUS" = failed ] \
+        || fail "folders: starting the personal sub app with a swapped folder ended '$FJ_STATUS', want failed; error=$FJ_ERROR"
+    grep -qiE 'not a folder|link' <<<"$FJ_ERROR" \
+        || fail "folders: the refusal did not name the link: $FJ_ERROR"
+    [ "$(folder_state "$sub_id")" = failed ] \
+        || fail "folders: personal sub app row is '$(folder_state "$sub_id")' after the refusal, want failed"
+    [ ! -e "$sub_home/.ssh/filedrop.txt" ] \
+        || fail "folders: SECURITY: the app wrote filedrop.txt into $sub_home/.ssh; the symlink was followed"
+    [ -z "$(docker ps --filter "label=moose.instance_id=$sub_id" --format '{{.Names}}')" ] \
+        || fail "folders: a container for $sub_id is running after the refusal"
+    echo "cloud-assertions: the swapped personal sub folder was refused and ~/.ssh was not bound"
+
+    # Put the real folder back and start again: the pin follows the inode.
+    # Drop the file the first run wrote, so the proof below is the new start.
+    rm -f "$sub_dir.real/filedrop.txt"
+    rm -f "$sub_dir"
+    mv "$sub_dir.real" "$sub_dir"
+    folder_job POST "/api/v1/apps/${sub_id}/start" '{}'
+    [ "$FJ_STATUS" = completed ] \
+        || fail "folders: starting the personal sub app after restoring the folder ended '$FJ_STATUS': $FJ_ERROR"
+    wait_file "$sub_dir/filedrop.txt" \
+        || fail "folders: personal sub app wrote no file after the folder was restored"
+    sub_c="$(docker ps --filter "label=moose.instance_id=$sub_id" --format '{{.Names}}' | head -1)"
+    [ -n "$sub_c" ] || fail "folders: no running container for personal sub app $sub_id after the restart"
+    sub_src="$(docker inspect "$sub_c" --format '{{range .Mounts}}{{if eq .Destination "/moose/documents"}}{{.Source}}{{end}}{{end}}')"
+    echo "cloud-assertions: the personal sub folder started again after it was put back"
+
+    # What the pin adds over a re-check at start: a swap made while the app
+    # runs, followed by a restart Docker does on its own (restart:
+    # unless-stopped after a crash, or a daemon restart), never reaches the
+    # brain's check. The container must still bind the pinned inode, so the
+    # file lands in the real folder under its new name, and nothing lands in
+    # ~/.ssh.
+    rm -f "$sub_dir/filedrop.txt" "$sub_home/.ssh/filedrop.txt"
+    mv "$sub_dir" "$sub_dir.real"
+    ln -s "$sub_home/.ssh" "$sub_dir"
+    docker restart "$sub_c" >/dev/null \
+        || fail "folders: docker restart of $sub_c failed"
+    wait_file "$sub_dir.real/filedrop.txt" \
+        || fail "folders: after a swap while pinned and a docker restart, the app wrote no file into the pinned folder: $(ls -la "$sub_dir.real" "$sub_home/.ssh" 2>&1 | tr '\n' ' ')"
+    [ ! -e "$sub_home/.ssh/filedrop.txt" ] \
+        || fail "folders: SECURITY: after a swap while pinned and a docker restart, the app wrote into $sub_home/.ssh"
+    [ "$(docker inspect "$sub_c" --format '{{range .Mounts}}{{if eq .Destination "/moose/documents"}}{{.Source}}{{end}}{{end}}')" = "$sub_src" ] \
+        || fail "folders: after docker restart, $sub_c no longer binds the pin $sub_src"
+    rm -f "$sub_dir"
+    mv "$sub_dir.real" "$sub_dir"
+    echo "cloud-assertions: a swap while pinned and a docker restart kept the pinned folder and left ~/.ssh alone"
+
+    # The boot restorer puts a pin back before Docker starts. Prove the unit is
+    # ordered there and that one run remounts a pin that was detached.
+    systemctl is-enabled moose-folder-pins.service >/dev/null 2>&1 \
+        || fail "folders: moose-folder-pins.service is not enabled"
+    grep -q 'docker.service' <<<"$(systemctl show moose-folder-pins.service -p Before --value 2>/dev/null)" \
+        || fail "folders: moose-folder-pins.service is not ordered Before=docker.service"
+    umount -l "$sub_src" 2>/dev/null || true
+    # RemainAfterExit=yes: the unit is active from boot, so start would be a
+    # no-op. Restart forces a fresh restore run.
+    systemctl restart moose-folder-pins.service \
+        || fail "folders: moose-folder-pins.service failed: $(systemctl status --no-pager moose-folder-pins.service 2>&1 | tail -20)"
+    grep -qF " ${sub_src} " /proc/self/mountinfo \
+        || fail "folders: the boot restorer did not remount $sub_src"
+    [ "$(stat -c '%d:%i' "$sub_src")" = "$(stat -c '%d:%i' "$sub_dir")" ] \
+        || fail "folders: the restored pin $sub_src is not the folder $sub_dir"
+    echo "cloud-assertions: moose-folder-pins.service restored a detached pin on the right inode"
+
+    # The same proof on the household shared tree. The shared source is
+    # /srv/moose/shared/Documents/Notebooks; the secret the swap points at is a
+    # real shared folder the app's group can write, so a followed link would
+    # show up as a file there.
+    filedrop_install '{"manifest_id":"filedropsub","scope":"household","confirm":true}' household-sub
+    sh_id="$FD_ID"
+    sh_dir=/srv/moose/shared/Documents/Notebooks
+    wait_file "$sh_dir/filedrop.txt" \
+        || fail "folders: household sub app wrote no file at $sh_dir/filedrop.txt: $(ls -la /srv/moose/shared/Documents 2>&1 | tr '\n' ' ')"
+    sh_secret=/srv/moose/shared/NotebooksSecret
+    mkdir -p "$sh_secret"
+    chown 0:2001 "$sh_secret"
+    chmod 2770 "$sh_secret"
+    echo "shared secret placeholder" > "$sh_secret/marker"
+    folder_job POST "/api/v1/apps/${sh_id}/stop" '{}'
+    [ "$FJ_STATUS" = completed ] || fail "folders: stopping the household sub app ended '$FJ_STATUS': $FJ_ERROR"
+    folder_wait_down "$sh_id" || fail "folders: household sub app row did not go down after stop: $(folder_state "$sh_id")"
+    mv "$sh_dir" "$sh_dir.real"
+    ln -s "$sh_secret" "$sh_dir"
+    folder_job POST "/api/v1/apps/${sh_id}/start" '{}'
+    [ "$FJ_STATUS" = failed ] \
+        || fail "folders: starting the household sub app with a swapped shared folder ended '$FJ_STATUS', want failed; error=$FJ_ERROR"
+    grep -qiE 'not a folder|link' <<<"$FJ_ERROR" \
+        || fail "folders: the shared refusal did not name the link: $FJ_ERROR"
+    [ ! -e "$sh_secret/filedrop.txt" ] \
+        || fail "folders: SECURITY: the app wrote filedrop.txt into $sh_secret; the shared symlink was followed"
+    rm -f "$sh_dir.real/filedrop.txt"
+    rm -f "$sh_dir"
+    mv "$sh_dir.real" "$sh_dir"
+    folder_job POST "/api/v1/apps/${sh_id}/start" '{}'
+    [ "$FJ_STATUS" = completed ] \
+        || fail "folders: starting the household sub app after restoring the shared folder ended '$FJ_STATUS': $FJ_ERROR"
+    wait_file "$sh_dir/filedrop.txt" \
+        || fail "folders: household sub app wrote no file after the shared folder was restored"
+    echo "cloud-assertions: the swapped shared sub folder was refused and started again after it was put back"
 
     # 4d. AN image_user APP RUNS AS ITS IMAGE'S OWN USER, REMAPPED (#537, #530).
     #     The image turns the userns remap on, so the brain puts this app in the
@@ -1914,7 +2213,7 @@ access)
     caddy_on "$app_net" && fail "net: caddy is still attached to the removed $app_net"
     echo "cloud-assertions: uninstall removed $app_net, with caddy taken off it first"
 
-    echo "cloud-assertions: hosted per-app access modes verified end-to-end (restricted gate + owner proxy-through, public reachability, per-cookie strip in both modes), folder apps write to the host on both sources, and apps are off the control-plane network (#608)"
+    echo "cloud-assertions: hosted per-app access modes verified end-to-end (restricted gate + owner proxy-through, WebSockets through the gate, the terminal-app flags, public reachability, per-cookie strip in both modes), folder apps write to the host on both sources, and apps are off the control-plane network (#608)"
     ;;
 ssh)
     # SSH end-to-end on a booted hosted box (#467). #464 built the whole path from

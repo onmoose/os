@@ -71,17 +71,58 @@ const defaultSharedRoot = protocol.SharedRoot
 var folderDir = map[string]string{
 	"photos": "Photos", "documents": "Documents", "movies": "Movies",
 	"music": "Music", "notes": "Notes", "downloads": "Downloads",
+	"projects": "Projects",
 }
+
+// FolderDir is the capitalized folder a folder name suggests, such as
+// "Documents" for documents ("" for a name not in the list).
+func FolderDir(folder string) string { return folderDir[folder] }
+
+// SuggestedFolderPath is where a declared folder points when the user does
+// not choose: the folder, plus the manifest's default subfolder under it
+// (APP_MANIFEST.md # folders). It is relative to the top of the home or the
+// shared tree, such as "Notes/Obsidian". Install and an update that adds a
+// folder both use it, so the two cannot differ.
+func SuggestedFolderPath(f manifest.Folder) string {
+	p := folderDir[f.Folder]
+	if f.Default != "" {
+		p += "/" + f.Default
+	}
+	return p
+}
+
+// ErrFolderAlreadyThere is returned by an install when a new folder (the
+// election's new: true) turned out to be in the owner's home already when
+// host-agent went to make it (#658). The words are the user's: the job error
+// shows them.
+var ErrFolderAlreadyThere = errors.New("a folder with this name is already in your home, and moose can only use a new folder it made itself. Choose another name")
 
 // FolderMount is one resolved per-folder election the override generator binds.
 // The manifest declares the folder + mode; the installer elects Source
-// (personal|shared) and, for a pick-subfolder folder, a Subfolder. Built and
+// (personal|shared) and Path, where the folder points (#655). Built and
 // validated by the API layer (internal/api resolveElections) — lifecycle treats
 // it as authoritative and only cross-references the manifest for the mount mode.
 type FolderMount struct {
-	Folder    string // taxonomy name (lowercase): photos|documents|movies|music|notes|downloads
-	Source    string // sourcePersonal | sourceShared
-	Subfolder string // optional relative subpath under the folder (pick-subfolder)
+	Folder string // the declared folder name (lowercase): photos|...|projects; "" for an extra folder
+	Source string // sourcePersonal | sourceShared
+
+	// Path is where the folder points, relative to the top of the owner's home
+	// (personal) or of the shared tree (shared), such as "Notes/Obsidian" or
+	// "Recipes". The API has checked it against the folder limit
+	// (APP_ISOLATION.md # User content). Empty means the whole folder that
+	// Folder names.
+	Path string
+
+	// Extra is the <Name> of an extra folder (APP_MANIFEST.md # folders,
+	// extra_folders): it mounts at /moose/extra/<Name>, with the manifest's
+	// extra_folders mode. Empty for a declared folder.
+	Extra string
+
+	// NewFolder says the first level of Path is a folder the user asked moose
+	// to make (the election's new: true). Once host-agent has made it, the
+	// brain stores the row that lets it be chosen again (STORAGE.md # Folders
+	// made through moose).
+	NewFolder bool
 
 	// Target is the in-container destination for a Door-2 grant — the path the
 	// admin typed because a pasted compose has no author to map MOOSE_FOLDER_<NAME>
@@ -121,31 +162,42 @@ type isolation struct {
 	imageIDs map[string]imageIDs
 }
 
-// hostSource resolves the host path bound for one mount: the owner's
-// <home>/<Folder>/ for a personal source, <sharedBase>/<Folder>/ (the household
-// shared tree, /srv/moose/shared in production) for a shared source, narrowed by
-// Subfolder when present.
+// hostSource resolves the host path bound for one mount: <home>/<Path> for a
+// personal source, <sharedBase>/<Path> (the household shared tree,
+// /srv/moose/shared in production) for a shared source.
 func (it *isolation) hostSource(mt FolderMount) string {
 	if mt.hostPath != "" {
 		return mt.hostPath
 	}
-	base := filepath.Join(it.sharedBase, folderDir[mt.Folder])
+	root := it.sharedBase
 	if mt.Source == sourcePersonal {
-		base = filepath.Join(it.home, folderDir[mt.Folder])
+		root = it.home
 	}
-	if mt.Subfolder != "" {
-		base = filepath.Join(base, mt.Subfolder)
-	}
-	return base
+	return filepath.Join(root, filepath.FromSlash(mt.relPath()))
 }
 
+// relPath is the mount's Path, or the whole folder when Path is empty.
+func (mt FolderMount) relPath() string {
+	if mt.Path != "" {
+		return mt.Path
+	}
+	return folderDir[mt.Folder]
+}
+
+// extraDir is the folder in the container that holds the extra folders, and
+// the value of MOOSE_FOLDER_EXTRA (APP_MANIFEST.md # folders).
+const extraDir = "/moose/extra"
+
 // containerDest is where a mount lands inside the container: the admin-typed
-// Door-2 `target` when set, else the fixed `/moose/<folder>` a store app's
-// author maps via MOOSE_FOLDER_<NAME> (DASHBOARD.md # Folder grants carry an
-// explicit destination path).
+// Door-2 `target` when set, /moose/extra/<Name> for an extra folder, else the
+// fixed `/moose/<folder>` a store app's author maps via MOOSE_FOLDER_<NAME>
+// (DASHBOARD.md # Folder grants carry an explicit destination path).
 func containerDest(mt FolderMount) string {
-	if mt.Target != "" {
+	switch {
+	case mt.Target != "":
 		return mt.Target
+	case mt.Extra != "":
+		return extraDir + "/" + mt.Extra
 	}
 	return "/moose/" + mt.Folder
 }
@@ -177,6 +229,10 @@ type Manager struct {
 	// brain bootstrap). Off by default — a box with a registry pulls and
 	// verifies against it as usual. See resolveImages.
 	offlineInstall bool
+	// allowHostedOnly lets a box that is not hosted install a hosted_only app.
+	// Only make dev-app sets it (MOOSE_DEV_ALLOW_HOSTED_ONLY), so a curator can
+	// boot a terminal app on the appliance profile. See placementProfile.
+	allowHostedOnly bool
 
 	// chown sets the host owner of a bind dir or a managed-service data path.
 	// os.Lchown in production; tests record the calls, since an unprivileged
@@ -329,6 +385,22 @@ const defaultBrainUpstream = "moose-brain:8080"
 // (a baked, registry-less box), not a per-install option. See offlineInstall.
 func (m *Manager) SetOfflineInstall(v bool) { m.offlineInstall = v }
 
+// SetAllowHostedOnly turns off the hosted_only refusal on a box that is not
+// hosted. cmd/brain wires it from MOOSE_DEV_ALLOW_HOSTED_ONLY, which only
+// make dev-app sets. personal_only stays enforced.
+func (m *Manager) SetAllowHostedOnly(v bool) { m.allowHostedOnly = v }
+
+// placementProfile is the profile the placement check reads. With
+// allowHostedOnly it reads as hosted, so hosted_only passes. Nothing else
+// reads it: routes, forward-auth and the owner-only lock still follow
+// m.profile.
+func (m *Manager) placementProfile() profile.Profile {
+	if m.allowHostedOnly {
+		return profile.Hosted
+	}
+	return m.profile
+}
+
 // SetEnvironment records the environment profile and (on hosted) the box-id, so
 // per-app route hosts and surfaced URLs use the hosted "<slug>.<box-id>.onmoose.io"
 // scheme. cmd/brain wires this from the resolved profile + the ingested seed.
@@ -400,7 +472,9 @@ func (m *Manager) buildRouteConfig(inst store.Instance, man *manifest.Manifest, 
 	// flips it to Public, or on one of its own public paths — and there the gate
 	// is not there to overwrite a forged header (#415).
 	cfg.ScrubHeaders = identityHeaders
-	if inst.Exposure == store.ExposureRestricted {
+	// An owner_only app is gated whatever the row says (#660), so a row left
+	// public by any path still never serves it to anyone.
+	if inst.Exposure == store.ExposureRestricted || m.ownerOnly(man) {
 		cfg.ForwardAuth = &caddy.ForwardAuthConfig{
 			Upstream:    m.brainUpstream,
 			VerifyPath:  profile.ForwardAuthVerifyPath,
@@ -600,9 +674,9 @@ func customMounts(folders []manifest.Folder, scope string) []FolderMount {
 // from the catalog or synthesized from a pasted compose.
 // prepareFolderSources makes each folder source in mounts ready before the
 // app binds it. Install calls it for every folder, and an update for each
-// folder bind that is new (#633). username is the owner's, for a personal
+// folder bind that is new (#633). owner is the app's owner, for a personal
 // source.
-func (m *Manager) prepareFolderSources(ctx context.Context, id, username string, iso isolation, mounts []FolderMount) error {
+func (m *Manager) prepareFolderSources(ctx context.Context, id string, owner Owner, iso isolation, mounts []FolderMount) error {
 	// Prepare each elected PERSONAL folder source so the app can write user
 	// content into it. A docker-created bind source is root:root (the same
 	// daemon behavior as the private bind dirs of the app), so a folder that does not
@@ -620,16 +694,40 @@ func (m *Manager) prepareFolderSources(ctx context.Context, id, username string,
 	// follows a symlink. Under the fake host-agent (make dev) it creates the
 	// folder in the operator's own home. SHARED sources are prepared below, by
 	// a different rule.
+	madeNow := map[string]bool{}
 	for _, mt := range mounts {
 		if mt.Source != sourcePersonal {
 			continue
 		}
-		rel := folderDir[mt.Folder]
-		if mt.Subfolder != "" {
-			rel += "/" + filepath.ToSlash(filepath.Clean(mt.Subfolder))
-		}
-		if err := m.host.PrepareUserFolder(ctx, username, rel); err != nil {
+		rel := mt.relPath()
+		madeTop, err := m.host.PrepareUserFolder(ctx, owner.Username, rel)
+		if err != nil {
 			return fmt.Errorf("prepare folder source %q: %w", iso.hostSource(mt), err)
+		}
+		// A new top-level folder gets its row once host-agent has made it, so
+		// the user can choose it again (STORAGE.md # Folders made through
+		// moose). The row stays if the install fails later: the folder is
+		// the user's now, like any other folder in their home. This is the
+		// reverse of "brain commits first" on purpose: the row only means
+		// "moose made this folder", so it is written once the folder exists.
+		if mt.NewFolder {
+			top, _, _ := strings.Cut(rel, "/")
+			if madeTop {
+				madeNow[top] = true
+			}
+			// The API refused a name that was already in the home before the
+			// install started (#658). A folder that appeared since, made by
+			// hand, is refused here, and gets no row: only a folder moose made
+			// may be given to an app (APP_ISOLATION.md # User content). Two
+			// folders of one install under the same new name are fine: the
+			// first one made it.
+			if !madeNow[top] {
+				return fmt.Errorf("%w: %q", ErrFolderAlreadyThere, top)
+			}
+			if err := m.store.AddMadeFolder(owner.UserID, top); err != nil {
+				return fmt.Errorf("record the new folder %q: %w", top, err)
+			}
+			slog.Info("folder made through moose", "instance_id", id, "user_id", owner.UserID, "dir", top)
 		}
 	}
 
@@ -682,6 +780,12 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 		return store.Instance{}, err
 	}
 	defer release()
+
+	// personal_only and hosted_only (placement.go): the API refuses first and
+	// the install plan says so; this is the backstop, before any state.
+	if err := placementAllowed(man, scope, m.placementProfile()); err != nil {
+		return store.Instance{}, err
+	}
 
 	// A mail-provider election is only meaningful for an app that declares
 	// mail support — the API validates this against the install plan, so this
@@ -901,7 +1005,7 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 	// host-allocated identity (APP_ISOLATION.md # Runtime identity & data
 	// ownership).
 	iso := isolation{uid: os.Geteuid(), gid: os.Getegid(), gpu: gpu, sharedBase: m.sharedRoot, tier: tier, remapBase: remapBase}
-	if len(man.Permissions.Folders) > 0 {
+	if man.Permissions.FolderApp() {
 		iso.sharedGID, iso.mounts = wk.MooseSharedGID, mounts
 		if scope == store.ScopeHousehold {
 			iso.uid, iso.gid = wk.MooseAppUID, wk.MooseAppGID
@@ -973,7 +1077,7 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 		return rollback(err)
 	}
 
-	if err := m.prepareFolderSources(ctx, id, owner.Username, iso, iso.mounts); err != nil {
+	if err := m.prepareFolderSources(ctx, id, owner, iso, iso.mounts); err != nil {
 		return rollback(err)
 	}
 
@@ -986,8 +1090,13 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 	if err := m.writeOverride(id, man, composeBytes, pins, iso, lim); err != nil {
 		return rollback(fmt.Errorf("override: %w", err))
 	}
-	if err := m.writeEnv(id, slug, iso); err != nil {
+	if err := m.writeEnv(id, slug, iso, man.Mail); err != nil {
 		return rollback(fmt.Errorf("env: %w", err))
+	}
+	// Pin each folder source by inode and write compose.pins.yml, so the up
+	// below binds the pin, not the real path (#604).
+	if err := m.refreshFolderPins(ctx, id, owner.Username); err != nil {
+		return rollback(err)
 	}
 
 	// 8. Create per-app network.
@@ -1079,7 +1188,7 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 	// right host for the scheme, so only the scheme itself differs.
 	url := "http://" + host
 	if m.hosted() {
-		url = "https://" + host
+		url = profile.HostedAppURL(m.boxID, slug)
 	}
 	m.bus.Publish(events.AppInstalled, map[string]any{
 		"instance_id": id, "name": man.Name, "slug": slug, "url": url,
@@ -1332,6 +1441,12 @@ func (m *Manager) startLocked(ctx context.Context, inst store.Instance, prevStat
 	out, upErr := m.composeUpInstance(upCtx, id, pullRetryDelays)
 	cancelUp()
 	if upErr != nil {
+		// A swapped folder source is the person's to fix, so show the plain
+		// reason instead of a compose prefix (#604).
+		var refusal *folderRefusal
+		if errors.As(upErr, &refusal) {
+			return m.startFailed(ctx, inst, host, man.Name, refusal)
+		}
 		return m.startFailed(ctx, inst, host, man.Name, fmt.Errorf("compose up: %w\n%s", upErr, out))
 	}
 	// This ComposeUp applied whatever the override/.env currently hold, so it
@@ -1443,6 +1558,13 @@ func (m *Manager) SetExposure(ctx context.Context, instanceID, exposure string) 
 	if err != nil {
 		return err
 	}
+	man, err := m.loadInstanceManifest(instanceID)
+	if err != nil {
+		return err
+	}
+	if exposure == store.ExposurePublic && m.ownerOnly(man) {
+		return ErrExposureLocked
+	}
 	if err := m.store.SetInstanceExposure(instanceID, exposure); err != nil {
 		return err
 	}
@@ -1450,10 +1572,6 @@ func (m *Manager) SetExposure(ctx context.Context, instanceID, exposure string) 
 	slog.Info("app exposure set", "instance_id", instanceID, "slug", inst.Slug, "exposure", exposure)
 	if inst.State != "running" {
 		return nil
-	}
-	man, err := m.loadInstanceManifest(instanceID)
-	if err != nil {
-		return err
 	}
 	host, _ := m.publishHost(ctx, inst)
 	upstream := fmt.Sprintf("moose-%s-%s:%d", inst.ID, man.MainService, man.MainPort)
@@ -1672,7 +1790,7 @@ func (m *Manager) teardown(ctx context.Context, inst store.Instance, removeDir b
 // recreateRunning applies an env-restamping edit (config or mail) to a running
 // instance with `compose up -d` and reconciles its pending-recreate marker so a
 // failed recreate self-heals. The brain has already committed the new
-// override/.env (brain commits first; CLAUDE.md # Load-bearing decisions): on a
+// override/.env (brain commits first; AGENTS.md # Load-bearing decisions): on a
 // ComposeUp failure the instance is marked pending so the reconcile pass retries
 // the recreate against the committed state, and on success the marker is cleared.
 // This is what converges a container left on stale env by a failed edit (#268).
@@ -1771,6 +1889,47 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 					"instance_id", inst.ID, "err", err)
 			}
 		}
+		// A pin the boot restorer could not restore means Docker may have
+		// started the container against an empty pin path. Try the up again:
+		// it pins the source and recreates the container, so a folder that is
+		// good again comes back without the person doing anything. A source
+		// that is still bad refuses here, before the running path below leaves
+		// the app alone because its containers are up.
+		if inst.State == "running" {
+			if failure, ok := readPinFailure(m.instanceDir(inst.ID)); ok {
+				// Docker may have started the container before the pin existed,
+				// and the pins file names the same path, so compose sees no
+				// config change and would leave the empty mount in place. Stop
+				// first, so the up recreates the container on the restored
+				// mount.
+				stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), splashBudget)
+				out, err := m.docker.ComposeStop(stopCtx, m.instanceDir(inst.ID), "moose-"+inst.ID)
+				cancel()
+				if err != nil {
+					slog.Warn("reconcile: stop before retrying a pin failure",
+						"instance_id", inst.ID, "err", err, "output", out)
+				} else {
+					// The containers are down now. If the up below fails for
+					// another reason, the running path then sees no containers
+					// and brings the app up again (network included), instead
+					// of trusting the list read before the stop.
+					actual[inst.ID] = false
+				}
+				if out, err := m.composeUpInstance(ctx, inst.ID, nil); err == nil {
+					actual[inst.ID] = true
+				} else {
+					var refusal *folderRefusal
+					if errors.As(err, &refusal) {
+						m.reconcileFolderRefusal(ctx, inst, refusal)
+						inst.State = "failed"
+						splashes = append(splashes, inst)
+						continue
+					}
+					slog.Warn("reconcile: compose up after a pin failure",
+						"instance_id", inst.ID, "err", err, "output", out, "path", failure.Path)
+				}
+			}
+		}
 		switch inst.State {
 		case "running":
 			if !actual[inst.ID] {
@@ -1800,6 +1959,13 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 				slog.Info("reconcile: starting drifted instance",
 					"instance_id", inst.ID, "reason", "no containers")
 				if out, err := m.composeUpInstance(ctx, inst.ID, nil); err != nil {
+					var refusal *folderRefusal
+					if errors.As(err, &refusal) {
+						m.reconcileFolderRefusal(ctx, inst, refusal)
+						inst.State = "failed"
+						splashes = append(splashes, inst)
+						continue
+					}
 					slog.Warn("reconcile: compose up",
 						"instance_id", inst.ID, "err", err, "output", out)
 					continue
@@ -1825,6 +1991,13 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 						"instance_id", inst.ID,
 						"resource_drift", changed, "pending_recreate", inst.PendingRecreate)
 					if out, err := m.composeUpInstance(ctx, inst.ID, nil); err != nil {
+						var refusal *folderRefusal
+						if errors.As(err, &refusal) {
+							m.reconcileFolderRefusal(ctx, inst, refusal)
+							inst.State = "failed"
+							splashes = append(splashes, inst)
+							continue
+						}
 						slog.Warn("reconcile: compose up",
 							"instance_id", inst.ID, "err", err, "output", out)
 						// ComposeUp failed. Rewind any resource-stanza patch so the
@@ -2109,6 +2282,31 @@ func (m *Manager) reassertRouting(ctx context.Context, inst store.Instance) bool
 // healthy Caddy answers each write in milliseconds.
 const splashBudget = 10 * time.Second
 
+// reconcileFolderRefusal turns a swapped folder source found at boot into the
+// same failed state a Start leaves: the row is failed, the splash says so, and
+// the log names the folder. The next pass leaves it alone because the row is
+// no longer running, so a bad folder is not retried every reconcile.
+func (m *Manager) reconcileFolderRefusal(ctx context.Context, inst store.Instance, refusal error) {
+	// Docker may have already started the container at boot against the empty
+	// pin path (the pin is not the real folder, so this is not an exposure, but
+	// the app must not keep running with an empty folder). Stop it before the
+	// row says failed. The stop gets its own short budget, cut loose from the
+	// pass deadline: a stop that the deadline killed would leave the container
+	// up on an empty folder with no later pass to fix it.
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), splashBudget)
+	out, err := m.docker.ComposeStop(stopCtx, m.instanceDir(inst.ID), "moose-"+inst.ID)
+	cancel()
+	if err != nil {
+		slog.Warn("reconcile: stop after a folder refusal",
+			"instance_id", inst.ID, "err", err, "output", out)
+	}
+	if err := m.store.SetState(inst.ID, "failed"); err != nil {
+		slog.Warn("reconcile: set state failed after a folder refusal",
+			"instance_id", inst.ID, "err", err)
+	}
+	slog.Warn("reconcile: folder source refused", "instance_id", inst.ID, "err", refusal)
+}
+
 // reassertSplash re-registers the splash route of a stopped or failed
 // instance, the way reassertRouting does for a running one (#520). The brain
 // clears Caddy's route list on startup (EnsureIngress), so without this a
@@ -2304,10 +2502,17 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 		pinBySvc[p.Service] = p.PinnedRef()
 	}
 	// Mount mode is the manifest's say (read→:ro, write→:rw); the election only
-	// chose the source, never the mode.
+	// chose the source and the path, never the mode. Every extra folder has
+	// the manifest's extra_folders mode.
 	modeByFolder := make(map[string]string, len(man.Permissions.Folders))
 	for _, f := range man.Permissions.Folders {
 		modeByFolder[f.Folder] = f.Mode
+	}
+	mountMode := func(mt FolderMount) string {
+		if mt.Extra != "" {
+			return man.Permissions.ExtraFolders
+		}
+		return modeByFolder[mt.Folder]
 	}
 	appNet := "moose-app-" + id
 	// Managed-service networks the app's declared services must reach
@@ -2394,7 +2599,7 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 		needShared := false
 		for _, mt := range iso.mounts {
 			mode := ":ro"
-			if modeByFolder[mt.Folder] == "write" {
+			if mountMode(mt) == "write" {
 				mode = ":rw"
 			}
 			volumes = append(volumes, iso.hostSource(mt)+":"+containerDest(mt)+mode)
@@ -2465,7 +2670,7 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 	return os.WriteFile(filepath.Join(m.instanceDir(id), "compose.override.yml"), out, 0o644)
 }
 
-func (m *Manager) writeEnv(id, slug string, iso isolation) error {
+func (m *Manager) writeEnv(id, slug string, iso isolation, mail *manifest.Mail) error {
 	dataDir, _ := filepath.Abs(filepath.Join(m.instanceDir(id), "data"))
 	// MOOSE_APP_URL is the app's own public URL (apps that build absolute links
 	// read it). Hosted is HTTPS at "<slug>.<box-id>.onmoose.io"; appliance is
@@ -2483,8 +2688,20 @@ func (m *Manager) writeEnv(id, slug string, iso isolation) error {
 	// folders) — a store app's compose maps MOOSE_FOLDER_<NAME> to its library
 	// path; a Door-2 grant already bound straight to its target, but the var still
 	// reflects the real in-container path. Stable regardless of the elected source.
+	// A skipped optional folder has no mount, so its variable is not set. The
+	// extra folders share one variable, MOOSE_FOLDER_EXTRA, the folder that
+	// holds them, set when there is at least one, so a set variable always
+	// names a folder that is there (#655).
+	extra := false
 	for _, mt := range iso.mounts {
+		if mt.Extra != "" {
+			extra = true
+			continue
+		}
 		lines = append(lines, "MOOSE_FOLDER_"+strings.ToUpper(mt.Folder)+"="+containerDest(mt))
+	}
+	if extra {
+		lines = append(lines, "MOOSE_FOLDER_EXTRA="+extraDir)
 	}
 	// Re-emit the instance's generated secrets as MOOSE_SECRET_<NAME>
 	// (SERVICE_PROVISIONING.md # Env-var injection). Read from the store rather
@@ -2531,9 +2748,15 @@ func (m *Manager) writeEnv(id, slug string, iso isolation) error {
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("load mail binding: %w", err)
 	}
+	var bound *store.MailProvider
 	if err == nil {
+		bound = &mp
 		lines = append(lines, mailEnvLines(mp)...)
 	}
+	// Manifest-declared mail.env vars (#302) are emitted in both states. Unbound
+	// resolves the none/unbound tokens, so an enum-driver app boots valid without
+	// a provider bound, where the MOOSE_MAIL_* family injects nothing.
+	lines = append(lines, mailAppEnvLines(mail, bound)...)
 	env := strings.Join(append(lines, ""), "\n")
 	return os.WriteFile(filepath.Join(m.instanceDir(id), ".env"), []byte(env), 0o644)
 }
@@ -2815,3 +3038,7 @@ func completionGateTargets(svcs map[string]composeService) map[string]bool {
 func newInstanceID(manifestID string) string {
 	return fmt.Sprintf("%s-%s", manifestID, time.Now().Format("20060102t150405"))
 }
+
+// SharedRoot is the household shared tree root the brain binds shared folder
+// sources from. The API lists it for the folder chooser (#658).
+func (m *Manager) SharedRoot() string { return m.sharedRoot }

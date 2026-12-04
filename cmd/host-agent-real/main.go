@@ -52,9 +52,25 @@ import (
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	restorePins := flag.Bool("restore-folder-pins", false, "restore the folder source pins and exit")
+	stateDir := flag.String("state-dir", "/var/lib/moose/state", "brain state dir (with --restore-folder-pins)")
+	pinRoot := flag.String("pin-root", "/run/moose/folder-pins", "pin mount root (with --restore-folder-pins)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version.String())
+		return
+	}
+	// moose-folder-pins.service runs this before docker.service (#604). A pin is
+	// a bind mount under /run, so a reboot clears it; Docker would then create
+	// the missing pin path as an empty root-owned directory and start the app
+	// against an empty folder. Restoring first keeps a reboot seamless and keeps
+	// one-shot jobs from running again. A failure is logged and the service
+	// exits 0: the pin is still missing, not pointing at the real folder, so
+	// this is an availability matter, not a new exposure.
+	if *restorePins {
+		if err := usermgr.RestoreFolderPins(*stateDir, *pinRoot); err != nil {
+			slog.Error("restore folder pins", "err", err)
+		}
 		return
 	}
 
@@ -242,7 +258,7 @@ func brainLaunchConfig(sockPath string) brainlaunch.Config {
 	// leave: a first boot, or a box whose brain container was removed. Without
 	// it, that second case silently rolls an updated box back to the baked image.
 	brainImage, fromLedger := controlplane.ResolveBrainImage(controlPlaneDir, env("MOOSE_BRAIN_IMAGE", "moose-brain:latest"))
-	// from_ledger, not src: CLAUDE.md reserves src for a source filesystem path.
+	// from_ledger, not src: AGENTS.md reserves src for a source filesystem path.
 	// Logged either way so the fallback is visible rather than silent — "which
 	// brain did this box decide to run, and did an applied update decide it" is
 	// the first question a bad update raises.
@@ -348,7 +364,7 @@ func env(key, def string) string {
 // cmd/brain's envBool): every host-agent caller wants false-on-anything-odd, and
 // host-agent startup must never block or get noisy over a malformed *optional*
 // env. The two are not shared for the same reason `env` isn't — small per-binary
-// helpers, no internal package for two cmd/ consumers (CLAUDE.md # no premature
+// helpers, no internal package for two cmd/ consumers (AGENTS.md # no premature
 // abstraction).
 func envBool(key string) bool {
 	b, err := strconv.ParseBool(os.Getenv(key))

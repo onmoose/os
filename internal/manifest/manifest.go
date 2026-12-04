@@ -119,6 +119,25 @@ type Manifest struct {
 	// manifests never set it.
 	ImageUser bool `yaml:"image_user,omitempty"`
 
+	// PersonalOnly declares that the app can only be installed as a personal
+	// instance, never as a household one (APP_MANIFEST.md # G,
+	// TERMINAL_APPS.md # Security and access). A terminal app needs it: git
+	// refuses a repo whose owner is not the user running it, and the logins it
+	// holds belong to one person. The brain refuses a household install and an
+	// update that adds it to a household instance. Door-2 synthetic manifests
+	// never set it.
+	PersonalOnly bool `yaml:"personal_only,omitempty"`
+
+	// HostedOnly declares that the app runs only on the hosted profile
+	// (ENVIRONMENT.md). The appliance has no box login in front of its apps,
+	// so an app that is an open shell must not run there. The brain refuses
+	// the install, and an update that adds it, on any other profile. The
+	// store hides such an app on the appliance through the catalog service's
+	// environment filter, so the catalog must list it for hosted only
+	// (APP_STORE.md # Apps this box cannot run). Door-2 synthetic manifests
+	// never set it.
+	HostedOnly bool `yaml:"hosted_only,omitempty"`
+
 	// Secrets declares per-app random secrets the brain generates once at install
 	// and injects as `MOOSE_SECRET_<NAME>` env vars (APP_MANIFEST.md # secrets,
 	// SERVICE_PROVISIONING.md # Env-var injection). Each name maps in the compose
@@ -181,10 +200,20 @@ type Manifest struct {
 	Access Access `yaml:"access,omitempty"`
 }
 
-// Access is the app's declared access shape. Today it holds one field, and it is
-// a block rather than a bare list so later access-related declarations have a
-// home that does not re-open the top level.
+// Access is the app's declared access shape. It is a block rather than a bare
+// list so access-related declarations have a home that does not re-open the
+// top level.
 type Access struct {
+	// OwnerOnly locks the app's access mode to "Only me" (restricted) on
+	// hosted (APP_MANIFEST.md # E2, ENVIRONMENT.md # Per-app owner-only
+	// access). The brain refuses to make it public, puts an existing public
+	// instance back to restricted when an update adds it, and the route
+	// builder gates it whatever the instance row says. A terminal app needs
+	// it: a public one is an open shell with the user's keys. It does not
+	// close the declared public_paths: those are the author's own exception.
+	// The appliance has no gate, so the flag changes nothing there.
+	OwnerOnly bool `yaml:"owner_only,omitempty" json:"owner_only,omitempty"`
+
 	// PublicPaths lists request paths an owner-only ("restricted") app still
 	// serves to anonymous callers. It exists for the app that pairs a
 	// token-authed API with a session-authed UI: without it, letting an external
@@ -595,6 +624,12 @@ type Permissions struct {
 	// the earlier `user_folders` / `shared_folders` split.
 	Folders []Folder `yaml:"folders"`
 
+	// ExtraFolders lets the user add more folders of their own choice, with
+	// this mode: "read" or "write", or "" for none (APP_MANIFEST.md # folders,
+	// #655). Each one mounts at /moose/extra/<Name>. An app that sets it is a
+	// folder app even before the user adds a folder (FolderApp).
+	ExtraFolders string `yaml:"extra_folders,omitempty"`
+
 	// Devices lists explicit /dev/... paths to pass through (Zigbee dongles,
 	// webcams). The brain validates each exists before start (APP_ISOLATION.md #
 	// Devices). Separate from GPU.
@@ -607,14 +642,25 @@ type Permissions struct {
 	GPU bool `yaml:"gpu"`
 }
 
-// Folder is one declared use-case content folder. Folder names come from the
-// fixed v1 taxonomy; Mode defaults to read; Scope defaults to whole.
-// pick-subfolder may carry a Default subpath the user can override at install.
+// FolderApp reports whether the app is a folder app: it declares folders or
+// extra_folders. A folder app runs as the owner's UID in the host user
+// namespace even when the user chose no folder for it, so adding one later
+// does not change how it runs (APP_MANIFEST.md # folders, #655).
+func (p Permissions) FolderApp() bool {
+	return len(p.Folders) > 0 || p.ExtraFolders != ""
+}
+
+// Folder is one declared folder. Folder names come from the fixed list
+// (folderTaxonomy); Mode defaults to read. The user chooses where the folder
+// points at install (#655): Default is only the suggested subfolder, under
+// the folder, and Optional lets the user skip it. Scope is still read so an
+// older manifest parses, and it does nothing.
 type Folder struct {
-	Folder  string `yaml:"folder"`            // photos|documents|movies|music|notes|downloads
-	Mode    string `yaml:"mode"`              // read|write (default read)
-	Scope   string `yaml:"scope"`             // whole|pick-subfolder (default whole)
-	Default string `yaml:"default,omitempty"` // default subpath for pick-subfolder
+	Folder   string `yaml:"folder"`             // photos|documents|movies|music|notes|downloads|projects
+	Mode     string `yaml:"mode"`               // read|write (default read)
+	Scope    string `yaml:"scope"`              // whole|pick-subfolder; no effect since #655
+	Default  string `yaml:"default,omitempty"`  // suggested subfolder, relative to the folder
+	Optional bool   `yaml:"optional,omitempty"` // the user may skip the folder
 
 	// Target is the explicit in-container destination path, set ONLY by Door-2
 	// synthetic manifests (DASHBOARD.md # Folder grants carry an explicit
@@ -663,6 +709,31 @@ type ServiceDep struct {
 // every app must still install and run unbound (validateMail rejects false).
 type Mail struct {
 	Optional bool `yaml:"optional"`
+
+	// Env auto-wires app-owned mail env vars whose valid values are an enum the
+	// app boot-validates, where a compose `${MOOSE_MAIL_*:+…}` gate can't remap
+	// one token set onto another (#302). Each key is the app's own env-var name;
+	// the brain resolves the mapped token for the box's current mail state and
+	// stamps it into the .env directly: no MOOSE_ indirection, the same as a
+	// config field. Emitted in both bound and unbound states (unbound uses the
+	// none/unbound tokens), so an enum-driver app is present-and-valid on a box
+	// with no provider registered. Absent ⇒ only the MOOSE_MAIL_* family is
+	// injected. See APP_MANIFEST.md # D3, SERVICE_PROVISIONING.md # BYO outgoing mail.
+	Env map[string]MailEnvMap `yaml:"env,omitempty"`
+}
+
+// MailEnvMap projects one moose mail-state domain onto an app's own token set
+// (APP_MANIFEST.md # D3). From names the source domain and Map gives the app's
+// token for each value in it:
+//
+//	encryption: the bound provider's mode: none | starttls | tls (unbound ⇒ none)
+//	bound:      whether any provider is bound: bound | unbound
+//
+// Map must cover its domain exactly (every value, none extra) so resolution
+// never hits an undeclared token in any mail state (validateMail enforces it).
+type MailEnvMap struct {
+	From string            `yaml:"from"`
+	Map  map[string]string `yaml:"map"`
 }
 
 // ConfigField is one user-supplied configuration field (APP_MANIFEST.md # D4).
@@ -743,6 +814,14 @@ var secretName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // `API-KEY` rejected.
 var configEnvName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
+// mailEnvToken matches the value of one mail.env map token: a single word, so
+// it survives the .env line and the compose substitution that pass it through.
+// A line break would become a second assignment, and characters such as `$` or
+// a space have meaning to the env-file and compose parsers. Enum tokens in the
+// wild are words (off, smtp, force_tls), so the set is letters, digits, and
+// _ . : + -.
+var mailEnvToken = regexp.MustCompile(`^[A-Za-z0-9_.:+-]+$`)
+
 // MaxPublicPaths caps how many path-scoped exceptions one app may declare
 // (APP_MANIFEST.md # E2). The cap is not a security boundary — an author with
 // enough entries can still cover an app — it keeps the list reviewable, and a
@@ -762,11 +841,13 @@ var reservedConfigEnv = map[string]bool{
 	"IFS": true, "LD_PRELOAD": true, "LD_LIBRARY_PATH": true, "LD_AUDIT": true,
 }
 
-// folderTaxonomy is the fixed v1 use-case folder set (APP_ISOLATION.md # User
-// content). User-defined folders are deferred.
+// folderTaxonomy is the fixed folder list (APP_ISOLATION.md # User content):
+// the six use-case folders and projects (#655). It grows only by a spec
+// change, so the catalog cannot put new folders in people's homes.
 var folderTaxonomy = map[string]bool{
 	"photos": true, "documents": true, "movies": true,
 	"music": true, "notes": true, "downloads": true,
+	"projects": true,
 }
 
 // IsListed reports whether the app is visible/installable through the store.
@@ -1100,16 +1181,81 @@ func (m *Manifest) validateServices() error {
 	return nil
 }
 
+// Mail-state domain names a MailEnvMap.From may take (APP_MANIFEST.md # D3).
+const (
+	MailFromEncryption = "encryption"
+	MailFromBound      = "bound"
+)
+
+// Values of the synthetic `bound` domain (whether a provider is bound).
+const (
+	MailBound   = "bound"
+	MailUnbound = "unbound"
+)
+
+// mailEnvDomains maps each MailEnvMap.From to the exact token set its Map must
+// cover (APP_MANIFEST.md # D3). The encryption domain values mirror
+// store.MailEncryption* (none|starttls|tls); kept as literals here so the
+// manifest layer stays free of a store dependency, and lifecycle resolution
+// bridges the two (a lifecycle test guards the alignment).
+var mailEnvDomains = map[string][]string{
+	MailFromEncryption: {"none", "starttls", "tls"},
+	MailFromBound:      {MailBound, MailUnbound},
+}
+
 // validateMail checks the optional outgoing-mail block (APP_MANIFEST.md # D).
 // Absent ⇒ no-op. v1 supports only `optional: true`: an app that cannot run
 // unbound would have to fail install on every box with no provider registered,
-// so required mail is rejected until a real consumer needs it.
+// so required mail is rejected until a real consumer needs it. Each mail.env
+// entry (#302) is validated like a config app_env: the token lands in the .env
+// under the app's own name, so it must be a bare uppercase identifier that
+// cannot clobber the MOOSE_ family or a loader var. It also must not be a
+// config app_env, because a config value lands in the override and would win
+// over the .env line. The map must cover the From domain exactly and each token
+// must be a single word, so resolution never writes an empty or broken env line.
 func (m *Manifest) validateMail() error {
 	if m.Mail == nil {
 		return nil
 	}
 	if !m.Mail.Optional {
 		return fmt.Errorf("mail: v1 supports only optional mail (set `optional: true`; apps must run unbound)")
+	}
+	configNames := make(map[string]bool, len(m.Config))
+	for _, c := range m.Config {
+		configNames[c.AppEnv] = true
+	}
+	for name, em := range m.Mail.Env {
+		if !configEnvName.MatchString(name) {
+			return fmt.Errorf("mail.env: name %q must be an uppercase env-var name (e.g. EMAIL_DRIVER)", name)
+		}
+		if strings.HasPrefix(name, "MOOSE_") {
+			return fmt.Errorf("mail.env: name %q may not use the reserved MOOSE_ prefix", name)
+		}
+		if reservedConfigEnv[name] {
+			return fmt.Errorf("mail.env: name %q is a reserved runtime variable and may not be set", name)
+		}
+		if configNames[name] {
+			return fmt.Errorf("mail.env: name %q is also a config app_env, whose value would override it", name)
+		}
+		domain, ok := mailEnvDomains[em.From]
+		if !ok {
+			return fmt.Errorf("mail.env[%s]: unknown from %q (allowed: encryption, bound)", name, em.From)
+		}
+		if len(em.Map) != len(domain) {
+			return fmt.Errorf("mail.env[%s]: map must cover exactly the %s domain %v", name, em.From, domain)
+		}
+		for _, v := range domain {
+			token, ok := em.Map[v]
+			if !ok {
+				return fmt.Errorf("mail.env[%s]: map is missing key %q for domain %s", name, v, em.From)
+			}
+			if token == "" {
+				return fmt.Errorf("mail.env[%s]: map[%s] token must not be empty", name, v)
+			}
+			if !mailEnvToken.MatchString(token) {
+				return fmt.Errorf("mail.env[%s]: map[%s] token %q must be one word of letters, digits, or _ . : + -", name, v, token)
+			}
+		}
 	}
 	return nil
 }
@@ -1141,17 +1287,29 @@ func (m *Manifest) validateHealthProbe() error {
 }
 
 // ValidatePermissions normalizes folder defaults (mode=read, scope=whole) in
-// place and rejects unknown folder names, modes, scopes, or malformed Door-2
-// targets. It deliberately validates nothing about *source* — personal vs shared
+// place and rejects unknown folder names, modes and scopes, a folder listed
+// twice, a bad default or extra_folders value, or malformed Door-2 targets.
+// It deliberately validates nothing about *source*: personal vs shared
 // is resolved by the installer at install time, not declared here (APP_MANIFEST.md
 // # folders). Exported because the Door-2 "Edit as YAML" overlay parses an
 // admin-authored permissions block through the same gate (DASHBOARD.md # Form is
 // a projection of the synthetic manifest).
 func ValidatePermissions(p *Permissions) error {
+	seen := make(map[string]bool, len(p.Folders))
 	for i := range p.Folders {
 		f := &p.Folders[i]
 		if !folderTaxonomy[f.Folder] {
-			return fmt.Errorf("permissions.folders: unknown folder %q (allowed: photos, documents, movies, music, notes, downloads)", f.Folder)
+			return fmt.Errorf("permissions.folders: unknown folder %q (allowed: photos, documents, movies, music, notes, downloads, projects)", f.Folder)
+		}
+		// The install's elections are keyed by folder, so a store folder may
+		// appear once (APP_MANIFEST.md # folders). A Door-2 grant has a
+		// target and no elections, and may bind one folder at two targets,
+		// so it is not checked: a custom app stored with that must still load.
+		if f.Target == "" {
+			if seen[f.Folder] {
+				return fmt.Errorf("permissions.folders: %q is listed twice; list each folder once", f.Folder)
+			}
+			seen[f.Folder] = true
 		}
 		if f.Mode == "" {
 			f.Mode = "read"
@@ -1159,19 +1317,18 @@ func ValidatePermissions(p *Permissions) error {
 		if f.Mode != "read" && f.Mode != "write" {
 			return fmt.Errorf("permissions.folders[%s]: mode must be read or write, got %q", f.Folder, f.Mode)
 		}
+		// scope does nothing since #655. A value other than the two old ones
+		// is still a typo, so it is still refused.
 		if f.Scope == "" {
 			f.Scope = "whole"
 		}
 		if f.Scope != "whole" && f.Scope != "pick-subfolder" {
 			return fmt.Errorf("permissions.folders[%s]: scope must be whole or pick-subfolder, got %q", f.Folder, f.Scope)
 		}
-		if f.Default != "" {
-			if f.Scope != "pick-subfolder" {
-				return fmt.Errorf("permissions.folders[%s]: default is only valid with scope: pick-subfolder", f.Folder)
-			}
-			if strings.HasPrefix(f.Default, "/") || strings.Contains(f.Default, "..") {
-				return fmt.Errorf("permissions.folders[%s]: default must be a relative subpath under the folder", f.Folder)
-			}
+		// default no longer needs scope: pick-subfolder (#655). The lint warns
+		// about that, because an older brain refuses it.
+		if f.Default != "" && !ValidSubfolder(f.Default) {
+			return fmt.Errorf("permissions.folders[%s]: default must be a relative subfolder under the folder, with no empty, \".\" or \"..\" level and no level that starts with a dot", f.Folder)
 		}
 		// Door-2-only: the explicit in-container destination must be an absolute
 		// path with no traversal (it's a container path the admin typed, not a
@@ -1180,7 +1337,40 @@ func ValidatePermissions(p *Permissions) error {
 			return fmt.Errorf("permissions.folders[%s]: target must be an absolute in-container path with no '..', got %q", f.Folder, f.Target)
 		}
 	}
+	if p.ExtraFolders != "" && p.ExtraFolders != "read" && p.ExtraFolders != "write" {
+		return fmt.Errorf("permissions.extra_folders must be read or write, got %q", p.ExtraFolders)
+	}
 	return nil
+}
+
+// ValidFolderLevel reports whether one level of a folder path is a plain
+// folder name: not empty, not starting with a dot (which also rules out "."
+// and ".."), and with no colon, dollar sign or control character. The dot
+// rule is the folder limit's (APP_ISOLATION.md # User content). A colon would
+// break the compose bind the brain writes, which is "<host path>:<container
+// path>:<mode>". A dollar sign would be read by compose as a variable: an
+// unset "$X" folder turns into "" and binds the whole home.
+func ValidFolderLevel(level string) bool {
+	if level == "" || strings.HasPrefix(level, ".") || len(level) > 255 {
+		return false
+	}
+	for _, r := range level {
+		if r == ':' || r == '$' || r == '/' || r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidSubfolder reports whether p is a relative path whose every level
+// passes ValidFolderLevel.
+func ValidSubfolder(p string) bool {
+	for _, level := range strings.Split(p, "/") {
+		if !ValidFolderLevel(level) {
+			return false
+		}
+	}
+	return true
 }
 
 // kebabSlug matches lowercase alphanumeric labels joined by single hyphens:

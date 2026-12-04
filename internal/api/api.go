@@ -73,6 +73,9 @@ type Server struct {
 	profile      profile.Profile
 	boxID        string
 	assertionKey ed25519.PublicKey
+	// allowHostedOnly lets this box install a hosted_only app although it is
+	// not hosted. Only make dev-app sets it (SetAllowHostedOnly).
+	allowHostedOnly bool
 
 	// Staged control-plane compose dir (MOOSE_CONTROL_PLANE_DIR), set once at
 	// startup via SetControlPlaneDir. Read by GET /api/v1/system/version to
@@ -119,6 +122,18 @@ func NewServer(
 // serving, same as SetEnvironment.
 func (s *Server) SetControlPlaneDir(dir string) {
 	s.controlPlaneDir = dir
+}
+
+// SetAllowHostedOnly turns off the hosted_only refusal and the install
+// plan's hosted-only code on a box that is not hosted. cmd/brain wires it from
+// MOOSE_DEV_ALLOW_HOSTED_ONLY, which only make dev-app sets, so a curator can
+// boot a terminal app (TERMINAL_APPS.md) on the appliance profile. The
+// lifecycle manager has the same switch, as the backstop.
+func (s *Server) SetAllowHostedOnly(v bool) { s.allowHostedOnly = v }
+
+// hostedOnlyRefused reports whether man's hosted_only keeps it off this box.
+func (s *Server) hostedOnlyRefused(man *manifest.Manifest) bool {
+	return man.HostedOnly && s.profile != profile.Hosted && !s.allowHostedOnly
 }
 
 // SetEnvironment records the resolved environment profile and, on a hosted box,
@@ -235,6 +250,7 @@ func (s *Server) registerAll(api huma.API) {
 	s.registerAuth(api)
 	s.registerUsers(api)
 	s.registerMeRoutes(api)
+	s.registerFolderRoutes(api)
 	s.registerSSHRoutes(api)
 	s.registerHealth(api)
 	s.registerNotifications(api)
@@ -246,6 +262,7 @@ func (s *Server) registerAll(api huma.API) {
 	s.registerFirstRun(api)
 	s.registerAppSecrets(api)
 	s.registerAppConfig(api)
+	s.registerAppFolders(api)
 	s.registerAppExposure(api)
 	s.registerAppAutoRestart(api)
 	s.registerAppUpdate(api)
@@ -406,6 +423,12 @@ type InstanceDTO struct {
 	// narrower app than Caddy is actually serving. Empty ⇒ the access toggle means
 	// exactly what it says.
 	PublicPaths []string `json:"public_paths,omitempty"`
+	// ExposureLocked is true when the app's manifest locks its access mode to
+	// "Only me" (access.owner_only, #660) on hosted. The dashboard then shows
+	// no Access toggle, and PUT /api/v1/apps/{id}/exposure answers 409 to
+	// "public". Detail-page enrichment, read with PublicPaths from the
+	// instance's manifest copy.
+	ExposureLocked bool `json:"exposure_locked,omitempty"`
 	// NeedsSetup is true when a required config field has no value or a
 	// requires group is unmet (INSTALL_SETUP.md piece 4), for example after
 	// the AI account the app used was deleted. The home tile and the
@@ -472,6 +495,14 @@ func (s *Server) toDTO(ctx context.Context, i store.Instance, ownerUsername stri
 func (s *Server) withPublicPaths(dto *InstanceDTO) {
 	if man, err := s.life.InstanceManifest(dto.ID); err == nil {
 		dto.PublicPaths = man.Access.PublicPaths
+		// The route builder gates a locked app whatever the row says, so
+		// the dashboard is told the same.
+		// The same test as lifecycle's ownerOnly (hosted with a box id), so
+		// the record and the brain never disagree about the lock.
+		if man.Access.OwnerOnly && s.profile == profile.Hosted && s.boxID != "" {
+			dto.ExposureLocked = true
+			dto.Exposure = store.ExposureRestricted
+		}
 	}
 }
 
@@ -798,6 +829,9 @@ func (s *Server) installApp(ctx context.Context, in *struct {
 		Confirm    bool   `json:"confirm,omitempty"` // proceed past the duplicate-install warning
 		Config     struct {
 			Folders []FolderElection `json:"folders,omitempty"`
+			// ExtraFolders are the folders the user added for an app whose
+			// manifest declares extra_folders (#655).
+			ExtraFolders []ExtraFolderElection `json:"extra_folders,omitempty"`
 			// MailProviderID binds a mail-capable app to a registered outgoing-mail
 			// provider (SERVICE_PROVISIONING.md # BYO outgoing mail). Empty ⇒ unbound.
 			MailProviderID string `json:"mail_provider_id,omitempty"`
@@ -843,7 +877,47 @@ func (s *Server) installApp(ctx context.Context, in *struct {
 	if !man.IsListed() {
 		return nil, huma.Error404NotFound("no such catalog app")
 	}
-	mounts, err := resolveElections(man, scope, in.Body.Config.Folders)
+	// hosted_only and personal_only (#660). The install plan says so first;
+	// this is the authoritative check, and lifecycle.install the backstop.
+	// A personal_only app with no scope asked for is personal, for an admin
+	// too, whose default is household.
+	if man.PersonalOnly && in.Body.Scope == "" {
+		scope = store.ScopePersonal
+	}
+	if err := s.checkPlacement(ctx, man, scope, map[string]any{"manifest_id": manifestID, "scope": scope, "owner_user_id": owner.UserID}); err != nil {
+		return nil, err
+	}
+	// The folders made through moose for the owner: with the use-case
+	// folders, the only top-level folders a personal source may start at
+	// (APP_ISOLATION.md # User content). A household app binds only the
+	// shared tree, so it needs none.
+	var made, onDisk map[string]bool
+	if scope == store.ScopePersonal {
+		var err error
+		if made, err = s.madeFolderSet(owner.UserID); err != nil {
+			s.auditor.Record(ctx, audit.ActionAppInstall, audit.Target{Kind: "app"},
+				map[string]any{"manifest_id": manifestID, "scope": scope, "owner_user_id": owner.UserID}, false)
+			slog.Error("install: read the folders made through moose", "manifest_id", manifestID, "user_id", owner.UserID, "err", err)
+			return nil, huma.Error500InternalServerError("could not read your folders")
+		}
+		// A new folder may not take a name that is already in the home
+		// (#658): list the top of the home, but only when it matters. The
+		// job checks again when host-agent makes the folder.
+		if wantsNewFolder(in.Body.Config.Folders, in.Body.Config.ExtraFolders) {
+			res, err := s.host.ListUserFolders(ctx, owner.Username, "")
+			if err != nil {
+				s.auditor.Record(ctx, audit.ActionAppInstall, audit.Target{Kind: "app"},
+					map[string]any{"manifest_id": manifestID, "scope": scope, "owner_user_id": owner.UserID}, false)
+				slog.Error("install: list the top of the home", "manifest_id", manifestID, "username", owner.Username, "err", err)
+				return nil, huma.Error502BadGateway("Could not check your folders. Try again.")
+			}
+			onDisk = make(map[string]bool, len(res.Folders))
+			for _, n := range res.Folders {
+				onDisk[n] = true
+			}
+		}
+	}
+	mounts, err := resolveElections(man, scope, in.Body.Config.Folders, in.Body.Config.ExtraFolders, made, onDisk)
 	if err != nil {
 		s.auditor.Record(ctx, audit.ActionAppInstall, audit.Target{Kind: "app"},
 			map[string]any{"manifest_id": manifestID, "scope": scope, "owner_user_id": owner.UserID}, false)
@@ -938,6 +1012,23 @@ func (s *Server) resolveOwnerScope(ctx context.Context, requested, action string
 		return lifecycle.Owner{}, "", huma.Error422UnprocessableEntity("scope must be household or personal")
 	}
 	return owner, scope, nil
+}
+
+// checkPlacement refuses, with a 409, an install that personal_only or
+// hosted_only forbids (#660). It is a guard rejection of an elevation-class
+// mutation, so it audits the failure.
+func (s *Server) checkPlacement(ctx context.Context, man *manifest.Manifest, scope string, meta map[string]any) error {
+	var msg string
+	switch {
+	case s.hostedOnlyRefused(man):
+		msg = "This app runs only on a moose box in the cloud, so it cannot be installed on this box."
+	case man.PersonalOnly && scope == store.ScopeHousehold:
+		msg = "This app can only be installed just for you, not for the whole household."
+	default:
+		return nil
+	}
+	s.auditor.Record(ctx, audit.ActionAppInstall, audit.Target{Kind: "app"}, meta, false)
+	return huma.Error409Conflict(msg)
 }
 
 // checkDuplicate implements warn-don't-block (DASHBOARD.md # warn, don't block).

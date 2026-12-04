@@ -88,6 +88,12 @@ type SystemStatus struct {
 	DataDiskFreeBytes  int64       `json:"data_disk_free_bytes"`
 	DataDiskTotalBytes int64       `json:"data_disk_total_bytes"`
 	Disks              []DiskSpace `json:"disks"`
+	// FolderPins says this host-agent can pin a folder source by inode
+	// (POST /v1/folders/pin, #604). A host-agent older than that op omits the
+	// field, so the brain reads false and raises folder-pin-unsupported: the
+	// box still runs folder apps through the old prepare-folder re-check, but
+	// the admin is told an OS update closes the swap race.
+	FolderPins bool `json:"folder_pins"`
 }
 
 // DiskSpace is one mounted volume's fullness for the system-resources Storage
@@ -387,8 +393,11 @@ type ResolveHomeResponse struct {
 // PrepareUserFolderRequest is POST /v1/users/{username}/prepare-folder. It asks
 // host-agent to make sure a personal folder source exists before an app binds
 // it (APP_ISOLATION.md # Runtime identity & data ownership, #519). Path is
-// relative to the user's home and starts with one of UseCaseFolderDirs, for
-// example "Documents" or "Documents/Notebooks".
+// relative to the user's home, for example "Documents/Notebooks" or
+// "Recipes". Since #655 host-agent checks the parts of the folder limit it can
+// see: at least one level, no level that starts with a dot, and a first level
+// that is not "bin". The brain checks the rest (the first level is a use-case
+// folder or a folder made through moose) before it sends the request.
 //
 // The brain cannot do this itself: it runs in a container that does not mount
 // /home, so a directory it made would land in the container, not on the host.
@@ -401,11 +410,101 @@ type PrepareUserFolderRequest struct {
 	Path string `json:"path"`
 }
 
+// FolderPinPath is POST /v1/folders/pin. It is the narrow host op that pins a
+// folder source by inode (#604), so a symlink swapped in between two app
+// starts cannot make Docker bind a different folder.
+const FolderPinPath = "/v1/folders/pin"
+
+// PinFolderRequest asks host-agent to walk one folder source and bind-mount the
+// walked directory at a root-owned pin path. Path is relative to the user's
+// home (Shared false) or to SharedRoot (Shared true), the same shape
+// PrepareUserFolderRequest uses, so the brain never names a root. The walk
+// starts at that root and never follows a symlink on any level. host-agent
+// returns the pin path; the brain writes it into compose.pins.yml, which
+// overrides the real path by container target before every compose up.
+//
+// The bind mount pins the inode. A swap after the walk, even one that wins a
+// loop against a re-check, changes the path, not the inode the pin holds.
+// 200 returns {"path":"/run/moose/folder-pins/<dev>-<ino>"}. 404
+// "unknown-user" for a personal source, 400 "bad-path", 409
+// "not-a-directory" when a level is a file or a symlink.
+type PinFolderRequest struct {
+	Username string `json:"username,omitempty"`
+	Shared   bool   `json:"shared,omitempty"`
+	Path     string `json:"path"`
+}
+
+// PinFolderResponse is the pin path host-agent mounted, for example
+// "/run/moose/folder-pins/8-12345". The path is on the host, where the Docker
+// daemon resolves it; the brain only writes the string into the pins file.
+type PinFolderResponse struct {
+	Path string `json:"path"`
+}
+
+// FolderPin is one folder source the brain has pinned. The brain writes a
+// FolderPinRecord beside compose.pins.yml, as folder-pins.json, so the boot
+// restorer can walk each source again and mount the pin again at the same path
+// before Docker starts (#604). Pin is the host path; Shared, Username and Path
+// are the same values the brain sent to POST /v1/folders/pin.
+type FolderPin struct {
+	Pin      string `json:"pin"`
+	Shared   bool   `json:"shared,omitempty"`
+	Username string `json:"username,omitempty"`
+	Path     string `json:"path"`
+}
+
+// FolderPinRecord is the on-disk folder-pins.json of one instance.
+type FolderPinRecord struct {
+	Pins []FolderPin `json:"pins"`
+}
+
+// FolderPinFailedFile is written into an instance dir by the boot restorer
+// when it cannot restore a pin, for example because the source was swapped for
+// a symlink while the box was off. The brain reads it at startup and refuses
+// that app, so Docker's empty pin path does not keep serving. A successful
+// restore, or a successful pin, removes it.
+const FolderPinFailedFile = "folder-pins.failed"
+
+// FolderPinFailure is the marker's content: which source failed and why. The
+// reason is for the log; the brain builds the plain start refusal from Path.
+type FolderPinFailure struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// PrepareUserFolderResponse is the 200 body of prepare-folder (#658). MadeTop
+// is true when this call made the first level of the path, and false when that
+// level was already there. The brain needs it for a new folder (the election's
+// new: true): a first level that was already there is a folder the user made by
+// hand, which may not be given to an app (APP_ISOLATION.md # User content), so
+// the brain refuses it and writes no made_folders row. A host-agent from before
+// #658 sends {}, which reads as false, so the brain refuses every new folder on
+// it rather than record a hand-made one.
+type PrepareUserFolderResponse struct {
+	MadeTop bool `json:"made_top"`
+}
+
+// ListUserFoldersResponse is GET /v1/users/{username}/folders?path=<rel> (#658),
+// the one level of folders the folder chooser shows (BRAIN_HOST_PROTOCOL.md #
+// Listing folders for the folder chooser). Folders are the names of the real
+// directories in <home>/<rel>, sorted, with no name that starts with a dot and
+// no symlink. At most MaxFolderListing names; Truncated is true when there were
+// more. 400 "bad-path", 404 "unknown-user", 404 "not-found" when the folder is
+// not there, 409 "not-a-directory" when a level is a file or a symlink.
+type ListUserFoldersResponse struct {
+	Folders   []string `json:"folders"`
+	Truncated bool     `json:"truncated"`
+}
+
+// MaxFolderListing is the most names one folder listing returns (#658).
+const MaxFolderListing = 1000
+
 // UseCaseFolderDirs are the capitalized use-case folders under a user's home
-// and the shared tree (STORAGE.md # What apps and users actually see). The
-// first level of a PrepareUserFolderRequest path must be one of them, so the op
-// can never create or re-own anything else in a home, such as ~/.ssh.
-var UseCaseFolderDirs = []string{"Photos", "Documents", "Movies", "Music", "Notes", "Downloads"}
+// and the shared tree (STORAGE.md # What apps and users actually see), with
+// Projects, which is made the first time an app asks for it (#655). The brain
+// lets an app's folder start at one of them, or at a folder made through moose
+// (APP_ISOLATION.md # User content).
+var UseCaseFolderDirs = []string{"Photos", "Documents", "Movies", "Music", "Notes", "Downloads", "Projects"}
 
 // SharedRoot is the household shared tree, owned root:moose-shared with mode
 // 02770 (STORAGE.md # Permissions). host-agent makes sure it exists before it
@@ -498,7 +597,7 @@ type Error struct {
 // transaction (UPDATES.md # 3). The full Pattern B framework — a kind registry
 // with typed attributes, resource-class queueing, cancel, and the SSE log
 // stream — is not built, because it would be an abstraction with a single
-// consumer (CLAUDE.md # Go code discipline). What is built is the part
+// consumer (AGENTS.md # Go code discipline). What is built is the part
 // system-update needs: a job record, a MaxDuration bound, and one global lock.
 
 // JobKindSystemUpdate is the kind name of the control-plane update job.
@@ -664,7 +763,7 @@ type UpdateTarget struct {
 	//
 	// It is a **diagnostic**, not UI copy: it carries the underlying error text
 	// verbatim, which is what makes a broken source fixable. State is the field
-	// the dashboard writes its sentence from (CLAUDE.md — no raw Go error
+	// the dashboard writes its sentence from (AGENTS.md — no raw Go error
 	// strings as user-facing text), and this is what an admin reads underneath
 	// it.
 	Detail string `json:"detail,omitempty"`

@@ -29,6 +29,7 @@ import { COMPATIBLE, aiSlots, bindingOf, choiceFromBinding, claimedEnvs, fillabl
 import AISlotPicker from "@/components/AISlotPicker.vue";
 import { useAuth, isHosted } from "@/auth";
 import MailProviderLogo from "@/components/MailProviderLogo.vue";
+import AppFolders from "@/components/AppFolders.vue";
 import AppLogs from "@/components/AppLogs.vue";
 import Button from "@/components/ui/Button.vue";
 import PermissionList from "@/components/PermissionList.vue";
@@ -216,7 +217,13 @@ const setExposure = useMutation({
 // is manifest detail nobody acts on from this page, and naming it turned one
 // sentence into a wall. Empty for almost every app.
 const publicPaths = computed<string[]>(() => app.value?.public_paths ?? []);
+// The manifest locks this app to Only me (#660, access.owner_only), and the
+// brain refuses to make it public. So there is no toggle, only the sentence.
+const exposureLocked = computed(() => app.value?.exposure_locked ?? false);
 const accessSummary = computed(() => {
+  // A locked app's declared public paths still skip the login, so the
+  // public-path line wins over "always private".
+  if (exposureLocked.value && publicPaths.value.length === 0) return "Only you can open it. Visitors sign in to your box first. This app is always private to you.";
   if (exposure.value === "public") return "Anyone with the link can open it.";
   if (publicPaths.value.length > 0) {
     return "Only you can open the app. Visitors sign in to your box first. Some app paths are open to the public, so tools outside your box can reach them.";
@@ -681,7 +688,7 @@ const saveConfig = useMutation({
             <div class="text-sm font-medium">Who can open this app</div>
             <div class="text-xs text-muted-foreground">{{ accessSummary }}</div>
           </div>
-          <div role="group" aria-label="Access mode" class="inline-flex shrink-0 rounded-lg border border-border p-0.5 text-sm">
+          <div v-if="!exposureLocked" role="group" aria-label="Access mode" class="inline-flex shrink-0 rounded-lg border border-border p-0.5 text-sm">
             <button
               v-for="opt in exposureOptions"
               :key="opt.value"
@@ -1107,6 +1114,10 @@ const saveConfig = useMutation({
           Couldn't save settings: {{ (saveConfig.error.value as Error)?.message }}
         </p>
       </section>
+
+      <!-- Folders (#659): where each folder points, changed with the install's
+           own folder step. Hidden for an app that uses no folders. -->
+      <AppFolders v-if="canControl" :key="app.id" :id="app.id" :app-name="app.name" />
 
       <!-- Logs: collapsed by default; a full-width accordion row (styled like
            the Installed apps list rows) that expands the log panel on click. The

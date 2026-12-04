@@ -8,16 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/onmoose/os/internal/folderlist"
 	"github.com/onmoose/os/internal/hostagent/netstate"
 	"github.com/onmoose/os/internal/protocol"
 	"github.com/onmoose/os/internal/version"
@@ -34,6 +35,11 @@ var ErrUnknownUser = errors.New("unknown user")
 // symlink, which the op never follows. The handler maps it to a 409 with code
 // "not-a-directory", so the brain can tell the person something is in the way.
 var ErrNotADirectory = errors.New("not a directory")
+
+// ErrFolderNotFound is returned by UserManager.ListFolders when the folder to
+// list, or a level on the way to it, is not there. The handler maps it to a 404
+// with code "not-found" (#658).
+var ErrFolderNotFound = folderlist.ErrNotFound
 
 // AgentVersion is the systemStatus handler's self-reported agent_version.
 // Despite living in a file full of fake-agent scaffolding, systemStatus is
@@ -255,9 +261,22 @@ type UserManager interface {
 	ResolveHome(user string) (home string, uid, gid int, err error)
 	// PrepareFolder makes sure <home>/<rel> exists for a personal folder
 	// source (POST /v1/users/{username}/prepare-folder). The handler has
-	// already checked rel with ValidUserFolderPath. It returns ErrUnknownUser
-	// or ErrNotADirectory for the two cases the brain tells apart.
-	PrepareFolder(user, rel string) error
+	// already checked rel with ValidUserFolderPath. madeTop is true when this
+	// call made the first level of rel, and false when it was already there
+	// (#658). It returns ErrUnknownUser or ErrNotADirectory for the two cases
+	// the brain tells apart.
+	PrepareFolder(user, rel string) (madeTop bool, err error)
+	// ListFolders returns the names of the real directories in <home>/<rel>
+	// (GET /v1/users/{username}/folders, #658), sorted, with no dot name and no
+	// symlink, at most protocol.MaxFolderListing of them. The handler has
+	// already checked rel with ValidListFolderPath; an empty rel is the home.
+	// It returns ErrUnknownUser, ErrFolderNotFound or ErrNotADirectory.
+	ListFolders(user, rel string) (names []string, truncated bool, err error)
+	// PinFolder walks <home>/<rel> (or <SharedRoot>/<rel> when shared) without
+	// following a symlink and bind-mounts the walked inode at a root-owned pin
+	// path (POST /v1/folders/pin, #604). It returns that path, or
+	// ErrUnknownUser / ErrNotADirectory for the cases the brain tells apart.
+	PinFolder(user string, shared bool, rel string) (string, error)
 	WellKnownIdentity() (appUID, appGID, sharedGID int, err error)
 	// RemapBase returns the first host id of the moose-remap subordinate
 	// range, the base of Docker's daemon-wide userns-remap. ok is false when
@@ -389,6 +408,14 @@ type Agent struct {
 	// range through UserMgr.RemapBase instead.
 	DevRemapBase func() (base int, ok bool, err error)
 
+	// DevHome, when set, is the home folder the fake branch hands out for
+	// every user (UserMgr nil). Empty means the operator's own $HOME, as
+	// before. cmd/host-agent sets it from MOOSE_DEV_HOME, which make dev
+	// HOSTED=1 points at a folder under the dev state dir, so an app that
+	// binds a personal folder (a terminal app's Projects) never sees the
+	// operator's real home.
+	DevHome string
+
 	// SSH, when non-nil, backs POST /v1/ssh/set-access and GET /v1/ssh/state
 	// (real sshd drop-in + systemctl). Wired by cmd/host-agent-real in both build
 	// profiles — SSH is per-account on the appliance and on hosted alike, only
@@ -517,6 +544,8 @@ func (a *Agent) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/users/{username}/exists", a.userExists)
 	mux.HandleFunc("GET /v1/users/{username}/home", a.resolveHome)
 	mux.HandleFunc("POST /v1/users/{username}/prepare-folder", a.prepareUserFolder)
+	mux.HandleFunc("POST "+protocol.FolderPinPath, a.pinFolder)
+	mux.HandleFunc("GET /v1/users/{username}/folders", a.listUserFolders)
 	mux.HandleFunc("GET /v1/identity/well-known", a.wellKnownIdentity)
 	mux.HandleFunc("POST /v1/identity/app-service", a.allocateAppService)
 	mux.HandleFunc("POST /v1/identity/app-service/release", a.releaseAppService)
@@ -621,6 +650,10 @@ func (a *Agent) systemStatus(w http.ResponseWriter, r *http.Request) {
 		DataDiskFreeBytes:  free,
 		DataDiskTotalBytes: total,
 		Disks:              disks,
+		// Both binaries compile this handler, and both implement the pin op:
+		// the real one mounts, the fake returns the real path. An older
+		// host-agent has no field at all, so the brain reads false.
+		FolderPins: true,
 	})
 }
 
@@ -1168,7 +1201,7 @@ func (a *Agent) resolveHome(w http.ResponseWriter, r *http.Request) {
 	// bind dir it creates, so the per-dir chowns are no-op successes needing no
 	// privilege (#147). The home dir is ensured to exist + operator-owned so the
 	// use-case folder bind source is writable too.
-	home, uid, gid, err := devIdentity()
+	home, uid, gid, err := a.devIdentity()
 	if err != nil {
 		slog.Error("resolve-home (fake): resolve operator identity", "err", err)
 		writeErr(w, http.StatusInternalServerError, "resolve-home-failed", "resolve-home failed")
@@ -1178,22 +1211,27 @@ func (a *Agent) resolveHome(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, protocol.ResolveHomeResponse{HomePath: home, UID: uid, GID: gid})
 }
 
-// ValidUserFolderPath checks the path of a prepare-folder request. It must be a
-// clean relative path, with no empty, "." or ".." level, and its first level
-// must be one of protocol.UseCaseFolderDirs. So the op can only ever touch a
-// use-case folder or something below it, never another part of the home.
+// ValidUserFolderPath checks the path of a prepare-folder request against the
+// parts of the folder limit host-agent can see (APP_ISOLATION.md # User
+// content, #655). It must be a relative path with at least one level, so never
+// the home itself. No level may be empty or start with a dot, which also rules
+// out "." and "..", and keeps ~/.ssh, ~/.config and ~/Projects/app/.git out.
+// The first level may not be "bin": Debian's ~/.profile puts ~/bin on the
+// owner's PATH. The rest of the limit, that the first level is a use-case
+// folder or a folder made through moose, is the brain's check: host-agent
+// cannot see the brain's rows. The walk itself never follows a symlink.
 func ValidUserFolderPath(rel string) error {
 	if rel == "" || strings.HasPrefix(rel, "/") {
 		return fmt.Errorf("path must be relative to the home")
 	}
 	parts := strings.Split(rel, "/")
 	for _, p := range parts {
-		if p == "" || p == "." || p == ".." {
-			return fmt.Errorf("path must not have empty, . or .. levels")
+		if p == "" || strings.HasPrefix(p, ".") {
+			return fmt.Errorf("path must not have an empty level or a level that starts with a dot")
 		}
 	}
-	if !slices.Contains(protocol.UseCaseFolderDirs, parts[0]) {
-		return fmt.Errorf("path must start with a use-case folder")
+	if parts[0] == "bin" {
+		return fmt.Errorf("path must not start with bin")
 	}
 	return nil
 }
@@ -1222,11 +1260,11 @@ func (a *Agent) prepareUserFolder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if a.UserMgr != nil {
-		err := a.UserMgr.PrepareFolder(username, req.Path)
+		madeTop, err := a.UserMgr.PrepareFolder(username, req.Path)
 		switch {
 		case err == nil:
 			slog.Info("prepare-folder", "username", username, "dir", req.Path)
-			writeJSON(w, http.StatusOK, struct{}{})
+			writeJSON(w, http.StatusOK, protocol.PrepareUserFolderResponse{MadeTop: madeTop})
 		case errors.Is(err, ErrUnknownUser):
 			writeErr(w, http.StatusNotFound, "unknown-user", "user not found")
 		case errors.Is(err, ErrNotADirectory):
@@ -1239,19 +1277,182 @@ func (a *Agent) prepareUserFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	home, _, _, err := devIdentity()
+	home, _, _, err := a.devIdentity()
 	if err != nil {
 		slog.Error("prepare-folder (fake): resolve operator identity", "err", err)
 		writeErr(w, http.StatusInternalServerError, "prepare-folder-failed", "prepare-folder failed")
 		return
 	}
+	top, _, _ := strings.Cut(req.Path, "/")
+	_, statErr := os.Lstat(filepath.Join(home, top))
+	madeTop := errors.Is(statErr, fs.ErrNotExist)
 	if err := os.MkdirAll(filepath.Join(home, filepath.FromSlash(req.Path)), 0o755); err != nil {
 		slog.Error("prepare-folder (fake)", "username", username, "dir", req.Path, "err", err)
 		writeErr(w, http.StatusInternalServerError, "prepare-folder-failed", "prepare-folder failed")
 		return
 	}
 	slog.Info("prepare-folder (fake)", "username", username, "dir", req.Path)
-	writeJSON(w, http.StatusOK, struct{}{})
+	writeJSON(w, http.StatusOK, protocol.PrepareUserFolderResponse{MadeTop: madeTop})
+}
+
+// ValidListFolderPath checks the path of a folder listing (#658). An empty
+// path is the top of the home. Otherwise it is relative, and no level may be
+// empty or start with a dot, the same level rules as ValidUserFolderPath. A
+// first level of bin is allowed here: listing reads only names, and the brain
+// filters the top level before the dashboard sees it.
+func ValidListFolderPath(rel string) error {
+	if rel == "" {
+		return nil
+	}
+	if strings.HasPrefix(rel, "/") {
+		return fmt.Errorf("path must be relative to the home")
+	}
+	for _, p := range strings.Split(rel, "/") {
+		if p == "" || strings.HasPrefix(p, ".") {
+			return fmt.Errorf("path must not have an empty level or a level that starts with a dot")
+		}
+	}
+	return nil
+}
+
+// listUserFolders returns one level of folders in the user's home for the
+// folder chooser (#658, BRAIN_HOST_PROTOCOL.md # Listing folders for the folder
+// chooser). It reads names only. The real op opens each level with O_NOFOLLOW
+// (usermgr); the fake lists the dev operator's own home, the one the fake
+// resolve-home hands out.
+func (a *Agent) listUserFolders(w http.ResponseWriter, r *http.Request) {
+	username := r.PathValue("username")
+	if username == "" {
+		writeErr(w, http.StatusBadRequest, "bad-request", "username is required")
+		return
+	}
+	rel := r.URL.Query().Get("path")
+	if err := ValidListFolderPath(rel); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad-path", err.Error())
+		return
+	}
+	var (
+		names     []string
+		truncated bool
+		err       error
+	)
+	if a.UserMgr != nil {
+		names, truncated, err = a.UserMgr.ListFolders(username, rel)
+	} else {
+		var home string
+		home, _, _, err = a.devIdentity()
+		if err == nil {
+			names, truncated, err = folderlist.List(home, rel)
+		}
+	}
+	switch {
+	case err == nil:
+		if names == nil {
+			names = []string{}
+		}
+		writeJSON(w, http.StatusOK, protocol.ListUserFoldersResponse{Folders: names, Truncated: truncated})
+	case errors.Is(err, ErrUnknownUser):
+		writeErr(w, http.StatusNotFound, "unknown-user", "user not found")
+	case errors.Is(err, ErrFolderNotFound):
+		writeErr(w, http.StatusNotFound, "not-found", "the folder does not exist")
+	case errors.Is(err, ErrNotADirectory), errors.Is(err, folderlist.ErrNotADirectory):
+		writeErr(w, http.StatusConflict, "not-a-directory", "a file or link is in the way of the folder")
+	default:
+		slog.Error("list-folders", "username", username, "dir", rel, "err", err)
+		writeErr(w, http.StatusInternalServerError, "list-folders-failed", "list-folders failed")
+	}
+}
+
+// pinFolder walks one folder source and pins it by inode (#604). The brain
+// calls it before every compose up and compose create, because Docker resolves
+// a bind source at container start: a re-check at install or update leaves a
+// window for a terminal app to swap the source for a symlink between starts.
+//
+// When UserMgr is wired (cmd/host-agent-real) the real op walks the source with
+// O_NOFOLLOW and bind-mounts the walked inode. The fake branch walks the same
+// way with Lstat and returns the real path: the dev loop runs unprivileged and
+// has no need to mount, but a planted symlink still refuses, so the refusal
+// path stays testable under `make dev`.
+func (a *Agent) pinFolder(w http.ResponseWriter, r *http.Request) {
+	var req protocol.PinFolderRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := ValidUserFolderPath(req.Path); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad-path", err.Error())
+		return
+	}
+	if !req.Shared && req.Username == "" {
+		writeErr(w, http.StatusBadRequest, "bad-request", "username is required")
+		return
+	}
+
+	if a.UserMgr != nil {
+		pin, err := a.UserMgr.PinFolder(req.Username, req.Shared, req.Path)
+		switch {
+		case err == nil:
+			slog.Info("pin-folder", "username", req.Username, "shared", req.Shared, "dir", req.Path, "pin", pin)
+			writeJSON(w, http.StatusOK, protocol.PinFolderResponse{Path: pin})
+		case errors.Is(err, ErrUnknownUser):
+			writeErr(w, http.StatusNotFound, "unknown-user", "user not found")
+		case errors.Is(err, ErrNotADirectory):
+			slog.Warn("pin-folder: something that is not a folder is in the way", "username", req.Username, "shared", req.Shared, "dir", req.Path, "err", err)
+			writeErr(w, http.StatusConflict, "not-a-directory", "a file or link is in the way of the folder")
+		default:
+			slog.Error("pin-folder: user-manager error", "username", req.Username, "shared", req.Shared, "dir", req.Path, "err", err)
+			writeErr(w, http.StatusInternalServerError, "pin-folder-failed", "pin-folder failed")
+		}
+		return
+	}
+
+	root := protocol.SharedRoot
+	if !req.Shared {
+		home, _, _, err := a.devIdentity()
+		if err != nil {
+			slog.Error("pin-folder (fake): resolve operator identity", "err", err)
+			writeErr(w, http.StatusInternalServerError, "pin-folder-failed", "pin-folder failed")
+			return
+		}
+		root = home
+	}
+	real, err := walkFolderNoFollow(root, req.Path)
+	if errors.Is(err, ErrNotADirectory) {
+		slog.Warn("pin-folder (fake): something that is not a folder is in the way", "dir", req.Path, "err", err)
+		writeErr(w, http.StatusConflict, "not-a-directory", "a file or link is in the way of the folder")
+		return
+	}
+	if err != nil {
+		slog.Error("pin-folder (fake)", "dir", req.Path, "err", err)
+		writeErr(w, http.StatusInternalServerError, "pin-folder-failed", "pin-folder failed")
+		return
+	}
+	slog.Info("pin-folder (fake)", "dir", req.Path, "path", real)
+	writeJSON(w, http.StatusOK, protocol.PinFolderResponse{Path: real})
+}
+
+// walkFolderNoFollow walks rel below root one level at a time with Lstat, so a
+// symlink or a file where a folder should be returns ErrNotADirectory. It is
+// the fake's stand-in for the real O_NOFOLLOW walk; it returns the real path
+// so the fake pins are a no-op in compose.
+func walkFolderNoFollow(root, rel string) (string, error) {
+	cur := root
+	for _, part := range strings.Split(rel, "/") {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if os.IsNotExist(err) {
+			// The fake cannot mount, and Docker would create a missing bind
+			// source. Return the real path as a no-op pin so `make dev` keeps
+			// installing shared-folder apps it cannot prepare.
+			return filepath.Join(root, filepath.FromSlash(rel)), nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if !fi.IsDir() {
+			return "", fmt.Errorf("%w: %q", ErrNotADirectory, cur)
+		}
+	}
+	return cur, nil
 }
 
 // wellKnownIdentity returns the fixed service-account UIDs/GIDs for the
@@ -1303,7 +1504,7 @@ func (a *Agent) wellKnownIdentity(w http.ResponseWriter, r *http.Request) {
 	// brain owns, so Part A's bind-dir chowns are no-op successes (#147). The
 	// shared GID is the operator's egid, a group the operator is actually in, so
 	// the group_add on shared-source mounts is valid in dev.
-	_, uid, gid, err := devIdentity()
+	_, uid, gid, err := a.devIdentity()
 	if err != nil {
 		slog.Error("well-known-identity (fake): resolve operator identity", "err", err)
 		writeErr(w, http.StatusInternalServerError, "well-known-identity-failed", "well-known-identity failed")
@@ -1412,10 +1613,14 @@ func (a *Agent) releaseAppService(w http.ResponseWriter, r *http.Request) {
 // chownable) and its home dir, ensured to exist so the use-case folder bind
 // source is writable (#147). os.UserHomeDir reads $HOME — set in every dev
 // shell — and the dir is the operator's, so MkdirAll is operator-owned.
-func devIdentity() (home string, uid, gid int, err error) {
-	home, err = os.UserHomeDir()
-	if err != nil {
-		return "", 0, 0, fmt.Errorf("resolve home dir: %w", err)
+// DevHome, when set, replaces $HOME.
+func (a *Agent) devIdentity() (home string, uid, gid int, err error) {
+	home = a.DevHome
+	if home == "" {
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return "", 0, 0, fmt.Errorf("resolve home dir: %w", err)
+		}
 	}
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		return "", 0, 0, fmt.Errorf("ensure home dir %q: %w", home, err)

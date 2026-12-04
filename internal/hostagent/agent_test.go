@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/onmoose/os/internal/hostagent/netstate"
@@ -161,13 +162,24 @@ type stubUserMgr struct {
 	releaseCalls           []int
 	prepareCalls           []struct{ user, rel string }
 	prepareErr             error
-	err                    error
-	roleErr                error
-	deleteErr              error
-	resolveHomeErr         error
-	wellKnownIdentityErr   error
-	allocateErr            error
-	releaseErr             error
+	pinCalls               []struct {
+		user   string
+		shared bool
+		rel    string
+	}
+	pinResult            string
+	pinErr               error
+	err                  error
+	roleErr              error
+	deleteErr            error
+	resolveHomeErr       error
+	wellKnownIdentityErr error
+	allocateErr          error
+	releaseErr           error
+	prepareMadeTop       bool
+	listCalls            []struct{ user, rel string }
+	listNames            []string
+	listErr              error
 	// resolveHomeResult is returned on ResolveHome success; zero value = /home/<user>, 3000, 3000.
 	resolveHomeResult *struct {
 		home     string
@@ -223,9 +235,29 @@ func (s *stubUserMgr) ResolveHome(user string) (string, int, int, error) {
 	return "/home/" + user, 3000, 3000, nil
 }
 
-func (s *stubUserMgr) PrepareFolder(user, rel string) error {
+func (s *stubUserMgr) PrepareFolder(user, rel string) (bool, error) {
 	s.prepareCalls = append(s.prepareCalls, struct{ user, rel string }{user, rel})
-	return s.prepareErr
+	return s.prepareMadeTop, s.prepareErr
+}
+
+func (s *stubUserMgr) ListFolders(user, rel string) ([]string, bool, error) {
+	s.listCalls = append(s.listCalls, struct{ user, rel string }{user, rel})
+	return s.listNames, false, s.listErr
+}
+
+func (s *stubUserMgr) PinFolder(user string, shared bool, rel string) (string, error) {
+	s.pinCalls = append(s.pinCalls, struct {
+		user   string
+		shared bool
+		rel    string
+	}{user, shared, rel})
+	if s.pinErr != nil {
+		return "", s.pinErr
+	}
+	if s.pinResult != "" {
+		return s.pinResult, nil
+	}
+	return "/run/moose/folder-pins/8-1", nil
 }
 
 func (s *stubUserMgr) WellKnownIdentity() (int, int, int, error) {
@@ -467,15 +499,23 @@ func TestDeleteUser_UserMgrError_Returns500(t *testing.T) {
 // no-op successes (#147).
 // --- prepare-folder tests (#519) ---
 
+// Since #655 host-agent checks only the parts of the folder limit it can see:
+// a first level that is not a use-case folder is fine here (a folder made
+// through moose, such as Recipes, or Projects), because that rule is the
+// brain's. A symlink such as ~/Shared is refused by the walk, not here.
 func TestValidUserFolderPath(t *testing.T) {
-	for _, ok := range []string{"Documents", "Documents/Notebooks", "Photos/2026/Trip", "Downloads"} {
+	for _, ok := range []string{
+		"Documents", "Documents/Notebooks", "Photos/2026/Trip", "Downloads",
+		"Projects", "Projects/site", "Recipes", "Recipes/Cakes", "Projects/bin", "Taxes 2026",
+	} {
 		if err := ValidUserFolderPath(ok); err != nil {
 			t.Errorf("%q: want valid, got %v", ok, err)
 		}
 	}
 	for _, bad := range []string{
-		"", "/home/alex/Documents", ".ssh", ".ssh/authorized_keys", "documents",
-		"Documents/../.ssh", "Documents/./x", "Documents//x", "Documents/", "Shared",
+		"", "/home/alex/Documents", ".ssh", ".ssh/authorized_keys", ".config",
+		"Documents/../.ssh", "Documents/./x", "Documents//x", "Documents/", "..", ".",
+		"Projects/app/.git", "bin", "bin/tool",
 	} {
 		if err := ValidUserFolderPath(bad); err == nil {
 			t.Errorf("%q: want refused", bad)
@@ -552,6 +592,150 @@ func TestPrepareFolder_FakeBranch_CreatesUnderOperatorHome(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(home, "Documents", "Notebooks")); err != nil || !fi.IsDir() {
 		t.Errorf("fake did not create the folder under the operator home: %v", err)
+	}
+}
+
+// DevHome (make dev HOSTED=1) replaces $HOME in the fake branch: resolve-home
+// reports it, and prepare-folder makes the folder there, never in $HOME.
+func TestFakeBranch_DevHomeReplacesOperatorHome(t *testing.T) {
+	realHome := t.TempDir()
+	t.Setenv("HOME", realHome)
+	devHome := filepath.Join(t.TempDir(), "home")
+	a, mux := newTestAgent(&stubVerifier{})
+	a.DevHome = devHome
+
+	w := get(t, mux, "/v1/users/alice/home")
+	if w.Code != http.StatusOK {
+		t.Fatalf("resolve-home: want 200, got %d", w.Code)
+	}
+	if got := decodeBody[protocol.ResolveHomeResponse](t, w).HomePath; got != devHome {
+		t.Errorf("home_path: want dev home %q, got %q", devHome, got)
+	}
+
+	w = post(t, mux, "/v1/users/alice/prepare-folder", protocol.PrepareUserFolderRequest{Path: "Projects"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("prepare-folder: want 200, got %d: %s", w.Code, w.Body)
+	}
+	if fi, err := os.Stat(filepath.Join(devHome, "Projects")); err != nil || !fi.IsDir() {
+		t.Errorf("Projects not made under the dev home: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(realHome, "Projects")); !os.IsNotExist(err) {
+		t.Errorf("Projects was made under the real home: %v", err)
+	}
+}
+
+// The fake takes the wider #655 check too: Projects and a folder made through
+// moose are made, and bin or a dot level is refused before anything is made.
+func TestPrepareFolder_FakeBranch_FolderLimit(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	_, mux := newTestAgent(&stubVerifier{})
+
+	for _, ok := range []string{"Projects/site", "Recipes"} {
+		if w := post(t, mux, "/v1/users/alice/prepare-folder", protocol.PrepareUserFolderRequest{Path: ok}); w.Code != http.StatusOK {
+			t.Fatalf("%q: want 200, got %d: %s", ok, w.Code, w.Body)
+		}
+		if fi, err := os.Stat(filepath.Join(home, filepath.FromSlash(ok))); err != nil || !fi.IsDir() {
+			t.Errorf("%q: fake did not create the folder: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"bin", "Projects/app/.git"} {
+		if w := post(t, mux, "/v1/users/alice/prepare-folder", protocol.PrepareUserFolderRequest{Path: bad}); w.Code != http.StatusBadRequest {
+			t.Errorf("%q: want 400, got %d", bad, w.Code)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "bin")); err == nil {
+		t.Error("fake made ~/bin")
+	}
+}
+
+func TestPinFolder_DelegatesToUserMgr(t *testing.T) {
+	mgr := &stubUserMgr{pinResult: "/run/moose/folder-pins/8-99"}
+	a := New(&stubVerifier{}, NewFakePublisher(".local"))
+	a.UserMgr = mgr
+	mux := http.NewServeMux()
+	a.Mount(mux)
+
+	w := post(t, mux, protocol.FolderPinPath, protocol.PinFolderRequest{Username: "cindy", Path: "Documents/Work"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body)
+	}
+	if got := decodeBody[protocol.PinFolderResponse](t, w).Path; got != "/run/moose/folder-pins/8-99" {
+		t.Errorf("pin path = %q", got)
+	}
+	if len(mgr.pinCalls) != 1 || mgr.pinCalls[0].user != "cindy" || mgr.pinCalls[0].shared || mgr.pinCalls[0].rel != "Documents/Work" {
+		t.Errorf("PinFolder calls = %+v", mgr.pinCalls)
+	}
+}
+
+func TestPinFolder_ErrorMapping(t *testing.T) {
+	for _, tc := range []struct {
+		err      error
+		status   int
+		wantCode string
+	}{
+		{ErrUnknownUser, http.StatusNotFound, "unknown-user"},
+		{fmt.Errorf("wrapped: %w", ErrNotADirectory), http.StatusConflict, "not-a-directory"},
+		{errors.New("mount failed"), http.StatusInternalServerError, "pin-folder-failed"},
+	} {
+		mgr := &stubUserMgr{pinErr: tc.err}
+		a := New(&stubVerifier{}, NewFakePublisher(".local"))
+		a.UserMgr = mgr
+		mux := http.NewServeMux()
+		a.Mount(mux)
+		w := post(t, mux, protocol.FolderPinPath, protocol.PinFolderRequest{Username: "cindy", Shared: true, Path: "Documents"})
+		if w.Code != tc.status {
+			t.Errorf("%v: status = %d, want %d", tc.err, w.Code, tc.status)
+			continue
+		}
+		if e := decodeBody[protocol.Error](t, w); e.Code != tc.wantCode {
+			t.Errorf("%v: code = %q, want %q", tc.err, e.Code, tc.wantCode)
+		}
+	}
+}
+
+func TestPinFolder_BadPathRefusedBeforeTheHost(t *testing.T) {
+	mgr := &stubUserMgr{}
+	a := New(&stubVerifier{}, NewFakePublisher(".local"))
+	a.UserMgr = mgr
+	mux := http.NewServeMux()
+	a.Mount(mux)
+	w := post(t, mux, protocol.FolderPinPath, protocol.PinFolderRequest{Username: "cindy", Path: ".ssh"})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", w.Code)
+	}
+	if len(mgr.pinCalls) != 0 {
+		t.Errorf("user manager was called for a bad path: %+v", mgr.pinCalls)
+	}
+}
+
+// The fake walk refuses the exact #604 swap: a folder replaced by a symlink.
+func TestPinFolder_FakeBranch_RefusesALink(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	_, mux := newTestAgent(&stubVerifier{})
+
+	if err := os.MkdirAll(filepath.Join(home, "Documents", "Notebooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := post(t, mux, protocol.FolderPinPath, protocol.PinFolderRequest{Username: "alice", Path: "Documents/Notebooks"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body)
+	}
+	if got := decodeBody[protocol.PinFolderResponse](t, w).Path; got != filepath.Join(home, "Documents", "Notebooks") {
+		t.Errorf("fake pin path = %q", got)
+	}
+
+	dir := filepath.Join(home, "Documents", "Notebooks")
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".ssh"), dir); err != nil {
+		t.Fatal(err)
+	}
+	w = post(t, mux, protocol.FolderPinPath, protocol.PinFolderRequest{Username: "alice", Path: "Documents/Notebooks"})
+	if w.Code != http.StatusConflict {
+		t.Fatalf("want 409 for a link, got %d: %s", w.Code, w.Body)
 	}
 }
 
@@ -1506,5 +1690,64 @@ func TestUserExists_DelegatesToUserMgrWhenSet(t *testing.T) {
 	}
 	if len(mgr.existsCalls) != 2 {
 		t.Errorf("UserExists called %d times; want 2", len(mgr.existsCalls))
+	}
+}
+
+// GET /v1/users/{username}/folders reaches the user manager with the path,
+// maps its errors, and refuses a bad path before the host (#658).
+func TestListFolders_Handler(t *testing.T) {
+	for _, tc := range []struct {
+		path     string
+		err      error
+		status   int
+		wantCode string
+	}{
+		{"Documents", nil, http.StatusOK, ""},
+		{"", nil, http.StatusOK, ""},
+		{"Documents", ErrUnknownUser, http.StatusNotFound, "unknown-user"},
+		{"Documents", fmt.Errorf("w: %w", ErrFolderNotFound), http.StatusNotFound, "not-found"},
+		{"Documents", fmt.Errorf("w: %w", ErrNotADirectory), http.StatusConflict, "not-a-directory"},
+		{"Documents/.ssh", nil, http.StatusBadRequest, "bad-path"},
+	} {
+		mgr := &stubUserMgr{listNames: []string{"Books", "Taxes"}, listErr: tc.err}
+		a := New(&stubVerifier{}, NewFakePublisher(".local"))
+		a.UserMgr = mgr
+		mux := http.NewServeMux()
+		a.Mount(mux)
+		w := get(t, mux, "/v1/users/cindy/folders?path="+tc.path)
+		if w.Code != tc.status {
+			t.Errorf("%q %v: status = %d, want %d: %s", tc.path, tc.err, w.Code, tc.status, w.Body)
+			continue
+		}
+		if tc.status == http.StatusOK {
+			body := decodeBody[protocol.ListUserFoldersResponse](t, w)
+			if !slices.Equal(body.Folders, []string{"Books", "Taxes"}) {
+				t.Errorf("folders = %v", body.Folders)
+			}
+			if len(mgr.listCalls) != 1 || mgr.listCalls[0].user != "cindy" || mgr.listCalls[0].rel != tc.path {
+				t.Errorf("ListFolders calls = %+v", mgr.listCalls)
+			}
+			continue
+		}
+		if e := decodeBody[protocol.Error](t, w); e.Code != tc.wantCode {
+			t.Errorf("%q %v: code = %q, want %q", tc.path, tc.err, e.Code, tc.wantCode)
+		}
+		if tc.wantCode == "bad-path" && len(mgr.listCalls) != 0 {
+			t.Errorf("user manager was called for a bad path: %+v", mgr.listCalls)
+		}
+	}
+}
+
+// prepare-folder sends made_top from the user manager (#658).
+func TestPrepareFolder_SendsMadeTop(t *testing.T) {
+	for _, made := range []bool{true, false} {
+		a := New(&stubVerifier{}, NewFakePublisher(".local"))
+		a.UserMgr = &stubUserMgr{prepareMadeTop: made}
+		mux := http.NewServeMux()
+		a.Mount(mux)
+		w := post(t, mux, "/v1/users/cindy/prepare-folder", protocol.PrepareUserFolderRequest{Path: "Recipes"})
+		if got := decodeBody[protocol.PrepareUserFolderResponse](t, w); w.Code != http.StatusOK || got.MadeTop != made {
+			t.Errorf("status %d, made_top = %v; want %v", w.Code, got.MadeTop, made)
+		}
 	}
 }
