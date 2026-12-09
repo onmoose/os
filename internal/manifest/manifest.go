@@ -826,7 +826,10 @@ var mailEnvToken = regexp.MustCompile(`^[A-Za-z0-9_.:+-]+$`)
 // (APP_MANIFEST.md # E2). The cap is not a security boundary — an author with
 // enough entries can still cover an app — it keeps the list reviewable, and a
 // manifest that needs more than this is really asking to be a public app.
-const MaxPublicPaths = 16
+// Some apps have a large public surface by design. A booking app is one:
+// its public booking, embed, API and video-room routes are its main purpose,
+// and 16 was too few for that.
+const MaxPublicPaths = 32
 
 // maxPublicPathLen caps one declared path. Long enough for any real API prefix,
 // short enough that a path can be read at a glance in review.
