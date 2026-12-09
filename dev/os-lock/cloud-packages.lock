@@ -13,11 +13,11 @@ containerd.io 2.4.2-4~debian.13~trixie amd64
 coreutils 9.7-3 amd64
 cpio 2.15+dfsg-2 amd64
 dash 0.5.12-12 amd64
-dbus-bin 1.16.2-2 amd64
-dbus-daemon 1.16.2-2 amd64
-dbus-session-bus-common 1.16.2-2 all
-dbus-system-bus-common 1.16.2-2 all
-dbus 1.16.2-2 amd64
+dbus-bin 1.16.6-0+deb13u1 amd64
+dbus-daemon 1.16.6-0+deb13u1 amd64
+dbus-session-bus-common 1.16.6-0+deb13u1 all
+dbus-system-bus-common 1.16.6-0+deb13u1 all
+dbus 1.16.6-0+deb13u1 amd64
 debconf 1.5.91 all
 debianutils 5.23.2 amd64
 diffutils 1:3.10-4 amd64
@@ -59,8 +59,8 @@ libbpf1 1:1.5.0-3 amd64
 libbrotli1 1.1.0-2+deb13u1 amd64
 libbsd0 0.12.2-2 amd64
 libbz2-1.0 1.0.8-6 amd64
-libc-bin 2.41-12+deb13u5 amd64
-libc6 2.41-12+deb13u5 amd64
+libc-bin 2.41-12+deb13u6 amd64
+libc6 2.41-12+deb13u6 amd64
 libcap-ng0 0.8.5-4+b1 amd64
 libcap2-bin 1:2.75-10+deb13u1+b3 amd64
 libcap2 1:2.75-10+deb13u1+b3 amd64
@@ -69,7 +69,7 @@ libcom-err2 1.47.2-3+b12 amd64
 libcrypt1 1:4.4.38-1 amd64
 libcurl3t64-gnutls 8.14.1-2+deb13u7 amd64
 libdb5.3t64 5.3.28+dfsg2-9 amd64
-libdbus-1-3 1.16.2-2 amd64
+libdbus-1-3 1.16.6-0+deb13u1 amd64
 libdebconfclient0 0.280 amd64
 libdevmapper1.02.1 2:1.02.205-2 amd64
 libedit2 3.1-20250104-1 amd64
