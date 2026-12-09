@@ -513,7 +513,7 @@ access:
 ```
 
 - **It is an exception, not a second exposure switch.** The app stays "Only me". Only the listed paths skip the gate, and only on hosted — an appliance app is public anyway, so the field changes nothing there.
-- **Two shapes, nothing else:** an exact path (`/v1`) or a path and everything under it (`/v1/*`). `/`, `/*` and `/**` are rejected outright: they would make the whole app public while the dashboard still offers the owner an access toggle for it. A mid-path or bare-suffix wildcard is rejected too, because `/v1*` also matches `/v1admin` — an author reaching for "everything under /v1" would open a sibling path they never read. At most 16 entries, 128 characters each.
+- **Two shapes, nothing else:** an exact path (`/v1`) or a path and everything under it (`/v1/*`). `/`, `/*` and `/**` are rejected outright: they would make the whole app public while the dashboard still offers the owner an access toggle for it. A mid-path or bare-suffix wildcard is rejected too, because `/v1*` also matches `/v1admin` — an author reaching for "everything under /v1" would open a sibling path they never read. At most 32 entries, 128 characters each.
 - **Declare the plain, decoded path.** `%`, `?`, `#`, `\`, `//` and `..` are rejected. The proxy matches a cleaned, decoded path while the app sees the original URI, so a declaration containing any of those means two different things on the two sides.
 - **Matching is case-insensitive**, so `/v1/*` also opens `/V1/x`. Entries that differ only by case are duplicates.
 - **`/v1/*` does not match `/v1` itself.** Declare both when the API answers on the bare prefix.
