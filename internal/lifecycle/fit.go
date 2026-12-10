@@ -65,14 +65,18 @@ func (m *Manager) FitBox(ctx context.Context) (fit.Box, bool) {
 // version, and the saved manifest only changes on an update. The saved
 // manifest is used otherwise: the app is not in the catalog (or the catalog
 // has not synced), the box runs another version, or the catalog record sends
-// no memory figure. ok is false when neither can be read; that is logged.
+// no memory figure or one that does not parse. ok is false when neither can be read; that is logged.
 func (m *Manager) runningRecommended(inst store.Instance) (manifest.Recommended, bool) {
 	if m.catalogDetail != nil && inst.Version != manifest.CustomVersion {
 		d, err := m.catalogDetail(inst.ManifestID)
 		switch {
 		case err == nil:
-			if rec := d.Recommended(); d.Version == inst.Version && rec.Memory != "" {
-				return rec, true
+			rec := d.Recommended()
+			if d.Version == inst.Version && rec.Memory != "" {
+				if _, perr := rec.MemoryBytes(); perr == nil {
+					return rec, true
+				}
+				slog.Warn("app fit: unparseable recommended memory in the catalog", "instance_id", inst.ID, "manifest_id", inst.ManifestID, "version", inst.Version)
 			}
 		case !errors.Is(err, catalog.ErrNotFound):
 			slog.Warn("app fit: read the catalog record", "instance_id", inst.ID, "manifest_id", inst.ManifestID, "err", err)
