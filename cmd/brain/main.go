@@ -407,13 +407,15 @@ func main() {
 	// them. Both first, so the probe that follows reads an app Caddy can
 	// reach through the route a browser gets.
 	restorer := &caddyRestorer{caddy: cd, life: life, edge: func(ctx context.Context) error {
-		if err := ingress.write(ctx); err != nil {
-			return err
-		}
 		if err := edge.writeTLS(ctx); err != nil {
 			return err
 		}
-		return edge.writeDashboard(ctx)
+		if err := edge.writeDashboard(ctx); err != nil {
+			return err
+		}
+		// Last, so a refused wrapper write never holds back the TLS policy
+		// or the dashboard route; its error still withholds the mark.
+		return ingress.write(ctx)
 	}}
 	// The ingress check follows the restorer: a gateway that changed since the
 	// last write gets the wrapper written again (#685).
