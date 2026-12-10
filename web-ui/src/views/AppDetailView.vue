@@ -26,7 +26,7 @@ import { api, type CatalogDetail, type CatalogHome } from "../api";
 import { useAppInstances, useStartInstall } from "../useInstall";
 import { permissionLines, spaceTight, type PermissionLine } from "../installSteps";
 import { formatSize, safeExternalUrl } from "../utils";
-import { SPACE_TITLE, recommendedCPU, recommendedMemory, spaceText } from "../fit";
+import { SPACE_TITLE, recommendedMemory, spaceText } from "../fit";
 import AppGlyph from "../components/AppGlyph.vue";
 import FitNotice from "../components/FitNotice.vue";
 import WarningAlert from "../components/WarningAlert.vue";
@@ -82,7 +82,6 @@ const space = computed(() => {
   if (!fp || !spaceTight(fp)) return null;
   return spaceText(fp.image_disk_bytes + (fp.estimated_state_bytes ?? 0), fp.free_bytes);
 });
-const cpuLabel = computed(() => recommendedCPU(fit.value));
 
 // The Permissions group in the right column, in the install flow's words.
 const permissions = computed(() => (plan.value ? permissionLines(plan.value.permissions) : []));
@@ -532,10 +531,6 @@ watch(shots, (list) => {
               <div v-if="memoryLabel" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">Memory</dt>
                 <dd class="text-right">{{ memoryLabel }}</dd>
-              </div>
-              <div v-if="cpuLabel" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">CPU</dt>
-                <dd class="text-right">{{ cpuLabel }}</dd>
               </div>
               <div v-if="app.license" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">License</dt>
