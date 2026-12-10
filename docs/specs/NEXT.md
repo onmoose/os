@@ -321,7 +321,7 @@ A managed queue + worker that apps can fire background work into (overnight re-e
 
 ### Terminal apps (AI coding agents) in a browser tab
 
-Run terminal apps such as Claude Code, Codex CLI, Grok CLI and OpenCode as personal catalog apps that open in a new tab, on the hosted profile only. Design in `TERMINAL_APPS.md` (draft 2026-10-06, questions answered 2026-11-10): folders the user chooses within a limit, a `Projects` folder, and a shared `moose-terminal` base image (ttyd + tmux) with a project page, built in `onmoose/app-images`. This is not the host shell below: it runs inside the normal app sandbox. The folder part is specced (#655). Still open: a login in front of apps on the appliance, before terminal apps can ship there. The Git integration is after v1.
+Terminal apps are built for hosted boxes (`TERMINAL_APPS.md`): Claude Code, OpenCode, Grok Build and Pi are in the catalog, as personal apps behind the box login. What is still open: a login (forward-auth or another) in front of apps on the appliance, before terminal apps can ship there. Until then the brain refuses them on the appliance. After v1: the Git integration, "Open with" in Files, dev-server previews, sharing a session, and a free-memory check before a new session (`TERMINAL_APPS.md` # Planned work, item 6).
 
 **Context:** `TERMINAL_APPS.md`, `APP_MANIFEST.md`, `STORAGE.md`, `DASHBOARD.md`, `ENVIRONMENT.md`.
 
