@@ -9,13 +9,11 @@ export function cores(n: number): string {
   return n === 1 ? "1 core" : `${n} cores`;
 }
 
-// recommendedMemory and recommendedCPU are the App page's Information rows,
-// or "" when the app recommends nothing for that resource.
+// recommendedMemory is the App page's Memory row, or "" when the app
+// recommends no memory. The page has no CPU row: CPU is shared and never
+// capped, so a core count reads as a reservation it is not (#686).
 export function recommendedMemory(fit: AppFit | undefined): string {
   return fit?.recommended_memory_bytes ? formatSize(fit.recommended_memory_bytes) : "";
-}
-export function recommendedCPU(fit: AppFit | undefined): string {
-  return fit?.recommended_cpu ? cores(fit.recommended_cpu) : "";
 }
 
 // tooBigText says why this box can't run the app, with both figures for each
