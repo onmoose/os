@@ -387,7 +387,7 @@ run_boot() {
         qemu_args+=( -drive "if=pflash,format=raw,readonly=on,file=${OVMF_CODE}" )
     fi
     qemu_args+=(
-        -netdev "user,id=n0,restrict=on"
+        -netdev "user,id=n0,restrict=on,ipv6-prefix=2001:db8:685::,ipv6-prefixlen=64"
         -device "virtio-net-pci,netdev=n0,mac=52:54:00:c1:0d:01"
         -smbios "type=11,value=io.systemd.credential:moose.assert=${mode}"
         "$@"

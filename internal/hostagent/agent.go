@@ -205,6 +205,14 @@ type GPUReporter interface {
 	Read() protocol.SystemGPU
 }
 
+// GatewayReader reads the box's IPv4 default gateway behind
+// GET /v1/network/gateway (#685). defaultgw.Reader reads the kernel's routing
+// table; only the hosted build wires it. "" with no error means no default
+// route yet.
+type GatewayReader interface {
+	Gateway() (string, error)
+}
+
 // RebootReporter is a consumer-side interface for the locus-B reboot-required
 // detector: it stats Debian's /var/run/reboot-required flag (+ .pkgs for the
 // package list) and emits a reboot-required finding when a pending reboot is
@@ -439,6 +447,12 @@ type Agent struct {
 	// rather than emitting an override against unknown hardware.
 	GPU GPUReporter
 
+	// Gateway, when non-nil, backs GET /v1/network/gateway. Wired by the
+	// hosted build of cmd/host-agent-real only: the appliance has no host
+	// proxy in front of it. When nil the endpoint reports an empty address,
+	// which the brain reads as "not known" and changes nothing.
+	Gateway GatewayReader
+
 	// System, when non-nil, backs GET /v1/system/resources with real kernel
 	// counters. Swapped per binary: procsource.Sampler (real /proc, Linux-only)
 	// in cmd/host-agent-real vs nil in the fake binary, which keeps the
@@ -527,6 +541,7 @@ func (a *Agent) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/system/resources", a.systemResources)
 	mux.HandleFunc("GET /v1/system/gpu", a.systemGPU)
 	mux.HandleFunc("GET /v1/system/update-target", a.systemUpdateTarget)
+	mux.HandleFunc("GET "+protocol.NetworkGatewayPath, a.networkGateway)
 	mux.HandleFunc("PUT "+protocol.UpdateHoldPath, a.setUpdateHold)
 	mux.HandleFunc("DELETE "+protocol.UpdateHoldPath, a.clearUpdateHold)
 	mux.HandleFunc("POST /v1/auth/verify-password", a.verifyPassword)
@@ -711,6 +726,21 @@ func (a *Agent) systemGPU(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.SystemGPU{})
+}
+
+// networkGateway reports the box's IPv4 default gateway (#685). 200 always:
+// a read error is logged here and reported as an empty address, which the
+// brain treats as "not known" and so keeps whatever it wrote last.
+func (a *Agent) networkGateway(w http.ResponseWriter, r *http.Request) {
+	var out protocol.NetworkGateway
+	if a.Gateway != nil {
+		gw, err := a.Gateway.Gateway()
+		if err != nil {
+			slog.Warn("could not read the default gateway", "err", err)
+		}
+		out.IPv4 = gw
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // systemUpdateTarget reports what the update-target loop last decided
