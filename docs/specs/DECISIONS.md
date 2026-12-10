@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-10 — A user's own app is a Dockerfile plus an optional moose.yml, built on the box
+
+**Previously:** the only way to run an app that is not in the catalog was Door 2: paste a compose whose images are already in a registry. Admission refuses `build:`, so code with no published image could not run, and changing a Door-2 app meant uninstall and paste again.
+**Now:** a third door, build from source, on hosted only (`APP_HOSTING.md`). The source is a repo URL or a folder on the box. The contract is a `Dockerfile` plus an optional `moose.yml`, a subset of the manifest schema. The brain builds the image in a sandboxed builder (rootless BuildKit in its own container, no Docker socket), pins it by image ID, and installs or updates it through the existing lifecycle, so redeploys keep data and the rollback button works. `build:` in a compose stays refused. Private repos use a moose GitHub App owned by the `onmoose` org. An agent in a terminal app writes the files, and a person presses Publish.
+**Why:** most developers keep their code on GitHub and want moose only as the place it runs, and agents now write small apps often. Asking for a Dockerfile means moose never guesses how to run an app: the user or their agent chooses (static server, Node, hot reload), and a Dockerfile is cheap for an agent to write. Runtime images of our own per language were considered and turned down: a list for us to maintain and special cases for every stack. Letting an agent install through an API token was turned down for now: a Publish button keeps a person in the loop and gives an agent no path to the brain. The two open points (a separate app domain on the PSL, webhooks or polling) are in `NEXT.md` # App hosting from a repo.
+**Affected docs:** `APP_HOSTING.md` (new), `APP_MANIFEST.md` (# one model, two doors), `NEXT.md`, `docs/README.md`.
+
 ## 2026-11-13 — host-agent ships two hardening lines, and mounts in the host namespace (#667)
 
 **Previously:** `CONTROL_PLANE.md` # Locked: host-agent hardening directives locked ten systemd lines, with `ProtectSystem=strict`, `ProtectHome=true`, `ReadWritePaths=` and `PrivateTmp=` among them, and named `ProtectHome=true` as what kept `/home` access narrow. `dist/systemd/host-agent.service` had none of them, so the spec locked a thing no box did.
