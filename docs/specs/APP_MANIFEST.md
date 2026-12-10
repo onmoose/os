@@ -8,6 +8,7 @@ The brain only ever knows about manifests. *Everything* installed on a moose box
 
 - **Door 1 — App store.** App author wrote a complete `manifest.yml` + `docker-compose.yml`. One-click install. Full integration (managed services, backup hooks, declared permissions).
 - **Door 2 — Custom container.** User pastes/uploads a raw `docker-compose.yml`. The brain **generates a synthetic manifest** with sensible defaults. The app is a first-class citizen — it gets a subdomain, shows in the dashboard, integrates as much as the synthetic manifest allows.
+- **Door 3 — Build from source (planned, hosted only).** User gives a repo URL or a folder on the box, holding a `Dockerfile` and an optional `moose.yml` (a subset of this schema). The brain builds the image in a sandbox and makes the manifest from those two files. See `APP_HOSTING.md`.
 
 This unification matters because:
 - The brain's data model stays simple — one type of thing.

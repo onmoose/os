@@ -38,6 +38,16 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 **Context:** `UPDATES.md` # 8.1, `ENVIRONMENT.md` # Updates (hosted) + # Provisioning, `onmoose/cloud` (the other half lives there).
 **Why Tier 1:** it now blocks the **write** half, not the read half. The trigger itself shipped in #402/#408 on a bare `box_id`, and apply/rollback shipped before it. What cannot be built until this is designed is the box reporting its outcome back (`UPDATES.md` # 8.4 step 5) and the fleet auto-halt that reads those reports (# 8.5). Those are the point of the hosted update path, so the work stops here.
 
+### App hosting from a repo (`APP_HOSTING.md`)
+
+Two decisions block the build of hosting a user's own app from a repo URL or a folder.
+
+- **A separate domain on the Public Suffix List for user apps** (for example `<slug>.<box>.onmoose.app`). `onmoose.io` is not on the PSL, so every app is same-site with the dashboard and the portal. With public arbitrary code as the main use, one phishing page could get the whole domain flagged. Open: the domain, how boxes get its certs, and whether existing store apps move too.
+- **How the box hears about a new commit in v1.** Webhooks need the control plane to hold the GitHub App key and pass events on to boxes. Polling the branch with a device-flow user token needs no control-plane work, if that token can be refreshed without the client secret. Check that first.
+
+**Context:** `APP_HOSTING.md` # Private repos, # Public URLs and the app domain, `ENVIRONMENT.md`, `AUTH.md` # Roles.
+**Why Tier 1:** the domain is slow to undo once public apps live on it, and the webhook choice decides whether the first slice is a two-repo change.
+
 ---
 
 ## Tier 2 — UX-shaping
