@@ -56,12 +56,15 @@ func (g *ingressGateway) write(ctx context.Context) error {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	// Caddy holds nothing of ours until this write works: on a restore it
+	// just lost its config. So an unknown gateway leaves written empty, and
+	// the first tick that knows it writes the wrapper.
+	g.written = ""
 	gw := g.read(ctx)
 	if gw == "" {
 		return nil
 	}
 	if err := g.caddy.EnsureProxyProtocol(ctx, gw); err != nil {
-		g.written = ""
 		return err
 	}
 	g.written = gw

@@ -56,15 +56,40 @@ func TestIngressGatewayUnknownChangesNothing(t *testing.T) {
 		cd := &fakeProxyWriter{}
 		g := &ingressGateway{host: src, caddy: cd, written: "10.75.71.1"}
 		g.check(ctx)
+		if len(cd.writes) != 0 {
+			t.Errorf("writes = %v, want none while the gateway is unknown", cd.writes)
+		}
+		if g.written != "10.75.71.1" {
+			t.Errorf("written = %q, want the tick to keep what Caddy holds", g.written)
+		}
 		if err := g.write(ctx); err != nil {
 			t.Fatalf("write with an unknown gateway: %v, want no error (it must not hold back the restore's mark)", err)
 		}
 		if len(cd.writes) != 0 {
 			t.Errorf("writes = %v, want none while the gateway is unknown", cd.writes)
 		}
-		if g.written != "10.75.71.1" {
-			t.Errorf("written = %q, want the last good gateway kept", g.written)
-		}
+	}
+}
+
+// TestIngressGatewayRestoreWithUnknownGatewayWritesLater pins the recovery
+// after a Caddy recreate while host-agent could not say the gateway: the
+// restore writes nothing, and the first tick that knows the gateway writes
+// the wrapper, even though it is the gateway written before the recreate.
+func TestIngressGatewayRestoreWithUnknownGatewayWritesLater(t *testing.T) {
+	ctx := context.Background()
+	src := &fakeGatewaySource{gw: "10.75.71.1"}
+	cd := &fakeProxyWriter{}
+	g := &ingressGateway{host: src, caddy: cd}
+	g.check(ctx)
+
+	src.gw, src.err = "", errors.New("host-agent restarting")
+	if err := g.write(ctx); err != nil {
+		t.Fatal(err)
+	}
+	src.gw, src.err = "10.75.71.1", nil
+	g.check(ctx)
+	if len(cd.writes) != 2 {
+		t.Fatalf("writes = %v, want the wrapper written again once the gateway is known", cd.writes)
 	}
 }
 
