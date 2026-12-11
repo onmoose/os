@@ -469,6 +469,16 @@ services:
 	if out, _ := redisAs(t, g, g.DBName, "set", "moose:probe", "ok"); !strings.Contains(out, "OK") {
 		t.Fatalf("user %q could not write its own database: %s", g.RoleName, out)
 	}
+	// Functions and client tracking reach past the database, so they are
+	// refused; EVAL stays.
+	for _, args := range [][]string{{"function", "flush"}, {"client", "tracking", "on", "bcast"}} {
+		if out, _ := redisAs(t, g, g.DBName, args...); !strings.Contains(out, "NOPERM") {
+			t.Fatalf("user %q ran %v: %q, want NOPERM", g.RoleName, args, out)
+		}
+	}
+	if out, _ := redisAs(t, g, g.DBName, "eval", "return 1", "0"); strings.TrimSpace(out) != "1" {
+		t.Fatalf("user %q could not EVAL: %q", g.RoleName, out)
+	}
 	t.Logf("user %q reads, writes and flushes database %s only", g.RoleName, g.DBName)
 
 	// The db= rule is in the aclfile, so a restart keeps the lock.

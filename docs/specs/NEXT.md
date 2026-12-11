@@ -302,6 +302,13 @@ Postgres provisioning shipped (`docs/progress/managed-services-postgres.md`, `DE
 **Context:** `SERVICE_PROVISIONING.md` # Tier 1, the App-secret injection hardening entry above, the Backup architecture entry below.
 **Why deferred, not dropped:** the Postgres slice was scoped to unblock kan; these extend the same spec without changing its shape. Pin them so the next managed-service touch picks the right one off the top.
 
+### Managed-service pub/sub isolation
+
+Since #675 each app's Valkey user is locked to its own numbered database (`DECISIONS.md` 2026-12-11), so keys are apart. Pub/sub channels are not: Valkey keeps them per instance, and every app's user has `&*`. One app can subscribe to another app's channels (`PSUBSCRIBE *`) and publish into them. Two copies of one app, for example a personal Immich per user, also share the Socket.IO adapter's channel names and get each other's messages. Per-app channel patterns (`&<prefix>*`) only work if the app prefixes its channels, which most don't. The clean form is a dedicated instance for apps that need it, the `isolated: true` shape in `SERVICE_PROVISIONING.md` # Per-app isolation.
+
+**Context:** `SERVICE_PROVISIONING.md` # Per-app isolation in shared instances, `docs/progress/valkey-database-per-app.md`.
+**Why deferred, not dropped:** single-tenant home server, all apps installed by the same owner. Channels carry live events, not stored data. It matters once an untrusted app, or two copies of one app that talk over pub/sub, land on one box.
+
 ### Backup architecture shape
 
 Off-site backup is paid + post-MVP, but the *interfaces* — manifest hints (data vs. cache volumes), restore path, bind-mount-only constraint, managed-service dump path — should be sketched now to avoid retrofitting once we ship.

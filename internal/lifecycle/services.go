@@ -508,6 +508,12 @@ func (m *Manager) holdValkeyDBs(id string, grants []store.ServiceGrant) {
 // except FLUSHALL and SWAPDB, which reach other apps' databases (the db= rule
 // refuses them too; the names say it plainly). FLUSHDB is allowed: it empties
 // only the app's own database, and some apps run it at start (nocodb).
+// Two things the db= rule does not cover are removed too. Functions belong to
+// the whole instance, so an app that could FUNCTION LOAD REPLACE another app's
+// library would run its own code with that app's rights; FCALL and EVAL stay.
+// CLIENT TRACKING ... BCAST reports key names from every database. Pub/sub
+// channels stay shared by every app: &* is needed, and channels have no
+// database (SERVICE_PROVISIONING.md # Per-app isolation in shared instances).
 // Subtracting by name rather than -@dangerous keeps INFO/KEYS/SORT (also
 // @dangerous, and called by ordinary clients on connect) reachable. The
 // one-shot valkey-cli runs as the default (superuser) account, authenticated by
@@ -524,7 +530,9 @@ func (m *Manager) provisionValkeyACL(ctx context.Context, version, username, pas
 	}
 	if out, err := m.runServiceClient(ctx, "valkey", version,
 		"ACL", "SETUSER", username, "on", ">"+password,
-		"~*", "&*", "+@all", "-@admin", "-flushall", "-swapdb", "db="+n,
+		"~*", "&*", "+@all", "-@admin", "-flushall", "-swapdb",
+		"-function|load", "-function|delete", "-function|flush", "-function|restore",
+		"-client|tracking", "db="+n,
 	); err != nil {
 		return fmt.Errorf("valkey acl setuser: %w\n%s", err, out)
 	}

@@ -320,7 +320,7 @@ func assertValkeyProvisioned(t *testing.T, e *testEnv, inst store.Instance, g st
 	if flush < 0 || setuser < 0 || flush > setuser {
 		t.Fatalf("want FLUSHDB of database %s before ACL SETUSER; calls: %v", g.DBName, calls)
 	}
-	if !strings.Contains(calls[setuser], "+@all -@admin -flushall -swapdb db="+g.DBName) {
+	if !strings.Contains(calls[setuser], "+@all -@admin -flushall -swapdb -function|load -function|delete -function|flush -function|restore -client|tracking db="+g.DBName) {
 		t.Fatalf("ACL SETUSER does not lock the user to database %s: %s", g.DBName, calls[setuser])
 	}
 	if !anyContains(calls, "ACL SAVE") {
