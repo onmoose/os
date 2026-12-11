@@ -56,10 +56,11 @@ capabilities:
 
   - id: managed-redis
     since: "0.x"
-    ref: "#159; DECISIONS.md 2026-06-13; SERVICE_PROVISIONING.md # Implementation status"
+    ref: "#159; #675; DECISIONS.md 2026-06-13, 2026-12-11; SERVICE_PROVISIONING.md # Implementation status"
     summary: >
       Managed Redis/Valkey as a Tier-1 service (always the BSD-3 Valkey engine;
-      redis:7 normalizes to valkey:8), per-app ACL user, injected as a redis:// DSN.
+      redis:7 and valkey:8 normalize to valkey:9), per-app ACL user locked to its
+      own numbered database, injected as a redis://…/<n> DSN.
 
   - id: service-user
     since: "0.x"

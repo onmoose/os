@@ -987,6 +987,41 @@ func TestSystemGPU_DelegatesToReporter(t *testing.T) {
 	}
 }
 
+// --- default gateway (#685) ---
+
+type stubGateway struct {
+	gw  string
+	err error
+}
+
+func (s stubGateway) Gateway() (string, error) { return s.gw, s.err }
+
+func TestNetworkGateway(t *testing.T) {
+	cases := []struct {
+		name   string
+		reader GatewayReader
+		want   string
+	}{
+		{"no reader wired (appliance, fake)", nil, ""},
+		{"the reader's address", stubGateway{gw: "10.75.71.1"}, "10.75.71.1"},
+		{"no default route yet", stubGateway{}, ""},
+		{"a read error is an empty address, still 200", stubGateway{err: errors.New("boom")}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, mux := newTestAgent(&stubVerifier{})
+			a.Gateway = tc.reader
+			w := get(t, mux, protocol.NetworkGatewayPath)
+			if w.Code != http.StatusOK {
+				t.Fatalf("want 200, got %d", w.Code)
+			}
+			if got := decodeBody[protocol.NetworkGateway](t, w).IPv4; got != tc.want {
+				t.Errorf("ipv4 = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // --- update-target read (#443) ---
 
 // With no reporter wired the endpoint says "not measured", never "you are up to

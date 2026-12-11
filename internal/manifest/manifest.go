@@ -777,7 +777,7 @@ type ConfigField struct {
 // (SERVICE_PROVISIONING.md # Catalog (v1)). A manifest declaring a type/version
 // outside this set is rejected at parse time. New manifests should prefer
 // `valkey`; `redis` is kept for ecosystem compatibility and normalizes to the
-// Valkey engine at provisioning time (redis 7 → valkey 8, RESP/ACL-compatible).
+// Valkey engine at provisioning time (redis 7 → valkey 9, RESP/ACL-compatible).
 // The MySQL-family entries are the upstream LTS series; mysql 8.0 is past Oracle
 // EOL but kept because Ghost pins it specifically.
 //
