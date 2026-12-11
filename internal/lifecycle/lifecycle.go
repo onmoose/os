@@ -314,6 +314,10 @@ type Manager struct {
 	// production; tests count the loads and script what they return.
 	catalogEntry func(id string) (catalog.Entry, error)
 	catalogLoad  func(ctx context.Context, id string) (*manifest.Manifest, []byte, error)
+	// catalogDetail reads a running app's current recommendation for the
+	// fit check (fit.go # runningRecommended). The catalog's own Detail in
+	// production: it reads the synced snapshot, with no network call.
+	catalogDetail func(id string) (catalog.Detail, error)
 
 	// checkMu guards checkRunning and checkAgain: one update check runs at a
 	// time, and a check asked for while one runs makes it run once more.
@@ -368,7 +372,7 @@ func NewManager(st *store.Store, cat *catalog.Catalog, host HostDriver, cd Caddy
 		defaultStartPeriod: manifest.DefaultStartPeriod,
 	}
 	if cat != nil {
-		m.catalogEntry, m.catalogLoad = cat.Entry, cat.Load
+		m.catalogEntry, m.catalogLoad, m.catalogDetail = cat.Entry, cat.Load, cat.Detail
 	}
 	return m
 }
