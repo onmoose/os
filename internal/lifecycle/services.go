@@ -444,13 +444,24 @@ func (m *Manager) provisionMySQLDB(ctx context.Context, kind, version, dbName, p
 func (m *Manager) allocateValkeyDB(id, version, roleName string) (int, error) {
 	m.moveMu.Lock()
 	defer m.moveMu.Unlock()
+	// The user name is held too: two installs of one app that run at once
+	// could draw the same random suffix, and neither grant is in the store yet.
+	roleKey := "valkey/" + version + "/" + roleName
+	if _, held := m.moveNames[roleKey]; held {
+		return 0, fmt.Errorf("the Valkey user %s is already being made", roleName)
+	}
+	if taken, err := m.store.ServiceNamesTaken("valkey", version, "", roleName); err != nil {
+		return 0, err
+	} else if taken {
+		return 0, fmt.Errorf("the Valkey user %s already exists", roleName)
+	}
 	for db := 1; db < valkeyDatabases; db++ {
 		n := strconv.Itoa(db)
 		key := "valkey/" + version + "/" + n
 		if _, held := m.moveNames[key]; held {
 			continue
 		}
-		taken, err := m.store.ServiceNamesTaken("valkey", version, n, roleName)
+		taken, err := m.store.ServiceNamesTaken("valkey", version, n, "")
 		if err != nil {
 			return 0, err
 		}
@@ -461,6 +472,7 @@ func (m *Manager) allocateValkeyDB(id, version, roleName string) (int, error) {
 			m.moveNames = map[string]string{}
 		}
 		m.moveNames[key] = id
+		m.moveNames[roleKey] = id
 		return db, nil
 	}
 	return 0, fmt.Errorf("all %d Valkey databases are in use", valkeyDatabases-1)

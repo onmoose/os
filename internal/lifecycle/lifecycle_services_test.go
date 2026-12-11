@@ -492,6 +492,22 @@ func TestAllocateValkeyDBHoldsTheNumber(t *testing.T) {
 	}
 }
 
+// Two installs of one app that run at once and draw the same user name must
+// not both get it: uninstalling one would drop the other's user.
+func TestAllocateValkeyDBHoldsTheUserName(t *testing.T) {
+	e := newTestEnv(t)
+	if _, err := e.m.allocateValkeyDB("a", "9", "app_1234"); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if _, err := e.m.allocateValkeyDB("b", "9", "app_1234"); err == nil {
+		t.Fatal("a second install got a user name another install is making")
+	}
+	e.m.releaseMoveNames("a")
+	if _, err := e.m.allocateValkeyDB("b", "9", "app_1234"); err != nil {
+		t.Fatalf("after a let go: %v", err)
+	}
+}
+
 // An app that declares two Valkey services gets two databases, so one
 // service's FLUSHDB never empties the other's keys.
 func TestTwoValkeyServicesGetTwoDatabases(t *testing.T) {
