@@ -5,13 +5,13 @@ package lifecycle
 // per-app credential inside it. Credentials are injected back into the app as
 // MOOSE_SERVICE_<NAME>_*. v1 supports Postgres, the MySQL family (mysql,
 // mariadb — one code path, per-engine deltas only), and Valkey. The SQL engines
-// get a per-app database+role; Valkey has no database concept, so the per-app
-// unit is an ACL user with full keyspace — the credential itself is the
-// isolation boundary (revocable on uninstall), not a keyspace partition.
+// get a per-app database+role. Valkey gets a per-app ACL user locked to its own
+// numbered database (ACL `db=<n>`, #675), so uninstall can empty that database
+// and a new install starts with no keys.
 //
 // Valkey is the BSD-3 Linux Foundation fork of Redis 7.2.4; moose runs it for
 // both the `valkey` and the `redis` manifest types — `redis` is a pure
-// compatibility alias, normalized to the Valkey engine (redis 7 → valkey 8) by
+// compatibility alias, normalized to the Valkey engine (redis 7 → valkey 9) by
 // normalizeEngine before anything in this file touches it, so the maps and code
 // paths below only ever know "valkey". moose never runs upstream Redis at any
 // version: Redis 7.4+ is RSALv2/SSPLv1 and Redis 8+ is AGPLv3, both on moose's
@@ -45,6 +45,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,18 +58,33 @@ import (
 // init (initdb / mysqld --initialize).
 const serviceReadyTimeout = 90 * time.Second
 
+// valkeyEngineVersion is the Valkey version every new Valkey grant lands on.
+// Valkey 9 is the first with the ACL `db=` rule that locks a user to one
+// numbered database (#675). legacyValkeyVersion is the shared instance grants
+// made before #675 live on: those apps share database 0 and keep running
+// there, and an update never moves them (serviceMoves).
+const (
+	valkeyEngineVersion = "9"
+	legacyValkeyVersion = "8"
+)
+
+// valkeyDatabases is how many numbered databases the Valkey instance has, so
+// how many apps can hold a Valkey grant at once (database 0 stays unused, see
+// allocateValkeyDB). An empty database costs next to nothing.
+const valkeyDatabases = 1024
+
 // normalizeEngine maps a declared service (manifest) type+version to the engine
 // identity the brain actually provisions. `redis` is a BSD-3 compatibility alias
-// for the Valkey engine: a `redis: "7"` declaration normalizes to `valkey: "8"`
-// (Valkey 8 is RESP/ACL-compatible with Redis 7), so a redis-7 app and a
-// valkey-8 app coalesce onto the one shared moose-svc-valkey-8 instance. moose
-// never runs upstream Redis (license: see file header). All other types pass
-// through unchanged. Normalization happens once, early (provisionServices and
-// serviceNetworkNames), so the maps and provisioning paths below only ever see
+// for the Valkey engine. Both `redis: "7"` and `valkey: "8"` normalize to
+// `valkey: "9"` (Valkey 9 speaks the same RESP and ACL as Redis 7 and Valkey 8),
+// so they coalesce onto the one shared moose-svc-valkey-9 instance. moose never
+// runs upstream Redis (license: see file header). All other types pass through
+// unchanged. Normalization happens once, early (provisionServices and
+// serviceMoves), so the maps and provisioning paths below only ever see
 // "valkey".
 func normalizeEngine(kind, version string) (string, string) {
-	if kind == "redis" {
-		return "valkey", "8"
+	if kind == "redis" || (kind == "valkey" && version == legacyValkeyVersion) {
+		return "valkey", valkeyEngineVersion
 	}
 	return kind, version
 }
@@ -131,24 +147,23 @@ func (m *Manager) serviceDir(kind, version string) string {
 	return filepath.Join(m.stateDir, "services", serviceName(kind, version))
 }
 
-// serviceNetworkNames returns the set of service networks an app's declared
-// services require — one per distinct kind+version. writeOverride attaches every
-// app service to these so any container in the app's compose can reach the DB.
-func serviceNetworkNames(services map[string]manifest.ServiceDep) []string {
+// serviceNetworkNames returns the set of service networks an app's grants
+// need: one per distinct kind+version, sorted. writeOverride attaches every app
+// service to these so any container in the app's compose can reach the DB. It
+// reads the grants, not the manifest, because a grant can sit on another
+// version than the manifest now normalizes to: a Valkey grant made before #675
+// stays on valkey 8.
+func serviceNetworkNames(grants []store.ServiceGrant) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, key := range sortedServiceKeys(services) {
-		dep := services[key]
-		// Normalize first: a redis-7 app must attach to the valkey-8 network to
-		// reach the coalesced instance — the app key derives from the engine, not
-		// the declared alias.
-		engine, engVersion := normalizeEngine(dep.Type, dep.Version)
-		n := serviceNetworkName(engine, engVersion)
+	for _, g := range grants {
+		n := serviceNetworkName(g.Kind, g.Version)
 		if !seen[n] {
 			seen[n] = true
 			out = append(out, n)
 		}
 	}
+	sort.Strings(out)
 	return out
 }
 
@@ -193,21 +208,30 @@ func (m *Manager) provisionServices(ctx context.Context, instanceID, manifestID 
 			stem = stem[:26]
 		}
 		// name is the per-app db+role for the SQL engines and the ACL username for
-		// Valkey (which has no database).
+		// Valkey.
 		name := stem + "_" + randSuffix()
 		pw, err := randSecret(24)
 		if err != nil {
 			return nil, fmt.Errorf("service password: %w", err)
 		}
-		if err := m.provisionDB(ctx, engine, engVersion, name, pw); err != nil {
-			return nil, fmt.Errorf("provision %s: %w", key, err)
-		}
 		grant := store.ServiceGrant{
 			LogicalName: key, Kind: engine, Version: engVersion,
-			RoleName: name, Password: pw,
+			DBName: name, RoleName: name, Password: pw,
 		}
-		if engine != "valkey" {
-			grant.DBName = name // Valkey has no database; the ACL user is the boundary.
+		if engine == "valkey" {
+			// Valkey databases are numbered. The number is the grant's DBName,
+			// so writeEnv puts it in the DSN path and in _NAME.
+			db, err := m.allocateValkeyDB(instanceID, engVersion, name)
+			if err != nil {
+				return nil, fmt.Errorf("provision %s: %w", key, err)
+			}
+			grant.DBName = strconv.Itoa(db)
+			err = m.provisionValkeyACL(ctx, engVersion, name, pw, db)
+			if err != nil {
+				return nil, fmt.Errorf("provision %s: %w", key, err)
+			}
+		} else if err := m.provisionDB(ctx, engine, engVersion, name, pw); err != nil {
+			return nil, fmt.Errorf("provision %s: %w", key, err)
 		}
 		grants = append(grants, grant)
 		slog.Info("provisioned managed service",
@@ -309,18 +333,16 @@ func (m *Manager) waitServiceReady(ctx context.Context, kind, version string) er
 	}
 }
 
-// provisionDB creates the per-app credential inside the shared instance of the
-// right engine: a database+role for the SQL engines, an ACL user for Valkey
-// (name carries the db+role name for SQL, the ACL username for Valkey). Callers
-// have already normalized the kind (redis → valkey) and gated on provisionedKinds.
+// provisionDB creates the per-app database+role inside the shared instance of
+// a SQL engine. Callers have already gated on provisionedKinds; Valkey takes
+// its own path (provisionValkeyACL), because its database is a number the
+// brain picks.
 func (m *Manager) provisionDB(ctx context.Context, kind, version, name, password string) error {
 	switch kind {
 	case "postgres":
 		return m.provisionPostgresDB(ctx, version, name, password)
 	case "mysql", "mariadb":
 		return m.provisionMySQLDB(ctx, kind, version, name, password)
-	case "valkey":
-		return m.provisionValkeyACL(ctx, version, name, password)
 	default:
 		return fmt.Errorf("managed service kind %q is not provisioned yet", kind)
 	}
@@ -408,30 +430,55 @@ func (m *Manager) provisionMySQLDB(ctx context.Context, kind, version, dbName, p
 	return nil
 }
 
-// provisionValkeyACL creates the per-app ACL user inside the shared Valkey
-// instance via a one-shot valkey-cli. The user gets the full keyspace (~*) and
-// all pub/sub channels (&*) — Valkey denies channels by default — and every
-// command except @admin and the keyspace-destruction commands, so a compromised
-// app can't touch the ACL system, CONFIG, SHUTDOWN, or replication and subvert
-// the shared instance (-@admin), nor wipe the shared keyspace every other app
-// reads from (-flushall -flushdb -swapdb). Subtracting those three by name
-// rather than -@dangerous keeps INFO/KEYS/SORT — also @dangerous, and called by
-// ordinary clients on connect — reachable. The keyspace is still shared, so this
-// blocks cross-app *destruction*, not cross-app reads; per-app key confidentiality
-// is the deferred isolation hardening (NEXT.md # Managed-service per-app key
-// isolation, SERVICE_PROVISIONING.md # Per-app isolation). The credential is the
-// per-app isolation boundary, revoked by ACL DELUSER on uninstall. The one-shot
-// valkey-cli runs as the default (superuser) account, authenticated by
+// allocateValkeyDB picks the lowest database number from 1 up that no grant
+// on that Valkey version holds, and holds it for instance id until
+// releaseMoveNames, so two installs that run at once never pick the same one.
+// Database 0 is never handed out: a client that does not select its database
+// stays in 0, and the `db=` rule then refuses it with NOPERM, so a manifest
+// that drops the number fails loudly and never shares data. Grants made before
+// #675 used database 0, on the legacy valkey 8 instance only.
+func (m *Manager) allocateValkeyDB(id, version, roleName string) (int, error) {
+	for db := 1; db < valkeyDatabases; db++ {
+		taken, err := m.reserveMoveNames(id, "valkey", version, strconv.Itoa(db), roleName)
+		if err != nil {
+			return 0, err
+		}
+		if !taken {
+			return db, nil
+		}
+	}
+	return 0, fmt.Errorf("all %d Valkey databases are in use", valkeyDatabases-1)
+}
+
+// provisionValkeyACL empties database db and creates the per-app ACL user
+// locked to it, via one-shot valkey-cli runs. The FLUSHDB comes first, so a new
+// install never sees keys an earlier app left there (an uninstall whose flush
+// failed). The user gets every key (~*) and pub/sub channel (&*), but only in
+// its own database (db=<n>): Valkey refuses SELECT, MOVE, COPY ... DB and
+// scripts that reach any other one with NOPERM, so no app reads or writes
+// another app's keys (#675). Valkey denies channels by default, hence &*. It
+// gets every command except @admin, so a compromised app can't touch the ACL
+// system, CONFIG, SHUTDOWN, or replication and subvert the shared instance, and
+// except FLUSHALL and SWAPDB, which reach other apps' databases (the db= rule
+// refuses them too; the names say it plainly). FLUSHDB is allowed: it empties
+// only the app's own database, and some apps run it at start (nocodb).
+// Subtracting by name rather than -@dangerous keeps INFO/KEYS/SORT (also
+// @dangerous, and called by ordinary clients on connect) reachable. The
+// one-shot valkey-cli runs as the default (superuser) account, authenticated by
 // REDISCLI_AUTH (clientWrapper remaps it from VALKEY_SUPERUSER_PASSWORD in the
 // --env-file); the per-app password rides argv as the ACL `>password` token
-// (base64url, no shell hazards) — only the superuser password is kept out of
+// (base64url, no shell hazards), so only the superuser password is kept out of
 // argv. ACL SAVE persists the user to the aclfile so it survives a service
 // restart (Valkey ACLs live in the config, not the keyspace, unlike
 // Postgres/MySQL accounts).
-func (m *Manager) provisionValkeyACL(ctx context.Context, version, username, password string) error {
+func (m *Manager) provisionValkeyACL(ctx context.Context, version, username, password string, db int) error {
+	n := strconv.Itoa(db)
+	if out, err := m.runServiceClient(ctx, "valkey", version, "-n", n, "FLUSHDB"); err != nil {
+		return fmt.Errorf("valkey flushdb %s: %w\n%s", n, err, out)
+	}
 	if out, err := m.runServiceClient(ctx, "valkey", version,
 		"ACL", "SETUSER", username, "on", ">"+password,
-		"~*", "&*", "+@all", "-@admin", "-flushall", "-flushdb", "-swapdb",
+		"~*", "&*", "+@all", "-@admin", "-flushall", "-swapdb", "db="+n,
 	); err != nil {
 		return fmt.Errorf("valkey acl setuser: %w\n%s", err, out)
 	}
@@ -454,7 +501,7 @@ func (m *Manager) dropServiceGrants(ctx context.Context, instanceID string, gran
 		// DATABASE, like CREATE, cannot run inside a transaction block, and FORCE
 		// terminates any straggler connection. MySQL family: one batch run, same
 		// -e shape as provisioning. Valkey: ACL DELUSER then ACL SAVE (persist the
-		// removal to the aclfile).
+		// removal to the aclfile), then FLUSHDB of the app's own database.
 		argSets := [][]string{{
 			"-c", fmt.Sprintf(`DROP DATABASE IF EXISTS "%s" WITH (FORCE)`, g.DBName),
 			"-c", fmt.Sprintf(`DROP ROLE IF EXISTS "%s"`, g.RoleName),
@@ -474,6 +521,14 @@ func (m *Manager) dropServiceGrants(ctx context.Context, instanceID string, gran
 			argSets = [][]string{
 				{"ACL", "DELUSER", g.RoleName},
 				{"ACL", "SAVE"},
+			}
+			// A grant made before #675 has no database of its own: its keys sit
+			// in database 0 of the legacy instance, mixed with other apps' keys,
+			// so there is nothing the brain can tell apart to delete. Every newer
+			// grant has one, and FLUSHDB empties it (#675). If it fails, the next
+			// install that gets the number empties it first (provisionValkeyACL).
+			if g.DBName != "" {
+				argSets = append(argSets, []string{"-n", g.DBName, "FLUSHDB"})
 			}
 		}
 		failed := false
@@ -679,7 +734,8 @@ networks:
 // container_name inspect handle. Valkey runs with an external aclfile on the data
 // volume so per-app ACL users persist across restarts (Valkey ACLs are config,
 // not keyspace); the default (superuser) account is bootstrapped into that file
-// by writeServiceDir. REDISCLI_AUTH (valkey-cli honors the redis env var name)
+// by writeServiceDir. --databases gives every app its own numbered database
+// (valkeyDatabases, #675). REDISCLI_AUTH (valkey-cli honors the redis env var name)
 // carries the superuser password into the service container's env so its
 // healthcheck authenticates without it ever reaching argv (the brain's one-shot
 // valkey-cli gets the same password via --env-file, remapped by clientWrapper).
@@ -692,7 +748,7 @@ func valkeyServiceCompose(version string) string {
   valkey:
     image: %s
     container_name: %s
-    command: ["valkey-server", "--aclfile", "/data/users.acl"]
+    command: ["valkey-server", "--aclfile", "/data/users.acl", "--databases", "%d"]
     environment:
       REDISCLI_AUTH: ${VALKEY_SUPERUSER_PASSWORD}
     volumes:
@@ -713,7 +769,7 @@ networks:
   svc:
     name: %s
     external: true
-`, image, container, alias, serviceName("valkey", version), netName)
+`, image, container, valkeyDatabases, alias, serviceName("valkey", version), netName)
 }
 
 // sanitizeIdent reduces a manifest id to a safe SQL identifier stem: lowercase
