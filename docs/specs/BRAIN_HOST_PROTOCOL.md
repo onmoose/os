@@ -349,6 +349,19 @@ GET /v1/system/gpu
 
 The real host-agent detects the GPU by scanning `/dev/dri/renderD*` and reading each node's PCI vendor (`/sys/class/drm/renderD*/device/vendor`; `0x8086` → `intel`), and resolves the render GID via `os/user.LookupGroup("render")` — the same way `/v1/identity/well-known` resolves `moose-shared`. The `render` group and the udev rules binding the DRI nodes to it are provisioned by the box build's media stack, not by host-agent (the OS-image half is tracked separately — see issue #125). The fake host-agent returns a synthetic Intel iGPU (`present: true, vendor: "intel"`, a fixed dev `render_gid`) so the override path is exercisable under `make dev`, with a toggle to report `present: false` so the capacity-refusal path is testable without real hardware. This is the brain's only GPU host query — vendor→runtime selection is entirely the brain's job; the manifest stays vendor-agnostic `gpu: true` (`APP_MANIFEST.md` # E).
 
+**Default gateway (`GET /v1/network/gateway`, #685).** The hosted box's shared ingress (`ENVIRONMENT.md` # Shared ingress): the host proxy in front of the box connects from the box's default gateway, and Caddy takes a PROXY protocol header from that address alone. The brain runs in a container and cannot see the host's routes, so it asks. Pattern A, a read:
+
+```
+GET /v1/network/gateway
+→ 200 OK  { "ipv4": "10.75.71.1" }   # the IPv4 default route's gateway
+→ 200 OK  { "ipv4": "" }             # not known
+```
+
+- **The real host-agent reads the kernel's IPv4 default route** (`/proc/net/route`, `internal/hostagent/defaultgw`), the lowest metric one when there are several. systemd-networkd installs it from the DHCP lease's router and replaces it when the lease changes, so the answer follows the lease with no cache. The lease file itself is not read: networkd marks it as private data.
+- **200 always.** No default route yet, a read error (logged on the host) and an agent with no reader wired all answer an empty `ipv4`. Only the hosted build wires the reader; the appliance and the fake answer empty.
+- **The brain asks only on a hosted box**, at startup, on every health tick and when it writes Caddy's config again (`CONTROL_PLANE.md`, #613). An empty answer, or a 404 from a host-agent older than the route, changes nothing: Caddy keeps what it has.
+- The route sits under `/v1/network/` beside the NetworkManager routes below, but needs no NetworkManager, which the hosted image does not have.
+
 **System time zone (`POST /v1/system/set-timezone`).** The only write in the "misc host state" group. It is the host op behind the first-run wizard's time-zone step (`FIRST_RUN.md`) and behind Settings → System → Time (`SETTINGS.md`). Pattern A, no response body:
 
 ```

@@ -184,6 +184,19 @@ type SystemGPU struct {
 	RenderGID int    `json:"render_gid"`
 }
 
+// NetworkGatewayPath is GET /v1/network/gateway: the box's IPv4 default
+// gateway (BRAIN_HOST_PROTOCOL.md # Default gateway, #685). The brain asks on
+// a hosted box only, where the host proxy in front of the box connects from
+// that address, and Caddy takes a PROXY protocol header from it alone.
+const NetworkGatewayPath = "/v1/network/gateway"
+
+// NetworkGateway is the answer to GET /v1/network/gateway. IPv4 is a dotted
+// quad, or empty when host-agent does not know it: no default route yet, a
+// read error, or an agent with no reader wired (the appliance and the fake).
+type NetworkGateway struct {
+	IPv4 string `json:"ipv4"`
+}
+
 // PublishedName is one entry in the discovery state.
 type PublishedName struct {
 	Slug  string `json:"slug"`

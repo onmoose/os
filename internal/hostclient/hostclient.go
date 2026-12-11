@@ -332,6 +332,15 @@ func (c *Client) SystemGPU(ctx context.Context) (protocol.SystemGPU, error) {
 	return out, err
 }
 
+// NetworkGateway returns the box's IPv4 default gateway (GET
+// /v1/network/gateway, #685), or "" when host-agent does not know it. A
+// host-agent older than the route answers 404, which comes back as an error.
+func (c *Client) NetworkGateway(ctx context.Context) (string, error) {
+	var out protocol.NetworkGateway
+	err := c.do(ctx, "GET", protocol.NetworkGatewayPath, nil, &out)
+	return out.IPv4, err
+}
+
 // SystemUpdateTarget returns what the box's update-target loop last decided
 // (GET /v1/system/update-target, UPDATES.md # 8.4). A pure read — it starts
 // nothing; StartSystemUpdate is the trigger.

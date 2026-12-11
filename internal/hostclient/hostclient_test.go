@@ -173,6 +173,10 @@ func startFakeAuthAgent(t *testing.T) string {
 		})
 	})
 
+	mux.HandleFunc("GET "+protocol.NetworkGatewayPath, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(protocol.NetworkGateway{IPv4: "10.75.71.1"})
+	})
+
 	mux.HandleFunc("GET /v1/system/gpu", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(protocol.SystemGPU{Present: true, Vendor: "intel", RenderGID: 104})
 	})
@@ -221,6 +225,14 @@ func TestSystemGPU(t *testing.T) {
 	}
 	if !resp.Present || resp.Vendor != "intel" || resp.RenderGID != 104 {
 		t.Errorf("want {present:true intel 104}, got %+v", resp)
+	}
+}
+
+func TestNetworkGateway(t *testing.T) {
+	c := New(startFakeAuthAgent(t))
+	gw, err := c.NetworkGateway(context.Background())
+	if err != nil || gw != "10.75.71.1" {
+		t.Fatalf("NetworkGateway() = %q, %v; want 10.75.71.1", gw, err)
 	}
 }
 
