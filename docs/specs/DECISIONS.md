@@ -33,6 +33,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-10 — Hosted boxes share the host's IPv4, behind a PROXY protocol proxy (#685)
+
+**Previously:** `ENVIRONMENT.md` # Deferred listed "a central shared ingress with no per-VM public IP" and said v1 gives each VM its own public reachability.
+**Now:** several hosted boxes share one host's IPv4. A host proxy routes 80 and 443 by SNI and `Host` without terminating TLS and sends each connection from the box's default gateway with a PROXY header. Each box keeps its own certificate and its own public IPv6. On the box, Caddy takes the header from the gateway only, optional from it and refused from everyone else; the brain learns the gateway from host-agent at runtime and never stores it (`ENVIRONMENT.md` # Shared ingress).
+**Why:** #685 picks the deferred item up for the hosted profile, and the host side already runs. The rejected options on the box side: requiring the header on every connection (refuses a neighbour box over IPv6 and the box reaching itself), trusting it from any source (lets a visitor forge their address), and turning IPv6 on in Docker so IPv6 visitors reach Caddy directly (a change to every box's Docker networking, where sending IPv6 web traffic through the proxy changes nothing on the box).
+**Affected docs:** `ENVIRONMENT.md` (# Shared ingress, # Deferred), `BRAIN_HOST_PROTOCOL.md` (# Default gateway), `CONTROL_PLANE.md`, `NEXT.md`.
+
 ## 2026-12-10 — A user's own app is a Dockerfile plus an optional moose.yml, built on the box
 
 **Previously:** the only way to run an app that is not in the catalog was Door 2: paste a compose whose images are already in a registry. Admission refuses `build:`, so code with no published image could not run, and changing a Door-2 app meant uninstall and paste again.

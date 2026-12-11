@@ -878,6 +878,87 @@ for _i in $(seq 1 60); do
 done
 grep -qE ' (200|401)' <<<"$api" || fail "/api not routed to the brain through Caddy: status='$api'"
 
+# --- 8a. the shared ingress (#685, ENVIRONMENT.md # Shared ingress). The host
+# proxy in front of a hosted box connects from the box's default gateway, and
+# Caddy takes a PROXY protocol header from that address and no other.
+# This lane runs QEMU's user network with restrict=on, whose DHCP offers no
+# router, so the box boots with no default route. That is the "gateway not
+# known" case, checked first. Then the check adds the default route a real
+# lease would give, via QEMU's gateway 10.0.2.2 (restrict=on still drops every
+# packet out, so the air gap holds), and the brain must follow it at runtime,
+# on its next health tick. The route is removed again at the end of # 8b.
+# (a) with no default route, host-agent reports no gateway and Caddy has no
+#     wrapper; with one, host-agent reports it.
+# (b) the brain wrote it into Caddy as the one allowed source, header optional.
+# (c) from any other address a header is refused with 400 and a plain request
+#     is served. This box connecting to its own NIC address is such a source.
+#     The gateway's own half (a header used, not refused) cannot be sent from
+#     inside the box: it was checked against the same Caddy by hand.
+route_gw=10.0.2.2
+added_route=""
+if ! ip -4 route show default 2>/dev/null | grep -q .; then
+    agent_gw="$(json_str_of "$(agent_req GET /v1/network/gateway 2>&1)" ipv4)"
+    [ -z "$agent_gw" ] || fail "ingress: no default route, but host-agent reports gateway '$agent_gw'"
+    wrappers="$(caddy_admin_get /config/apps/http/servers/moose/listener_wrappers 2>&1 | tr -d '\r' | tail -1)"
+    grep -qF proxy_protocol <<<"$wrappers" && fail "ingress: no gateway is known, but caddy has a PROXY wrapper: $wrappers"
+    ip -4 route add default via "$route_gw" || fail "ingress: could not add the default route via $route_gw"
+    added_route=1
+fi
+route_gw="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="via") {print $(i+1); exit}}')"
+[ -n "$route_gw" ] || fail "ingress: the box has no IPv4 default route: $(ip -4 route 2>&1 | tr '\n' ';')"
+agent_gw="$(json_str_of "$(agent_req GET /v1/network/gateway 2>&1)" ipv4)"
+[ "$agent_gw" = "$route_gw" ] || fail "ingress: host-agent reports gateway '${agent_gw:-<none>}', the default route is via $route_gw"
+# The brain asks on its health tick (60 s), so allow a little over one.
+wrappers=""
+for _i in $(seq 1 90); do
+    wrappers="$(caddy_admin_get /config/apps/http/servers/moose/listener_wrappers 2>&1 | tr -d '\r' | tail -1)"
+    grep -qF "\"allow\":[\"$route_gw/32\"]" <<<"$wrappers" && break
+    sleep 1
+done
+grep -qF "\"allow\":[\"$route_gw/32\"]" <<<"$wrappers" || fail "ingress: caddy does not take the PROXY protocol from $route_gw: listener_wrappers=$wrappers"
+grep -qF '"fallback_policy":"skip"' <<<"$wrappers" || fail "ingress: the PROXY header must be optional from the gateway: listener_wrappers=$wrappers"
+grep -qE '"wrapper":"proxy_protocol".*"wrapper":"tls"' <<<"$wrappers" || fail "ingress: proxy_protocol must come before tls: listener_wrappers=$wrappers"
+nic_ip="$(ip -4 route get "$route_gw" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}')"
+[ -n "$nic_ip" ] || fail "ingress: could not find the NIC's own address"
+pp_status() { # IP PROXY-LINE-OR-EMPTY -> status line
+    perl -MIO::Socket::INET -e '
+        my ($ip, $pp, $host) = @ARGV;
+        my $s = IO::Socket::INET->new(PeerAddr => $ip, PeerPort => 80, Timeout => 5) or die "connect $ip: $!\n";
+        print $s "$pp\r\n" if length $pp;
+        print $s "GET / HTTP/1.0\r\nHost: $host\r\nConnection: close\r\n\r\n";
+        my $l = <$s>; print $l;' "$1" "$2" "$DASH_HOST"
+}
+with_hdr="$(pp_status "$nic_ip" "PROXY TCP4 203.0.113.7 $nic_ip 40000 80" 2>&1 | tr -d '\r')"
+grep -q ' 400' <<<"$with_hdr" || fail "ingress: a PROXY header from $nic_ip (not the gateway) must be refused with 400, got '$with_hdr'"
+no_hdr="$(pp_status "$nic_ip" "" 2>&1 | tr -d '\r')"
+grep -qE '^HTTP/[0-9.]+ [0-9]+' <<<"$no_hdr" && ! grep -q ' 400' <<<"$no_hdr" || fail "ingress: a plain request from $nic_ip must be served, got '$no_hdr'"
+echo "cloud-assertions: ingress: proxy protocol from the gateway $route_gw only (header from $nic_ip: 400, plain: ${no_hdr#HTTP/* })"
+
+# --- 8b. the pinned IPv6 settings (#685). The host accepts traffic only from the
+# box's MAC-derived (EUI-64) addresses, so the NIC must take router
+# advertisements itself (networkd, whatever Docker does to forwarding) and
+# never use a temporary privacy address. The harness gives QEMU's user network
+# a global prefix, so SLAAC yields a global address here.
+nic="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev") {print $(i+1); exit}}')"
+mac="$(cat "/sys/class/net/$nic/address" 2>/dev/null)"
+[ -n "$mac" ] || fail "ipv6: could not read the MAC of '$nic'"
+# EUI-64 interface id: flip the universal/local bit of the first octet, put
+# ff:fe in the middle.
+IFS=: read -r m1 m2 m3 m4 m5 m6 <<<"$mac"
+eui="$(printf '%x:%x:%x:%x' $(( (0x$m1 ^ 2) << 8 | 0x$m2 )) $(( 0x$m3 << 8 | 0xff )) $(( 0xfe << 8 | 0x$m4 )) $(( 0x$m5 << 8 | 0x$m6 )))"
+v6=""
+for _i in $(seq 1 30); do
+    v6="$(ip -6 addr show dev "$nic" scope global 2>/dev/null)"
+    grep -qE "inet6 [0-9a-f:]*:$eui/64" <<<"$v6" && break
+    sleep 1
+done
+grep -qE "inet6 [0-9a-f:]*:$eui/64" <<<"$v6" || fail "ipv6: no global EUI-64 address (::$eui) on $nic, with docker running: $(tr '\n' ';' <<<"$v6")"
+grep -q temporary <<<"$v6" && fail "ipv6: $nic has a temporary privacy address, which the host would drop: $(tr '\n' ';' <<<"$v6")"
+other="$(grep -oE 'inet6 [0-9a-f:]+/[0-9]+' <<<"$v6" | grep -vE ":$eui/64$" || true)"
+[ -z "$other" ] || fail "ipv6: $nic has a global address that is not EUI-64, which the host would drop: $other"
+echo "cloud-assertions: ipv6: global EUI-64 address only on $nic (forwarding=$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null))"
+[ -n "$added_route" ] && ip -4 route del default via 10.0.2.2
+
 # --- 9. the hosted portal-to-box SSO gate (#275; ENVIRONMENT.md # Admin bootstrap).
 # The hosted box bootstraps its first admin through the portal-to-box SSO handshake,
 # not a /setup secret. /setup is disabled on hosted, and GET /_moose/sso verifies a

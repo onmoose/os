@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -989,6 +990,64 @@ func (c *Client) EnsureWildcardTLS(ctx context.Context, subjects []string, acmeD
 	// is the "wildcard TLS configured" milestone; issuance is asynchronous and may
 	// never complete offline, so we deliberately never wait on a cert here.
 	slog.Info("caddy: wildcard TLS configured", "wildcard", wildcard)
+	return nil
+}
+
+// listenerWrappersPath holds the moose server's listener wrappers. The
+// staged caddy.json has none, so a fresh Caddy has none until the brain
+// writes them.
+const listenerWrappersPath = "/config/apps/http/servers/moose/listener_wrappers"
+
+// EnsureProxyProtocol makes the moose server read a PROXY protocol header
+// (v1 or v2) on a connection from gateway, and from no other address: the
+// hosted box's shared ingress (ENVIRONMENT.md # Shared ingress, #685). The
+// host proxy in front of the box connects from the box's default gateway and
+// puts the visitor's address in the header. Caddy then hands that address to
+// everything behind it as the connection's own, so logs, rate limits and
+// per-visitor access see the visitor and not the proxy.
+//
+// The header is optional from the gateway (fallback_policy "skip"): the host
+// sends none until the box has answered its probe. A connection from any
+// other address is taken at its real address, and one that carries a header
+// anyway is answered 400, because the header is not trusted from it: a
+// neighbour box reaching this one directly, and the box reaching itself, send
+// none. The wrapper goes before "tls", so on :443 the header is read before
+// the TLS handshake; the server's :80 listener gets the same wrapper, and
+// Caddy does no TLS there. Checked against Caddy 2.10.0, the hosted build's
+// pin, on both ports, with v1 and v2 headers.
+//
+// Replaces the wrappers in place: PATCH when Caddy has them, PUT when it has
+// none (a POST would append to the array, and a PUT onto an existing key is a
+// 409). Hosted only: the appliance has no proxy in front of it.
+func (c *Client) EnsureProxyProtocol(ctx context.Context, gateway string) error {
+	addr, err := netip.ParseAddr(gateway)
+	if err != nil || !addr.Is4() {
+		return fmt.Errorf("caddy: proxy protocol: gateway %q is not an IPv4 address", gateway)
+	}
+	wrappers := []any{
+		map[string]any{
+			"wrapper":         "proxy_protocol",
+			"allow":           []any{netip.PrefixFrom(addr, 32).String()},
+			"fallback_policy": "skip",
+		},
+		map[string]any{"wrapper": "tls"},
+	}
+	status, msg, err := c.do(ctx, "PATCH", listenerWrappersPath, wrappers)
+	if err != nil {
+		return fmt.Errorf("caddy: proxy protocol: %w", err)
+	}
+	if status == http.StatusNotFound {
+		status, msg, err = c.do(ctx, "PUT", listenerWrappersPath, wrappers)
+		if err != nil {
+			return fmt.Errorf("caddy: proxy protocol: %w", err)
+		}
+		if status >= 300 {
+			return fmt.Errorf("caddy: proxy protocol: %w", adminError("PUT", listenerWrappersPath, status, msg))
+		}
+	} else if status >= 300 {
+		return fmt.Errorf("caddy: proxy protocol: %w", adminError("PATCH", listenerWrappersPath, status, msg))
+	}
+	slog.Info("caddy: proxy protocol accepted from the gateway", "gateway", gateway)
 	return nil
 }
 
