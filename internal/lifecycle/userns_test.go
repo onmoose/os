@@ -473,7 +473,7 @@ func TestManagedValkeyDataOwnedByRemapBase(t *testing.T) {
 	e.remapped()
 	chowns := recordChowns(e)
 	installDBAppKind(t, e, "cacheapp", "valkey", "8")
-	data := filepath.Join(e.m.serviceDir("valkey", "8"), "data")
+	data := filepath.Join(e.m.serviceDir("valkey", valkeyEngineVersion), "data")
 	for _, p := range []string{data, filepath.Join(data, "users.acl")} {
 		if got := chowns.owner(p); got != "1000000:1000000" {
 			t.Fatalf("%s owner = %q, want base:base", p, got)

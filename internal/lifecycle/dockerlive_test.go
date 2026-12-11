@@ -346,13 +346,15 @@ services:
 	t.Logf("database %q dropped on uninstall", dbName)
 }
 
-// TestLiveRedisProvisioning mirrors the SQL live tests for the Valkey engine,
-// and proves the redis alias end-to-end: the manifest declares `type: redis,
-// version: "7"`, which normalizes to a real valkey/valkey:8 service container
-// (never upstream redis). The container is lazily spun up with an external
-// aclfile, the per-app ACL user is provisioned via a one-shot valkey-cli, that
-// user authenticates and reads/writes the keyspace with the injected password,
-// and ACL DELUSER removes it on uninstall.
+// TestLiveRedisProvisioning mirrors the SQL live tests for the Valkey engine.
+// Two apps install, one through the redis alias (`type: redis, version: "7"`)
+// and one native (`type: valkey, version: "8"`). Both normalize to a real
+// valkey/valkey:9 service container (never upstream redis), lazily spun up with
+// an external aclfile. Each app gets an ACL user locked to its own numbered
+// database (#675): it reads and writes there with the injected DSN, and Valkey
+// refuses it database 0 and the other app's database. The `db=` rule survives a
+// service restart. Uninstall drops the user and empties the database, so the
+// next install that gets the number starts with no keys.
 //
 //	go test ./internal/lifecycle/ -tags dockerlive -run TestLiveRedisProvisioning -v -timeout 300s
 func TestLiveRedisProvisioning(t *testing.T) {
@@ -399,10 +401,13 @@ services:
       REDIS_URL: ${MOOSE_SERVICE_CACHE_DSN}
 `
 	writeLiveCatalogApp(t, catDir, "livecache", compose, man)
+	man2 := strings.NewReplacer("livecache", "livecache2", "type: redis", "type: valkey", `version: "7"`, `version: "8"`).Replace(man)
+	writeLiveCatalogApp(t, catDir, "livecache2", compose, man2)
 
+	container := serviceContainerName("valkey", valkeyEngineVersion)
 	t.Cleanup(func() {
-		_ = exec.Command("docker", "rm", "-f", serviceContainerName("valkey", "8")).Run()
-		_ = exec.Command("docker", "network", "rm", serviceNetworkName("valkey", "8")).Run()
+		_ = exec.Command("docker", "rm", "-f", container).Run()
+		_ = exec.Command("docker", "network", "rm", serviceNetworkName("valkey", valkeyEngineVersion)).Run()
 		_ = exec.Command("docker", "network", "rm", ingressNetwork).Run()
 		// valkey chowns its data dir to the valkey user; remove it via a throwaway
 		// container so t.TempDir cleanup doesn't hit permission-denied.
@@ -410,30 +415,79 @@ services:
 			"alpine", "rm", "-rf", "/s/services").Run()
 	})
 
-	inst, err := m.Install(ctx, mustLoadApp(t, m, "livecache"),
-		Owner{UserID: "u_admin", Username: "admin"}, store.ScopeHousehold, nil, "", nil, nil, nil)
-	if err != nil {
-		t.Fatalf("install: %v", err)
+	install := func(id string) (store.Instance, store.ServiceGrant) {
+		t.Helper()
+		inst, err := m.Install(ctx, mustLoadApp(t, m, id),
+			Owner{UserID: "u_admin", Username: "admin"}, store.ScopeHousehold, nil, "", nil, nil, nil)
+		if err != nil {
+			t.Fatalf("install %s: %v", id, err)
+		}
+		grants, err := s.GetServiceGrants(inst.ID)
+		if err != nil || len(grants) != 1 {
+			t.Fatalf("grants = %v, err %v", grants, err)
+		}
+		return inst, grants[0]
 	}
 
-	grants, err := s.GetServiceGrants(inst.ID)
-	if err != nil || len(grants) != 1 {
-		t.Fatalf("grants = %v, err %v", grants, err)
+	inst, g := install("livecache")
+	_, g2 := install("livecache2")
+	if g.Kind != "valkey" || g.Version != valkeyEngineVersion || g.DBName != "1" {
+		t.Fatalf("grant = %+v, want valkey/%s on database 1 (redis alias)", g, valkeyEngineVersion)
 	}
-	g := grants[0]
-	if g.Kind != "valkey" || g.Version != "8" || g.DBName != "" {
-		t.Fatalf("grant = %+v, want valkey/8 with empty db name (redis alias)", g)
+	if g2.Kind != "valkey" || g2.Version != valkeyEngineVersion || g2.DBName != "2" {
+		t.Fatalf("grant = %+v, want valkey/%s on database 2", g2, valkeyEngineVersion)
 	}
-
 	if !redisACLUserExists(t, g.RoleName) {
 		t.Fatalf("ACL user %q not found in the live Valkey", g.RoleName)
 	}
-	t.Logf("provisioned ACL user %q present in live Valkey", g.RoleName)
 
-	if !redisUserCanConnect(t, g.RoleName, g.Password) {
-		t.Fatalf("user %q could not auth + read/write keyspace with the injected password", g.RoleName)
+	if out, ok := redisAs(t, g, g.DBName, "set", "moose:probe", "ok"); !ok || !strings.Contains(out, "OK") {
+		t.Fatalf("user %q could not write its own database: %s", g.RoleName, out)
 	}
-	t.Logf("user %q authenticates and reads/writes the keyspace with the injected credentials", g.RoleName)
+	if out, _ := redisAs(t, g, g.DBName, "get", "moose:probe"); strings.TrimSpace(out) != "ok" {
+		t.Fatalf("user %q read %q back from its own database, want ok", g.RoleName, out)
+	}
+	for _, db := range []string{"0", g2.DBName} {
+		if out, _ := redisAs(t, g, db, "get", "moose:probe"); !strings.Contains(out, "NOPERM") {
+			t.Fatalf("user %q reached database %s: %q, want NOPERM", g.RoleName, db, out)
+		}
+	}
+	// FLUSHDB empties the app's own database and nothing else (nocodb runs it
+	// at start); FLUSHALL is refused.
+	if out, _ := redisAs(t, g2, g2.DBName, "set", "moose:other", "ok"); !strings.Contains(out, "OK") {
+		t.Fatalf("user %q could not write its own database: %s", g2.RoleName, out)
+	}
+	if out, _ := redisAs(t, g, g.DBName, "flushdb"); !strings.Contains(out, "OK") {
+		t.Fatalf("user %q could not flush its own database: %s", g.RoleName, out)
+	}
+	if out, _ := redisAs(t, g, g.DBName, "flushall"); !strings.Contains(out, "NOPERM") {
+		t.Fatalf("user %q ran FLUSHALL: %q, want NOPERM", g.RoleName, out)
+	}
+	if n := redisDBSize(t, g2.DBName); n != "1" {
+		t.Fatalf("database %s holds %s keys after the other app's FLUSHDB, want 1", g2.DBName, n)
+	}
+	if out, _ := redisAs(t, g, g.DBName, "set", "moose:probe", "ok"); !strings.Contains(out, "OK") {
+		t.Fatalf("user %q could not write its own database: %s", g.RoleName, out)
+	}
+	// Functions and client tracking reach past the database, so they are
+	// refused; EVAL stays.
+	for _, args := range [][]string{{"function", "flush"}, {"client", "tracking", "on", "bcast"}} {
+		if out, _ := redisAs(t, g, g.DBName, args...); !strings.Contains(out, "NOPERM") {
+			t.Fatalf("user %q ran %v: %q, want NOPERM", g.RoleName, args, out)
+		}
+	}
+	if out, _ := redisAs(t, g, g.DBName, "eval", "return 1", "0"); strings.TrimSpace(out) != "1" {
+		t.Fatalf("user %q could not EVAL: %q", g.RoleName, out)
+	}
+	t.Logf("user %q reads, writes and flushes database %s only", g.RoleName, g.DBName)
+
+	// The db= rule is in the aclfile, so a restart keeps the lock.
+	if out, err := exec.Command("docker", "restart", container).CombinedOutput(); err != nil {
+		t.Fatalf("restart valkey: %v\n%s", err, out)
+	}
+	if out, _ := redisAs(t, g, g2.DBName, "get", "moose:probe"); !strings.Contains(out, "NOPERM") {
+		t.Fatalf("after a restart user %q reached database %s: %q, want NOPERM", g.RoleName, g2.DBName, out)
+	}
 
 	if err := m.Uninstall(ctx, inst.ID); err != nil {
 		t.Fatalf("uninstall: %v", err)
@@ -441,7 +495,19 @@ services:
 	if redisACLUserExists(t, g.RoleName) {
 		t.Fatalf("ACL user %q survived uninstall", g.RoleName)
 	}
-	t.Logf("ACL user %q dropped on uninstall", g.RoleName)
+	if n := redisDBSize(t, g.DBName); n != "0" {
+		t.Fatalf("database %s holds %s keys after uninstall, want 0", g.DBName, n)
+	}
+	t.Logf("ACL user %q dropped and database %s emptied on uninstall", g.RoleName, g.DBName)
+
+	// Installed again, the app gets the free number back, with no keys in it.
+	_, g3 := install("livecache")
+	if g3.DBName != g.DBName {
+		t.Fatalf("reinstall got database %s, want the freed %s", g3.DBName, g.DBName)
+	}
+	if out, _ := redisAs(t, g3, g3.DBName, "get", "moose:probe"); strings.TrimSpace(out) != "" {
+		t.Fatalf("reinstall read %q, want an empty database", out)
+	}
 }
 
 // redisACLUserExists reports whether an ACL user is present, scanning ACL LIST
@@ -449,7 +515,7 @@ services:
 // (superuser) account via REDISCLI_AUTH from the container env.
 func redisACLUserExists(t *testing.T, user string) bool {
 	t.Helper()
-	out, _ := exec.Command("docker", "exec", serviceContainerName("valkey", "8"),
+	out, _ := exec.Command("docker", "exec", serviceContainerName("valkey", valkeyEngineVersion),
 		"valkey-cli", "ACL", "LIST").CombinedOutput()
 	for _, line := range strings.Split(string(out), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "user "+user+" ") {
@@ -459,27 +525,33 @@ func redisACLUserExists(t *testing.T, user string) bool {
 	return false
 }
 
-// redisUserCanConnect verifies the provisioned user authenticates with the
-// injected password and exercises its ~* keyspace grant (SET then GET), using
-// the redis:// URL form the DSN is built from.
-func redisUserCanConnect(t *testing.T, user, password string) bool {
+// redisDBSize is the number of keys in database db, read as the superuser.
+func redisDBSize(t *testing.T, db string) string {
 	t.Helper()
-	url := fmt.Sprintf("redis://%s:%s@127.0.0.1:6379", user, password)
-	container := serviceContainerName("valkey", "8")
-	deadline := time.Now().Add(10 * time.Second)
+	out, _ := exec.Command("docker", "exec", serviceContainerName("valkey", valkeyEngineVersion),
+		"valkey-cli", "-n", db, "DBSIZE").CombinedOutput()
+	return strings.TrimSpace(string(out))
+}
+
+// redisAs runs one command as the grant's user against database db, using the
+// redis:// URL form the DSN is built from. It retries until the user can log
+// in at all (the service may still be starting after a restart), then returns
+// the command's output, errors included: a NOPERM answer is a result here.
+func redisAs(t *testing.T, g store.ServiceGrant, db string, args ...string) (string, bool) {
+	t.Helper()
+	url := fmt.Sprintf("redis://%s:%s@127.0.0.1:6379/%s", g.RoleName, g.Password, db)
+	container := serviceContainerName("valkey", valkeyEngineVersion)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
-		set, err := exec.Command("docker", "exec", container,
-			"valkey-cli", "--no-auth-warning", "-u", url, "set", "moose:probe", "ok").CombinedOutput()
-		if err == nil && strings.Contains(string(set), "OK") {
-			got, _ := exec.Command("docker", "exec", container,
-				"valkey-cli", "--no-auth-warning", "-u", url, "get", "moose:probe").CombinedOutput()
-			if strings.TrimSpace(string(got)) == "ok" {
-				return true
-			}
+		full := append([]string{"exec", container, "valkey-cli", "--no-auth-warning", "-u", url}, args...)
+		out, err := exec.Command("docker", full...).CombinedOutput()
+		if err == nil && !strings.Contains(string(out), "WRONGPASS") && !strings.Contains(string(out), "LOADING") &&
+			!strings.Contains(string(out), "Connection refused") {
+			return string(out), true
 		}
 		if time.Now().After(deadline) {
-			t.Logf("connect attempt output: %s", set)
-			return false
+			t.Logf("valkey-cli output: %s", out)
+			return string(out), false
 		}
 		time.Sleep(time.Second)
 	}
