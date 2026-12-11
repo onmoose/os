@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -478,10 +479,69 @@ func TestAllocateValkeyDBHoldsTheNumber(t *testing.T) {
 	if err != nil || b != 2 {
 		t.Fatalf("second = %d %v, want 2", b, err)
 	}
+	// The same instance asking again (a second Valkey service of one app)
+	// gets another number, not the one it holds.
+	a2, err := e.m.allocateValkeyDB("a", "9", "a_5678")
+	if err != nil || a2 != 3 {
+		t.Fatalf("second for a = %d %v, want 3", a2, err)
+	}
 	e.m.releaseMoveNames("a")
 	c, err := e.m.allocateValkeyDB("c", "9", "c_1234")
 	if err != nil || c != 1 {
 		t.Fatalf("after a let go = %d %v, want 1", c, err)
+	}
+}
+
+// An app that declares two Valkey services gets two databases, so one
+// service's FLUSHDB never empties the other's keys.
+func TestTwoValkeyServicesGetTwoDatabases(t *testing.T) {
+	e := newTestEnv(t)
+	man := strings.Replace(dbManifest, "id: dbapp", "id: twocache", 1)
+	man = strings.Replace(man, "preferred_slugs: [dbapp]", "preferred_slugs: [twocache]", 1)
+	man = strings.Replace(man, "  database:\n    type: postgres\n    version: \"15\"\n",
+		"  cache:\n    type: valkey\n    version: \"8\"\n  queue:\n    type: redis\n    version: \"7\"\n", 1)
+	e.writeCatalogApp(t, "twocache", dbCompose, man)
+	e.docker.digests[testImage] = testDigest
+	inst, err := e.m.Install(context.Background(), mustLoadApp(t, e.m, "twocache"),
+		Owner{UserID: "u_admin", Username: "admin"}, store.ScopeHousehold, nil, "", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	grants, _ := e.store.GetServiceGrants(inst.ID)
+	if len(grants) != 2 || grants[0].DBName == grants[1].DBName {
+		t.Fatalf("grants = %+v, want two Valkey grants on two databases", grants)
+	}
+}
+
+// Uninstall holds the app's database number until its FLUSHDB has run: an
+// install that runs meanwhile must not get it, or that flush would wipe the
+// new app's keys.
+func TestUninstallHoldsTheNumberUntilTheFlush(t *testing.T) {
+	e := newTestEnv(t)
+	inst := installDBAppKind(t, e, "cacheapp", "redis", "7")
+	grants, _ := e.store.GetServiceGrants(inst.ID)
+	freed := grants[0].DBName
+
+	var during int
+	e.docker.runOneOff = func(_, _, _ string, args []string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "-n "+freed+" FLUSHDB") && during == 0 {
+			db, err := e.m.allocateValkeyDB("other", valkeyEngineVersion, "other_1234")
+			if err != nil {
+				t.Errorf("allocate during the flush: %v", err)
+			}
+			during = db
+		}
+		return "", nil
+	}
+	if err := e.m.Uninstall(context.Background(), inst.ID); err != nil {
+		t.Fatalf("uninstall: %v", err)
+	}
+	if during == 0 || strconv.Itoa(during) == freed {
+		t.Fatalf("an install during the flush got database %d, want any but %s", during, freed)
+	}
+	e.m.releaseMoveNames("other")
+	if db, _ := e.m.allocateValkeyDB("next", valkeyEngineVersion, "next_1234"); strconv.Itoa(db) != freed {
+		t.Fatalf("after the uninstall ended got %d, want the freed %s", db, freed)
 	}
 }
 

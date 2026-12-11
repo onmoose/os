@@ -1277,6 +1277,10 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	for _, r := range retired {
 		grants = append(grants, r.ServiceGrant)
 	}
+	// Hold the Valkey database numbers until they are emptied: once the rows
+	// are gone, an install could take a number before its FLUSHDB runs.
+	m.holdValkeyDBs(id, grants)
+	defer m.releaseMoveNames(id)
 	_ = m.store.SetState(id, "uninstalling")
 	m.emitState(inst, inst.State)
 	if err := m.teardown(ctx, inst, true); err != nil {

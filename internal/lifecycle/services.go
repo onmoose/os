@@ -431,23 +431,57 @@ func (m *Manager) provisionMySQLDB(ctx context.Context, kind, version, dbName, p
 }
 
 // allocateValkeyDB picks the lowest database number from 1 up that no grant
-// on that Valkey version holds, and holds it for instance id until
-// releaseMoveNames, so two installs that run at once never pick the same one.
+// on that Valkey version holds, and that nobody holds in moveNames, and holds
+// it for instance id until releaseMoveNames. So two installs that run at once
+// never pick the same one, and neither do two Valkey services of one app,
+// whose grants reach the store only after both are provisioned. A number an
+// uninstall is still emptying is held too (holdValkeyDBs). Unlike
+// reserveMoveNames, a number the same instance already holds counts as taken.
 // Database 0 is never handed out: a client that does not select its database
 // stays in 0, and the `db=` rule then refuses it with NOPERM, so a manifest
 // that drops the number fails loudly and never shares data. Grants made before
 // #675 used database 0, on the legacy valkey 8 instance only.
 func (m *Manager) allocateValkeyDB(id, version, roleName string) (int, error) {
+	m.moveMu.Lock()
+	defer m.moveMu.Unlock()
 	for db := 1; db < valkeyDatabases; db++ {
-		taken, err := m.reserveMoveNames(id, "valkey", version, strconv.Itoa(db), roleName)
+		n := strconv.Itoa(db)
+		key := "valkey/" + version + "/" + n
+		if _, held := m.moveNames[key]; held {
+			continue
+		}
+		taken, err := m.store.ServiceNamesTaken("valkey", version, n, roleName)
 		if err != nil {
 			return 0, err
 		}
-		if !taken {
-			return db, nil
+		if taken {
+			continue
 		}
+		if m.moveNames == nil {
+			m.moveNames = map[string]string{}
+		}
+		m.moveNames[key] = id
+		return db, nil
 	}
 	return 0, fmt.Errorf("all %d Valkey databases are in use", valkeyDatabases-1)
+}
+
+// holdValkeyDBs holds the database numbers of id's Valkey grants in moveNames,
+// until releaseMoveNames(id). Uninstall calls it before it deletes the grant
+// rows, so no install can take a number before its FLUSHDB has run: that flush
+// would wipe the new app's keys.
+func (m *Manager) holdValkeyDBs(id string, grants []store.ServiceGrant) {
+	m.moveMu.Lock()
+	defer m.moveMu.Unlock()
+	for _, g := range grants {
+		if g.Kind != "valkey" || g.DBName == "" {
+			continue
+		}
+		if m.moveNames == nil {
+			m.moveNames = map[string]string{}
+		}
+		m.moveNames["valkey/"+g.Version+"/"+g.DBName] = id
+	}
 }
 
 // provisionValkeyACL empties database db and creates the per-app ACL user
