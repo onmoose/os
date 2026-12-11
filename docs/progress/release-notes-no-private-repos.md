@@ -4,11 +4,11 @@
 - **Date:** 2026-12-11
 - **Specs touched:** none (`docs/dev/contributing.md` only)
 
-The notes for `v0.19.0` and `control-plane-v0.20.0` named an issue in `onmoose/store`, which is a private repo. The Release page is public, and the notes are the release PR's body, so a private issue number ended up on a public page. The notes were edited by hand to remove it.
+The notes for `v0.19.0` and `control-plane-v0.20.0` named an issue in a private repo. The Release page is public, and the notes are the release PR's body, so a private issue number ended up on a public page. The notes were edited by hand to remove it.
 
 ## What was done
 
-- **`docs/dev/contributing.md` # Release model.** The paragraph that says the release PR's body becomes the Release notes now also says that body never names or links to a private repo, its issues or its PRs, such as `onmoose/store` or the control plane.
+- **`docs/dev/contributing.md` # Release model.** The paragraph that says the release PR's body becomes the Release notes now also says that body never names or links to a private repo, its issues or its PRs.
 
 ## How it maps to the specs
 
