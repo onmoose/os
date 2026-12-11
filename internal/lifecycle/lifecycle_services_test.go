@@ -467,6 +467,23 @@ func TestUpdateKeepsALegacyValkeyGrant(t *testing.T) {
 	}
 }
 
+// An update that drops a managed service keeps the grant but not the
+// network: the app loses access to the service it no longer declares.
+func TestUpdateDropsTheNetworkOfARemovedService(t *testing.T) {
+	e := newTestEnv(t)
+	const upCache = "services:\n  cache:\n    type: redis\n    version: \"7\"\n"
+	inst := installUp(t, e, upCache)
+	e.publish(t, "2.0", upImage2, upDigest2, "")
+
+	if err := e.m.Update(context.Background(), inst.ID, nil); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	override := readInstanceFile(t, e, inst.ID, "compose.override.yml")
+	if strings.Contains(override, "moose-svc-valkey") {
+		t.Fatalf("override still joins the dropped service's network:\n%s", override)
+	}
+}
+
 // Two installs that run at once never get the same database: the number is
 // held until the install ends, before its grant is in the store.
 func TestAllocateValkeyDBHoldsTheNumber(t *testing.T) {

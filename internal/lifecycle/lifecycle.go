@@ -2536,7 +2536,15 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 	if err != nil {
 		return fmt.Errorf("load service grants: %w", err)
 	}
-	svcNets := serviceNetworkNames(grants)
+	// Only the services the manifest still declares: an update that drops one
+	// keeps its grant (for the rollback), not its network.
+	var declared []store.ServiceGrant
+	for _, g := range grants {
+		if _, ok := man.Services[g.LogicalName]; ok {
+			declared = append(declared, g)
+		}
+	}
+	svcNets := serviceNetworkNames(declared)
 	// User-supplied config values stamped into each target service's environment
 	// under the app's own env-var name (APP_MANIFEST.md # D4). Read from the store
 	// (persisted in install step 5b'); restampConfigEnv patches this same block on
