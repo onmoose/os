@@ -314,6 +314,10 @@ type Manager struct {
 	// production; tests count the loads and script what they return.
 	catalogEntry func(id string) (catalog.Entry, error)
 	catalogLoad  func(ctx context.Context, id string) (*manifest.Manifest, []byte, error)
+	// catalogDetail reads a running app's current recommendation for the
+	// fit check (fit.go # runningRecommended). The catalog's own Detail in
+	// production: it reads the synced snapshot, with no network call.
+	catalogDetail func(id string) (catalog.Detail, error)
 
 	// checkMu guards checkRunning and checkAgain: one update check runs at a
 	// time, and a check asked for while one runs makes it run once more.
@@ -329,6 +333,8 @@ type Manager struct {
 	// that holds them (#635). The store holds them only once the grant
 	// points there, so this keeps two updates that run at once from taking,
 	// dropping or filling the same names. Released when the update ends.
+	// A new Valkey grant holds its database number here the same way, until
+	// the install or update that made it ends (allocateValkeyDB, #675).
 	moveMu    sync.Mutex
 	moveNames map[string]string
 }
@@ -368,7 +374,7 @@ func NewManager(st *store.Store, cat *catalog.Catalog, host HostDriver, cd Caddy
 		defaultStartPeriod: manifest.DefaultStartPeriod,
 	}
 	if cat != nil {
-		m.catalogEntry, m.catalogLoad = cat.Entry, cat.Load
+		m.catalogEntry, m.catalogLoad, m.catalogDetail = cat.Entry, cat.Load, cat.Detail
 	}
 	return m
 }
@@ -959,6 +965,9 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 	// writeEnv can re-emit the credentials as MOOSE_SERVICE_<NAME>_*. On a later
 	// rollback the created db/role is dropped (rollback reads grants from store).
 	step("provisioning_services")
+	// A new Valkey grant holds its database number in moveNames until the
+	// grant is in the store (allocateValkeyDB).
+	defer m.releaseMoveNames(id)
 	grants, err := m.provisionServices(ctx, id, man.ID, man.Services, remapBase)
 	if err != nil {
 		return rollback(fmt.Errorf("provision services: %w", err))
@@ -1268,6 +1277,10 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	for _, r := range retired {
 		grants = append(grants, r.ServiceGrant)
 	}
+	// Hold the Valkey database numbers until they are emptied: once the rows
+	// are gone, an install could take a number before its FLUSHDB runs.
+	m.holdValkeyDBs(id, grants)
+	defer m.releaseMoveNames(id)
 	_ = m.store.SetState(id, "uninstalling")
 	m.emitState(inst, inst.State)
 	if err := m.teardown(ctx, inst, true); err != nil {
@@ -2519,7 +2532,19 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 	// (SERVICE_PROVISIONING.md # Network architecture). Every service in the app's
 	// compose joins them — kan's `migrate` job and `web` both need the DSN — so
 	// membership, not a software allowlist, is what gates reachability.
-	svcNets := serviceNetworkNames(man.Services)
+	grants, err := m.store.GetServiceGrants(id)
+	if err != nil {
+		return fmt.Errorf("load service grants: %w", err)
+	}
+	// Only the services the manifest still declares: an update that drops one
+	// keeps its grant (for the rollback), not its network.
+	var declared []store.ServiceGrant
+	for _, g := range grants {
+		if _, ok := man.Services[g.LogicalName]; ok {
+			declared = append(declared, g)
+		}
+	}
+	svcNets := serviceNetworkNames(declared)
 	// User-supplied config values stamped into each target service's environment
 	// under the app's own env-var name (APP_MANIFEST.md # D4). Read from the store
 	// (persisted in install step 5b'); restampConfigEnv patches this same block on

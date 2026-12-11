@@ -67,12 +67,25 @@ EOF
 # Single virtio NIC via DHCP — addressing comes from the cloud's DHCP/metadata
 # (ENVIRONMENT.md # Networking, "One virtual NIC"). Match by link type, not a
 # slot-dependent predictable name: a cloud VM has exactly one ethernet NIC.
+#
+# The IPv6 settings are pinned, not left to networkd's defaults (#685,
+# ENVIRONMENT.md # Shared ingress). The host accepts traffic only from the
+# box's MAC-derived (EUI-64) IPv6 addresses. IPv6AcceptRA=yes: networkd takes
+# the router advertisement itself, so the kernel ignoring RAs on a machine
+# that forwards IPv6 (Docker can turn forwarding on) does not lose the
+# address. IPv6PrivacyExtensions=no: no temporary address, which the host
+# would drop. Token=eui64: the SLAAC address is the EUI-64 one.
 cat > /etc/systemd/network/20-dhcp.network <<'EOF'
 [Match]
 Type=ether
 
 [Network]
 DHCP=yes
+IPv6AcceptRA=yes
+IPv6PrivacyExtensions=no
+
+[IPv6AcceptRA]
+Token=eui64
 EOF
 
 # Static DNS resolver. The lean image ships NO systemd-resolved (not in the

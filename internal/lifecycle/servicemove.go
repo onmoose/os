@@ -95,6 +95,10 @@ func serviceMoves(grants []store.ServiceGrant, newMan *manifest.Manifest) ([]mov
 		switch {
 		case kind == g.Kind && version == g.Version:
 			continue
+		case kind == "valkey" && g.Kind == "valkey" && g.Version == legacyValkeyVersion && version == valkeyEngineVersion:
+			// A grant made before #675 stays on the legacy valkey 8 instance.
+			// The manifest did not change version: moose did, for new grants.
+			continue
 		case kind != g.Kind:
 			return nil, fmt.Errorf("This version keeps its data in %s, and the app has it in %s. moose cannot move the data from one database engine to another, so it does not apply this version",
 				engineName(kind), engineName(g.Kind))

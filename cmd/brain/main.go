@@ -283,6 +283,14 @@ func main() {
 		edge.dashboardHost = profile.HostedDashboardHost(boxID)
 	}
 
+	// The hosted box's shared ingress (ENVIRONMENT.md # Shared ingress, #685):
+	// Caddy takes a PROXY protocol header from the box's default gateway, the
+	// address the host proxy connects from. nil on the appliance.
+	var ingress *ingressGateway
+	if prof == profile.Hosted {
+		ingress = &ingressGateway{host: host, caddy: cd}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	life.EnsureIngress(ctx)
 	// The startup writes below are the brain's config. They end with a mark
@@ -317,6 +325,10 @@ func main() {
 	// transient Caddy config error here does not stop the brain from serving.
 	if err := edge.writeTLS(ctx); err != nil {
 		slog.Warn("caddy: configure wildcard TLS failed; continuing on HTTP", "err", err)
+		cfgWritten = false
+	}
+	if err := ingress.write(ctx); err != nil {
+		slog.Warn("caddy: proxy protocol listener failed; the health tick will write it again", "err", err)
 		cfgWritten = false
 	}
 	cancel()
@@ -398,9 +410,16 @@ func main() {
 		if err := edge.writeTLS(ctx); err != nil {
 			return err
 		}
-		return edge.writeDashboard(ctx)
+		if err := edge.writeDashboard(ctx); err != nil {
+			return err
+		}
+		// Last, so a refused wrapper write never holds back the TLS policy
+		// or the dashboard route; its error still withholds the mark.
+		return ingress.write(ctx)
 	}}
-	go appRuntimeHealthLoop(pollCtx, cfg.healthPollPeriod, life.EnsureCaddyNetworks, restorer.check, rld.check, probe.check)
+	// The ingress check follows the restorer: a gateway that changed since the
+	// last write gets the wrapper written again (#685).
+	go appRuntimeHealthLoop(pollCtx, cfg.healthPollPeriod, life.EnsureCaddyNetworks, restorer.check, ingress.check, rld.check, probe.check)
 
 	// Bound the notifications table (NOTIFICATIONS.md # Locked decisions, the
 	// retention bullet): prune aged / over-cap rows once at boot, then on a slow

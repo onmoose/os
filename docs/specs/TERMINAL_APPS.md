@@ -1,6 +1,6 @@
 # moose terminal apps
 
-> **Draft design, partly built.** Working spec for running terminal-based apps (AI coding agents such as Claude Code, Codex CLI, Grok CLI and OpenCode) as moose apps that open in a browser tab. Captures a design discussion held on 2026-10-06, with its open questions answered on 2026-11-10 (`DECISIONS.md` 2026-11-10). Built so far: the folders the user chooses (#657, #658, #659), the folder source pins (#604) and the three manifest flags of # Security and access (#660), the `moose-terminal` base image (`ghcr.io/onmoose/moose-terminal`, onmoose/app-images#47) and the Claude Code image (`ghcr.io/onmoose/claude-code`, onmoose/app-images#48). The catalog apps are not built yet. The folder part is specced in the docs that own it (#655). Companion to `APP_MANIFEST.md` (folders, needs), `STORAGE.md` (use-case folders), `DASHBOARD.md` (install flow, Integrations), `SERVICE_PROVISIONING.md` (per-user accounts), `ENVIRONMENT.md` (hosted forward-auth, per-app access mode) and `APP_ISOLATION.md` (the sandbox these apps run in).
+> **Built on hosted.** Working spec for running terminal-based apps (AI coding agents such as Claude Code, Codex CLI, Grok CLI and OpenCode) as moose apps that open in a browser tab. Captures a design discussion held on 2026-10-06, with its open questions answered on 2026-11-10 (`DECISIONS.md` 2026-11-10). Built so far: the folders the user chooses (#657, #658, #659), the folder source pins (#604) and the three manifest flags of # Security and access (#660), the `moose-terminal` base image (`ghcr.io/onmoose/moose-terminal`, onmoose/app-images#47) and the Claude Code image (`ghcr.io/onmoose/claude-code`, onmoose/app-images#48). Four terminal apps are in the catalog for hosted boxes, from `v0.18.0` (control plane `v0.19.0`): Claude Code, OpenCode, Grok Build and Pi (`onmoose/store` #296, #297, #298, #409). The appliance is still out of scope (# Open questions, 6). The folder part is specced in the docs that own it (#655). Companion to `APP_MANIFEST.md` (folders, needs), `STORAGE.md` (use-case folders), `DASHBOARD.md` (install flow, Integrations), `SERVICE_PROVISIONING.md` (per-user accounts), `ENVIRONMENT.md` (hosted forward-auth, per-app access mode) and `APP_ISOLATION.md` (the sandbox these apps run in).
 
 ## Goal
 
@@ -28,7 +28,8 @@ What each tool offers today (October 2026):
 - **OpenCode:** `opencode web`, a full web UI (file tree, diffs, sessions), with a password option (`OPENCODE_SERVER_PASSWORD`). MIT.
 - **Codex CLI:** `codex app-server` speaks JSON-RPC over WebSocket. Only community web UIs sit on top of it. Apache-2.0. Uses the base image.
 - **Claude Code:** no official local web UI. "Remote Control" (`claude --remote`) drives a session from claude.ai through Anthropic's servers, which is not what we want here. Proprietary license (see # Images). Uses the base image.
-- **Grok:** the common `grok-cli` is a community tool (MIT); xAI's own is "Grok Build". No web UI. Uses the base image.
+- **Grok:** the common `grok-cli` is a community tool (MIT); xAI's own is "Grok Build" (Apache-2.0), which is the one in the catalog. No web UI. Uses the base image.
+- **Pi:** an open-source coding agent (MIT). No web UI. Uses the base image.
 
 ## Folders, chosen by the user
 
@@ -155,7 +156,7 @@ access:
 **Recommendation: public**, on the same reasoning as the brain and UI images (`BUILD.md` # 6): there is nothing secret in them, every secret is per-box and injected at runtime, and a private registry would put a pull credential on every box.
 
 - **`moose-terminal` base image:** public. Only open-source tools (ttyd MIT, tmux ISC, git GPL-2.0 from Debian packages with their sources available).
-- **Codex, OpenCode, Grok CLI images:** public. Their licenses (Apache-2.0, MIT, MIT) allow redistribution.
+- **Codex, OpenCode, Grok Build and Pi images:** public. Their licenses (Apache-2.0, MIT, Apache-2.0, MIT) allow redistribution.
 - **Claude Code: installed on the box, not baked in** (decided 2026-11-10). Its license is "© Anthropic PBC. All rights reserved." Anthropic's legal page allows "preinstalling or running Claude Code in your products or services (e.g. in hosted sandboxes or other agent infrastructure)" under its Commercial Terms, which moose accepts for the hosted service, on these conditions: the binary is not modified, no built-in login method is removed or disabled, each user signs in with their own API key or Claude plan, and we never pay for or resell their usage. Both logins above qualify. The Claude Code app image holds only the base image and a pinned version number. On every start, the start script compares the version saved in the persisted home with the image's pinned version, and when they differ (or nothing is installed yet) it installs that exact version with Anthropic's native installer (`install.sh` with the version; npm is deprecated) into the persisted home, with `DISABLE_UPDATES=1`. So a catalog update, which ships a new image with a new pin, also updates the CLI, and a rollback puts the old one back, which Anthropic documents for distributors who ship their own versions. So no image we publish contains Anthropic's binary, the catalog still pins the version, and the user's box downloads it from Anthropic. We may say the app "runs Claude Code"; using Anthropic's logo as the catalog icon needs their written permission, so the icon is plain until then.
 
 ## Open questions
@@ -181,7 +182,7 @@ Still open:
 2. **Fix #604** (a folder source swapped for a symlink between two starts). Done: folder source pins, `docs/progress/folder-source-pins.md`.
 3. **`moose-terminal` base image** in `onmoose/app-images` (onmoose/app-images#46): the two rule changes there first, then ttyd, tmux, tools, the project page, the start script, the key bar. Done: onmoose/app-images#47.
 4. **Locked access mode, personal-only, hosted-only** for terminal apps (#660) (manifest keys, brain refusals, the store hiding them where they cannot run, the `access` boot proving the WebSocket through forward-auth). Done: `docs/progress/terminal-app-flags.md`.
-5. **First apps:** Claude Code and OpenCode, both on the base image. OpenCode runs its own web UI (`opencode web`) on an image of ours on the base image (`ghcr.io/onmoose/opencode`). Both images are built (onmoose/app-images#48, onmoose/app-images#49). A catalog issue asks for each app.
+5. **First apps:** Claude Code and OpenCode, both on the base image. OpenCode runs its own web UI (`opencode web`) on an image of ours on the base image (`ghcr.io/onmoose/opencode`). Both images are built (onmoose/app-images#48, onmoose/app-images#49). Done: both are in the catalog for hosted (`onmoose/store` #296, #297), with Grok Build (#298) and Pi (#409) next to them.
 6. **Later:** the Git integration, "Open with" in Files, dev-server previews, session sharing, a free-memory check before a new session, the appliance.
 
 ## Sources

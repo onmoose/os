@@ -1,0 +1,151 @@
+# moose app hosting: your own apps, from a repo or a folder
+
+> **Draft, not built.** Working spec for letting a user host their own app on a hosted box: from a GitHub repo URL, or from a folder an agent wrote on the box. Hosted profile only. Captures a design discussion held on 2026-12-10 (`DECISIONS.md` 2026-12-10). Two decisions must be made before the build starts (# Open questions, `NEXT.md` # App hosting from a repo). Companion to `APP_MANIFEST.md` (the schema `moose.yml` is a subset of), `APP_LIFECYCLE.md` (the install, update and rollback path a built app joins), `APP_ISOLATION.md` (the sandbox it runs in), `ENVIRONMENT.md` (hosted access modes and certs), `TERMINAL_APPS.md` (the agents that write apps on the box) and `DASHBOARD.md` (Door 2, which this sits next to).
+
+## Goal
+
+A developer pastes a GitHub repo URL into the dashboard. moose builds the app and hosts it at `<slug>.<box>`, and one click makes it public. When they push a new commit, the box builds it again and swaps it in. The app's data survives every deploy.
+
+The same works from a folder on the box. A user asks Claude Code, in a terminal app, for a small presentation or a travel itinerary site with a small database. The agent writes the code in `Projects/<app>/`, and the user presses **Publish**.
+
+Most developers already keep their code on GitHub and only want moose as the place it runs. Agents make small personal apps much more common. The box already has the parts: Caddy routing, certs, the sandbox, managed databases, logs, updates and rollback. What is missing is the step from source code to a running app, and docs an agent can find.
+
+## What this is not
+
+- **Not compose.** The user writes one `Dockerfile`. Door 2 stays the way to run a ready-made compose with registry images.
+- **Not a new sandbox.** A built app runs under exactly the sandbox every app has (`APP_ISOLATION.md`). The build is new, and it gets a sandbox of its own (# The build sandbox).
+- **Not a CI service.** No test runs, no build matrix, no artefacts. moose builds the image it will run, and nothing else.
+- **Not the appliance.** Hosted only. The appliance has no login in front of apps and no public exposure in v1.
+
+## The door
+
+This is a third door next to the two in `APP_MANIFEST.md` # one model, two doors: **build from source**. Like Door 2, the brain makes the manifest itself, here from the `Dockerfile` and `moose.yml`, and the result is an ordinary instance. All three doors meet at the same install core in `internal/lifecycle`.
+
+Like Door 2, it is **admin-only**. On hosted the owner is an admin, so the owner always has it.
+
+There are two sources, and only the fetch step differs between them:
+
+- **A repo URL.** A public repo needs no login. A private repo needs the moose GitHub App (# Private repos). The user picks a branch, and the repo's default branch is the suggestion.
+- **A folder on the box.** A folder the user owns, inside the folder limit (`APP_ISOLATION.md` # User content). This is how an agent in a terminal app publishes. The agent does not install anything itself: it writes the files, and the user presses **Publish** in the dashboard or in Files. This needs no API token and gives an agent no new path to the brain.
+
+## The contract: a Dockerfile and a moose.yml
+
+The repo (or folder) holds a `Dockerfile` at its root, or in the folder `moose.yml` names. moose never guesses how to run an app. The user, or their agent, decides how it runs: a static file server, a Node server, a dev server with hot reload. A Dockerfile is cheap for an agent to write, even for a static site.
+
+**What moose reads from the Dockerfile**, so that a simple app needs no `moose.yml`:
+
+- the port from `EXPOSE` (asked for when there is no `EXPOSE`, or more than one);
+- the health check from `HEALTHCHECK`, if there is one;
+- the name and slug from the repo name or the folder name.
+
+**`moose.yml` is optional.** It is a subset of the manifest schema (`APP_MANIFEST.md`), parsed by `internal/manifest`, and `moose manifest lint` checks it. The brain turns the Dockerfile and `moose.yml` into a full manifest and a compose file, the same way Door 2 makes its synthetic manifest. A sample with every field:
+
+```yaml
+name: Trip planner
+port: 3000                 # overrides EXPOSE
+context: apps/web          # where the Dockerfile is, for a monorepo
+data: /app/data            # where the app keeps its files; default /moose/data
+services:
+  db: postgres             # a managed database, as in APP_MANIFEST.md # D
+access:
+  public_paths: [/api/*]   # as in APP_MANIFEST.md # E2
+config:                    # values the user sets in the dashboard, as in # D4
+  - app_env: MAPS_API_KEY
+    title: Maps API key
+    secret: true
+```
+
+Rules:
+
+- **Data survives.** The instance's `data/` folder is bound at `/moose/data` (or at `data:`), and every deploy keeps it. An SQLite file there just works.
+- **Secrets never live in the repo.** Values come from `config:` and the app page, and the brain injects them at run time only, as for any app.
+- **`moose.yml` cannot ask for more than Door 2 can.** No capabilities, no `privileged`, no host paths, no published ports. The admission rules (`APP_LIFECYCLE.md` # admission policy) run on the compose the brain makes.
+- **A folder source may mount itself.** For hot reload, a folder source can set `mount_source: /app`, and the brain binds the source folder there read-only. A repo source cannot: its code is in the image.
+
+## The pipeline
+
+1. **Fetch.** Clone the repo at the branch head, shallow, into a build folder, and record the commit SHA. For a folder source, copy the folder. Either way the build gets a fixed snapshot, so the build does not change while it runs.
+2. **Build.** Run the build in the build sandbox, and stream the log to the dashboard.
+3. **Pin.** Tag the image `moose-build/<instance_id>:<commit>`, and pin it by its image ID. A local build has no registry digest, so the pin and rollback code (`APP_LIFECYCLE.md` # image digest pinning) must learn to pin by image ID for this door.
+4. **Install or update.** The first deploy is an install. Every later deploy is an update through the path that exists (`APP_LIFECYCLE.md` # update + rollback): snapshot, swap, health wait, and roll back on failure. The one-generation rollback button works as it does for other apps.
+
+`build:` in a compose file stays refused. The brain runs the build itself, in a place it controls, and the app never sees the builder.
+
+## The build sandbox
+
+A `Dockerfile`'s `RUN` lines are code the box did not write. The build gets the same care as an app:
+
+- **Its own container**, running rootless BuildKit under the userns remap. No Docker socket, since that is root on the host. No host mounts except the build folder and the build cache.
+- **Its own network.** Build steps can reach the internet to install packages. They cannot reach the brain, Caddy's admin API or any app network. The metadata endpoint block (`ENVIRONMENT.md` # Provisioning & first-boot) is a FORWARD-hook rule, so it covers the builder too.
+- **Limits.** Build time, memory, CPU, build-context size and cache disk all have limits, and one build runs at a time. Starting values: 20 minutes, 2 GB of memory or half the box's RAM (whichever is less), 5 GB of cache. The builder runs at a lower CPU priority than the apps, so a build does not slow down the apps people are using.
+- **No moose secrets in the build.** No env, no config values, no tokens reach a build step. `RUN --mount=type=ssh` and `--mount=type=secret` are refused.
+- **What we record.** The commit SHA, the image ID and the digest of every base image the build pulled, kept with the deploy.
+
+## Deploys
+
+- **Redeploy** builds again from the same source and swaps the new image in, keeping data. This replaces Door 2's "uninstall and paste again" for this door.
+- **Deploy on push**, for a repo source: a new commit on the tracked branch starts a deploy. The user can turn it off on the app page. How the box hears about a new commit is open (# Open questions, 2).
+- **The app page** shows the commit SHA and message that are running, the last build's log, and the rollback button.
+- **Audit.** Each deploy is audited like an install or update, with who started it (a user, or deploy on push) and the commit, on success and on failure.
+- **A failed build changes nothing.** The running version keeps running, and the app page shows the build log.
+
+## Private repos
+
+A public repo needs nothing: moose clones it over HTTPS. A private repo, and deploy on push, need the moose GitHub App. The `onmoose` org owns it (`TERMINAL_APPS.md` # Git integration), and it asks for `contents: read` and `metadata: read` only. The user chooses which repos it can see.
+
+**This is a two-repo change.** A GitHub App has one private key and one webhook URL, and neither can live on a box. There are two ways to use it:
+
+- **Through the control plane.** It holds the key, gives a box short-lived installation tokens for its repos, and receives webhooks and passes them on to the right box.
+- **With no control-plane work.** The brain uses the device flow, which needs only the App's public client id, and gets a token for the user. It checks the tracked branch every few minutes with `git ls-remote`. One thing to check: refreshing that token may need the client secret, which would put the control plane in the path anyway.
+
+The token is kept by the brain, used for the fetch step only, and never reaches a build step or an app.
+
+## Public URLs and the app domain
+
+The install form asks **Only me** or **Public** and shows the URL. This is the access mode that exists (`ENVIRONMENT.md` # Per-app owner-only access). The hosted default stays Only me.
+
+**User apps should get their own domain on the Public Suffix List**, for example `<slug>.<box>.onmoose.app`. `onmoose.io` is not on the PSL (`ENVIRONMENT.md` # Networking & discovery), so today every app is same-site with the dashboard and the portal (`AUTH.md` # Roles, the elevation challenge). Door 2 already runs arbitrary code, but rarely. With this door, public arbitrary code becomes the main use. On a shared domain that brings two risks:
+
+- **Same-site attacks on the dashboard:** cookie tossing between subdomains, and requests that `SameSite=Lax` does not stop.
+- **Domain reputation:** one phishing page on one box could get `onmoose.io` flagged by Safe Browsing, and that breaks every box and the portal.
+
+A separate domain on the PSL removes both, and it gets its own Let's Encrypt rate limits. It is a control-plane and DNS decision, slow to undo (# Open questions, 1).
+
+## Abuse
+
+Public user apps on a domain moose owns need terms of use, a way to report abuse, and a way for moose to take one app down from the control plane. This is part of shipping public hosting, not a later extra.
+
+## Disk and limits
+
+- **Cache and old builds.** The brain prunes the build cache and built images that no instance or rollback uses, on a schedule. A busy repo with deploy on push fills a small disk otherwise.
+- **Per-box limits.** A limit on built apps and on builds per hour keeps one box from using up shared budgets (Let's Encrypt, registry pulls) and the builder.
+
+## The dashboard
+
+- **Install.** At the bottom of the Store, next to Door 2: **Install from a repo**. One screen: the URL, then the values moose read (name, slug, port, branch), then Only me or Public, then **Install**. A private repo the App cannot see shows **Connect GitHub**.
+- **Publish from a folder.** In Files, a folder with a `Dockerfile` shows **Publish**. It opens the same screen with the folder as the source.
+- **Build failures in plain words.** The common cases get a plain message: no `Dockerfile`, the port does not answer, the build ran out of memory or time. Each one has a **Copy a prompt for your agent** button. For example: "Add a Dockerfile and moose.yml to this repo for moose hosting. See <docs URL>."
+
+## Docs for agents
+
+Agents find what is written down. One author page covers the contract, `moose.yml`, `/moose/data`, the injected env vars and the limits. It is published in three places:
+
+- a public page, with an `llms.txt` next to it;
+- an `AGENTS.md` inside the terminal-app images (`moose-terminal` base, in `onmoose/app-images`), so an agent on the box reads it without searching;
+- linked from the install screen and from each build-failure message.
+
+This settles part of `NEXT.md` # Documentation surface for app authors.
+
+## Later
+
+- Branch previews (`pr-12.<app>...`), Only me by default.
+- Custom domains for a hosted app.
+- More than one container per app.
+- An agent that deploys without a person pressing Publish (needs `NEXT.md` # API tokens vs. cookie-only auth).
+
+## Open questions
+
+Tracked in `NEXT.md` # App hosting from a repo:
+
+1. A separate domain on the PSL for user apps, before public hosting ships.
+2. Webhooks through the control plane, or polling with a device-flow token, for v1.

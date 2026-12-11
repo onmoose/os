@@ -2,17 +2,20 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/onmoose/os/internal/catalog"
 	"github.com/onmoose/os/internal/fit"
 	"github.com/onmoose/os/internal/manifest"
+	"github.com/onmoose/os/internal/store"
 )
 
 // FitBox gathers what fit.Check needs about this box (#599): MemTotal, the
 // memory in use and the core count from the host-agent, and the recommended
-// memory of every running instance from the manifest the installer saved for
-// it. A stopped instance counts for nothing.
+// memory of every running instance (runningRecommended). A stopped instance
+// counts for nothing.
 //
 // ok is false when the host-agent cannot report memory. The caller then has no
 // fit to show and no install to refuse: the check is advice about this box, so
@@ -42,12 +45,11 @@ func (m *Manager) FitBox(ctx context.Context) (fit.Box, bool) {
 		if inst.State != "running" {
 			continue
 		}
-		man, err := m.loadInstanceManifest(inst.ID)
-		if err != nil {
-			slog.Warn("app fit: read instance manifest", "instance_id", inst.ID, "err", err)
+		rec, ok := m.runningRecommended(inst)
+		if !ok {
 			continue
 		}
-		mem, err := man.Resources.Recommended.MemoryBytes()
+		mem, err := rec.MemoryBytes()
 		if err != nil {
 			slog.Warn("app fit: unparseable recommended memory", "instance_id", inst.ID, "err", err)
 			continue
@@ -55,6 +57,37 @@ func (m *Manager) FitBox(ctx context.Context) (fit.Box, bool) {
 		box.Running = append(box.Running, fit.RunningApp{InstanceID: inst.ID, Name: inst.Name, RecommendedMemoryBytes: mem})
 	}
 	return box, true
+}
+
+// runningRecommended is the recommendation a running instance counts for
+// (#687). The catalog's figure wins when the catalog has the same version of
+// the app as the instance runs: the catalog can fix a figure without a new
+// version, and the saved manifest only changes on an update. The saved
+// manifest is used otherwise: the app is not in the catalog (or the catalog
+// has not synced), the box runs another version, or the catalog record sends
+// no memory figure or one that does not parse. ok is false when neither can be read; that is logged.
+func (m *Manager) runningRecommended(inst store.Instance) (manifest.Recommended, bool) {
+	if m.catalogDetail != nil && inst.Version != manifest.CustomVersion {
+		d, err := m.catalogDetail(inst.ManifestID)
+		switch {
+		case err == nil:
+			rec := d.Recommended()
+			if d.Version == inst.Version && rec.Memory != "" {
+				if _, perr := rec.MemoryBytes(); perr == nil {
+					return rec, true
+				}
+				slog.Warn("app fit: unparseable recommended memory in the catalog", "instance_id", inst.ID, "manifest_id", inst.ManifestID, "version", inst.Version)
+			}
+		case !errors.Is(err, catalog.ErrNotFound):
+			slog.Warn("app fit: read the catalog record", "instance_id", inst.ID, "manifest_id", inst.ManifestID, "err", err)
+		}
+	}
+	man, err := m.loadInstanceManifest(inst.ID)
+	if err != nil {
+		slog.Warn("app fit: read instance manifest", "instance_id", inst.ID, "err", err)
+		return manifest.Recommended{}, false
+	}
+	return man.Resources.Recommended, true
 }
 
 // CheckFit is fit.Check for one app's recommended resources. A memory figure

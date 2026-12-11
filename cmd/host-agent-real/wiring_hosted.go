@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/onmoose/os/internal/hostagent"
 	"github.com/onmoose/os/internal/hostagent/clockhealth"
+	"github.com/onmoose/os/internal/hostagent/defaultgw"
 	"github.com/onmoose/os/internal/hostagent/diskusage"
 	"github.com/onmoose/os/internal/hostagent/healthsource"
 	"github.com/onmoose/os/internal/hostagent/journalsource"
@@ -73,6 +74,10 @@ func buildAgent() (*hostagent.Agent, func()) {
 	a.DiskSpace = du
 	a.Reboot = rebootrequired.New()
 	a.System = procsource.New()
+	// The host proxy in front of a hosted box connects from the box's default
+	// gateway, and the brain lets Caddy take a PROXY protocol header from that
+	// address only (ENVIRONMENT.md # Shared ingress, #685).
+	a.Gateway = defaultgw.New()
 
 	return a, func() {}
 }

@@ -23,8 +23,9 @@ package lifecycle
 // restore, so no bind mount is needed and the client's remapped user never has
 // to read or write the brain's files.
 //
-// Valkey has one keyspace shared by every app and no per-app database, so
-// there is nothing per-app to dump. Its grants are listed as skipped.
+// Valkey is not dumped, and its grants are listed as skipped. A grant made
+// before #675 shares database 0 with other apps, so there is nothing per app to
+// dump; a newer grant has its own database, but no dump of it is built.
 //
 // The caller holds the instance's lock and has stopped the app's containers:
 // a tar of files that are still being written is not a copy anyone can trust.
@@ -216,7 +217,7 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id string) (Snapshot, error)
 	for _, g := range grants {
 		if g.Kind == "valkey" {
 			snap.Skipped = append(snap.Skipped, g.LogicalName)
-			slog.Info("snapshot: no per-app dump for a shared keyspace", "instance_id", id, "service", g.LogicalName)
+			slog.Info("snapshot: no per-app dump for valkey", "instance_id", id, "service", g.LogicalName)
 			continue
 		}
 		d := SnapshotDump{Service: g.LogicalName, Kind: g.Kind, Version: g.Version, DBName: g.DBName,
