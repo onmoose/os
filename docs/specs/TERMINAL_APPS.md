@@ -127,7 +127,7 @@ Opening the app opens **a new tab at `<slug>.<box>/`**. That page is a **simple 
 | `/status` | The login state and the running login, as JSON (above). |
 | `/logo` | The app's logo, when the image has one. |
 | `/p/<folder>/<path>` | The terminal, in that folder. With no query, it starts a new session. `?t=<session>` joins a running session. `?s=<conversation id>` resumes a saved conversation, or joins it when it is already running. |
-| `/browse`, and form posts to `/folders`, `/projects`, `/start`, `/login`, `/login-code`, `/logout` | What the page's own buttons use. Every POST must come from the app's own page (a same-origin check), so a link on another website cannot start a session or a login. |
+| `/browse`, and form posts to `/folders`, `/projects`, `/start`, `/login`, `/login-code`, `/logout` | What the page's own buttons use. Every POST must come from the app's own page (a same-origin check), so a form on another website cannot post to them. A link to `/p/<folder>/<path>` is different: opening it does start a session, the same as the user opening that terminal. ttyd's WebSocket also checks the origin, so only the app's own page can attach. The app sits behind the box login, and only its owner can open it (# Security and access). |
 
 The start script checks every path itself: it must be inside a mounted folder (`/moose/projects` or `/moose/extra/<Name>`), with no `..` and no symlink that leads out. The URL is never trusted.
 
