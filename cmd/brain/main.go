@@ -482,6 +482,11 @@ func main() {
 	// leaves them empty and keeps its open-on-empty-box /setup.
 	srv := api.NewServer(st, cat, life, bus, authMgr, host, auditor, healthMgr, live, applogs)
 	srv.SetEnvironment(prof, boxID, assertionKey)
+	// moose's AI (hosted only): registers the box's key and makes the moose
+	// account in the background, then serves the keys apps ask for.
+	if infra := startInference(pollCtx, prof, boxID, enrollment, cfg, st, life); infra != nil {
+		srv.SetInference(infra)
+	}
 	srv.SetAllowHostedOnly(cfg.devAllowHostedOnly)
 	srv.SetTrustedProxies(trustedProxies(cfg.trustedProxies))
 	// Same dir EnsureControlPlane reconciles from (above), so the UI image
@@ -727,6 +732,7 @@ type config struct {
 	devAllowHostedOnly     bool
 	profilePath            string
 	seedPath               string
+	updateTargetURL        string
 	acmeDNSEndpoint        string
 	trustedProxies         string
 }
@@ -783,6 +789,9 @@ func loadConfig() config {
 		// only when profile == hosted; absent on appliance. Overridable for tests
 		// and the cloud-lane harness.
 		seedPath: env("MOOSE_SEED_PATH", profile.DefaultSeedPath),
+		// The update-target endpoint, when the seed names none: the same
+		// variable host-agent reads. The origin of the box's AI keys follows it.
+		updateTargetURL: env("MOOSE_UPDATE_TARGET_URL", ""),
 		// Public acme-dns API endpoint the box's Caddy pushes its `_acme-challenge`
 		// TXT to for DNS-01 (C3b). A box-side constant — the same for every box, so
 		// it is not part of the seeded payload (cloud specs/ARCHITECTURE.md

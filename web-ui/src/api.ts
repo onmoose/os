@@ -175,6 +175,9 @@ export type AIBinding = Schemas["AIBindingBody"];
 // on GET /api/v1/apps/{id}/config. mine is false for another user's account,
 // which comes without its label.
 export type AppAIBinding = Schemas["AppAIBindingDTO"];
+// MooseAI is the box-level moose AI: whether it is offered here, on, and which apps use it.
+export type MooseAI = Schemas["MooseAIDTO"];
+export type MooseAISet = Schemas["MooseAISetDTO"];
 export type AppConfigUpdate = Schemas["AppConfigUpdateBody"];
 export type RequiresGroup = Schemas["RequiresGroupDTO"];
 export type MailPresetRegionOption = Schemas["MailPresetRegionOptionDTO"];

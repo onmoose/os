@@ -27,7 +27,10 @@ import {
   type AIAccountBody,
   type AIAccountSaved,
   type AIProvider,
+  type MooseAI,
+  type MooseAISet,
 } from "@/api";
+import { useAuth } from "@/auth";
 import { withElevation } from "@/elevate";
 import { COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
 import { errorMessage, fieldClass } from "@/mailProviderForm";
@@ -42,7 +45,9 @@ const accountsQuery = useQuery({
   queryKey: ["ai-accounts"],
   queryFn: () => api.get<{ accounts: AIAccount[] | null }>("/ai-accounts"),
 });
-const accounts = computed(() => accountsQuery.data.value?.accounts ?? []);
+// The box-level moose account is drawn by its own card below, not as one of
+// the user's accounts: it cannot be edited or deleted here.
+const accounts = computed(() => (accountsQuery.data.value?.accounts ?? []).filter((a) => !a.box_account));
 const isEmpty = computed(() => accountsQuery.isSuccess.value && accounts.value.length === 0);
 
 // The provider list comes from the catalog. Without it only "Other" can be
@@ -217,6 +222,39 @@ const remove = useMutation({
   onError: (e, a) => setRow(rowError, a.id, errorMessage(e)),
 });
 
+// ── moose AI ────────────────────────────────────────────────────────────────
+// A hosted box can offer moose's own AI. Every user can pick it for an app. An
+// admin can cancel it, behind the password re-prompt: every app's key is
+// revoked, the apps lose it and restart, and they show "needs setup". Turning it
+// on again only makes it pickable; the apps are set up again by hand.
+const { currentUser } = useAuth();
+const isAdmin = computed(() => currentUser.value?.role === "admin");
+const mooseQuery = useQuery({
+  queryKey: ["moose-ai"],
+  queryFn: () => api.get<MooseAI>("/ai-services/moose"),
+});
+const moose = computed(() => mooseQuery.data.value);
+const confirmCancel = ref(false);
+const mooseError = ref("");
+const mooseNotice = ref("");
+
+const setMoose = useMutation({
+  mutationFn: (enabled: boolean) =>
+    enabled
+      ? api.put<MooseAISet>("/ai-services/moose", { enabled })
+      : withElevation(() => api.put<MooseAISet>("/ai-services/moose", { enabled })),
+  onSuccess: (done) => {
+    mooseError.value = "";
+    confirmCancel.value = false;
+    qc.invalidateQueries({ queryKey: ["moose-ai"] });
+    qc.invalidateQueries({ queryKey: ["ai-accounts"] });
+    if (done.job_id) {
+      void followJob(done.job_id, moose.value?.used_by?.length ?? 0, (msg) => (mooseNotice.value = msg));
+    }
+  },
+  onError: (e) => (mooseError.value = errorMessage(e)),
+});
+
 function fid(name: string, id = ""): string {
   return `llm-${name}${id ? `-${id}` : ""}`;
 }
@@ -234,6 +272,46 @@ function fid(name: string, id = ""): string {
     </section>
 
     <p v-if="pageNotice" class="text-sm text-muted-foreground">{{ pageNotice }}</p>
+
+    <!-- moose AI: the box's own account. Admins can cancel it. -->
+    <section v-if="moose?.offered" class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-medium">moose AI</div>
+          <div class="text-xs text-muted-foreground">
+            {{ moose.enabled ? "On" : "Cancelled" }} ·
+            {{ moose.used_by?.length ? `Used by ${appNames(moose.used_by)}` : "No app uses it yet" }}
+          </div>
+        </div>
+        <template v-if="isAdmin">
+          <Button v-if="moose.enabled" variant="secondary" size="sm" @click="confirmCancel = !confirmCancel">
+            Cancel access
+          </Button>
+          <Button v-else size="sm" :disabled="setMoose.isPending.value" @click="setMoose.mutate(true)">Turn on</Button>
+        </template>
+      </div>
+      <div
+        v-if="confirmCancel"
+        class="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
+      >
+        <span class="text-sm">
+          Cancel moose AI?
+          <template v-if="moose.used_by?.length">{{ appNames(moose.used_by) }} will lose it and restart.</template>
+        </span>
+        <Button
+          variant="secondary"
+          size="sm"
+          class="border-destructive text-destructive hover:bg-destructive/10"
+          :disabled="setMoose.isPending.value"
+          @click="setMoose.mutate(false)"
+        >
+          Cancel access
+        </Button>
+        <Button variant="ghost" size="sm" @click="confirmCancel = false">Keep</Button>
+      </div>
+      <p v-if="mooseNotice" class="text-xs text-muted-foreground">{{ mooseNotice }}</p>
+      <p v-if="mooseError" class="text-xs text-destructive">{{ mooseError }}</p>
+    </section>
 
     <!-- Add: the service grid, then the key form, as in the install flow. -->
     <section v-if="adding" class="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">

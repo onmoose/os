@@ -102,7 +102,12 @@ func resolveAIBindings(man *manifest.Manifest, bindings []AIBindingBody, account
 		if err != nil {
 			return aiResolution{}, huma.Error500InternalServerError("ai account lookup failed", err)
 		}
-		bound, err := resolveSlot(slot, fields, b.Models, acct, providers)
+		var bound boundSlot
+		if acct.ID == store.BoxAIAccountID {
+			bound, err = resolveBoxSlot(man, slot, fields, acct)
+		} else {
+			bound, err = resolveSlot(slot, fields, b.Models, acct, providers)
+		}
 		if err != nil {
 			return aiResolution{}, err
 		}
@@ -119,6 +124,21 @@ func resolveAIBindings(man *manifest.Manifest, bindings []AIBindingBody, account
 		res.bindings = append(res.bindings, store.AIBinding{Slot: slot, AccountID: acct.ID, Models: bound.models, Envs: envs})
 	}
 	return res, nil
+}
+
+// resolveBoxSlot fills one slot from the box-level moose account. The account
+// has no key: each app gets its own from the inference service, which the
+// lifecycle asks for once the app has an id and writes over these values
+// (lifecycle/managedai.go). What is resolved here only has to be non-empty, so
+// `required` and `requires` see the slot filled. Only the OpenAI-compatible
+// slot fits, and a model a request names is ignored: the service says which
+// model the key is for.
+func resolveBoxSlot(man *manifest.Manifest, slot string, fields []slotField, acct store.AIAccount) (boundSlot, error) {
+	if fields[0].role.Protocol != manifest.ProtocolOpenAICompatible {
+		return boundSlot{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: the account %q does not work with this app's %s slot", acct.Label, slot))
+	}
+	values, models := lifecycle.PlaceholderSlotValues(man, slot)
+	return boundSlot{values: values, models: models}, nil
 }
 
 // boundSlot is one slot's resolved values and model ids.
@@ -323,7 +343,7 @@ func (s *Server) resolveInstallAnswers(ctx context.Context, man *manifest.Manife
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("catalog read failed", err)
 	}
-	account := func(id string) (store.AIAccount, error) { return s.ownAIAccount(caller, id) }
+	account := func(id string) (store.AIAccount, error) { return s.usableAIAccount(caller, id) }
 	return resolveInstallWithAI(man, fields, bindings, account, providers)
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/onmoose/os/internal/audit"
 	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/catalog"
+	"github.com/onmoose/os/internal/inference"
 	"github.com/onmoose/os/internal/lifecycle"
 	"github.com/onmoose/os/internal/manifest"
 	"github.com/onmoose/os/internal/store"
@@ -88,6 +89,13 @@ type AppAIBindingDTO struct {
 	// Models are the model ids the app was given, by model setting
 	// (model.chat, models.embedding).
 	Models map[string][]string `json:"models,omitempty"`
+	// BoxAccount is true when the account is the box-level moose account. It
+	// belongs to the box, so Mine is true for every user and AccountLabel is
+	// set.
+	BoxAccount bool `json:"box_account,omitempty"`
+	// Message is the AI service's last error for this app, in plain words, or
+	// empty when it has none. It is set only for the box-level moose account.
+	Message string `json:"message,omitempty"`
 }
 
 // RequiresGroupDTO is one "at least one of" group the brain checks
@@ -191,7 +199,12 @@ func (s *Server) appAIBindings(caller auth.Identity, instanceID string) ([]AppAI
 			return nil, err
 		}
 		dto := AppAIBindingDTO{Slot: b.Slot, AccountID: b.AccountID, ProviderID: acct.ProviderID, Models: b.Models}
-		if acct.OwnerUserID == caller.User.ID {
+		if acct.ID == store.BoxAIAccountID {
+			dto.BoxAccount, dto.Mine, dto.AccountLabel = true, true, acct.Label
+			if k, err := s.store.GetInferenceKey(instanceID); err == nil && k.ErrorCode != "" {
+				dto.Message = inference.Message(k.ErrorCode)
+			}
+		} else if acct.OwnerUserID == caller.User.ID {
 			dto.Mine = true
 			dto.AccountLabel = acct.Label
 		}
@@ -296,7 +309,7 @@ func (s *Server) updateAppConfig(ctx context.Context, in *struct {
 			return nil, huma.Error500InternalServerError("catalog read failed", err)
 		}
 	}
-	account := func(accountID string) (store.AIAccount, error) { return s.ownAIAccount(caller, accountID) }
+	account := func(accountID string) (store.AIAccount, error) { return s.usableAIAccount(caller, accountID) }
 	// Resolve now for the 422s the user can act on. The job resolves again
 	// under the app's lock, from the values, bindings and account rows as they
 	// are at commit time, so an account edited or deleted in between cannot

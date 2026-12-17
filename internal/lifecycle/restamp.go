@@ -73,6 +73,12 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 	if err != nil {
 		return err
 	}
+	// An edit that binds a slot to the moose account gets its key here, under
+	// the lock, once the edit is known to be valid.
+	change, issued, err := m.bindManagedInChange(ctx, id, man, bound, change)
+	if err != nil {
+		return err
+	}
 	// The bindings the edit leaves alone must still be there when it commits:
 	// the values for their slots came from them, and an account delete does
 	// not take this lock.
@@ -87,10 +93,32 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 		}
 	}
 	if err := m.store.SetInstanceConfigAndAIBindings(id, change.Values, change.Slots, change.Bindings, keep); err != nil {
+		if issued != nil && m.managed != nil {
+			// The key was never written to the app. If the app held a moose key
+			// before, the service revoked it when it made this one: the app's
+			// own check finds that and asks for another.
+			m.managed.RevokeKey(ctx, issued.KeyID)
+		}
 		if errors.Is(err, store.ErrBindingGone) {
 			return errBindingGone
 		}
 		return fmt.Errorf("persist config: %w", err)
+	}
+	// A cancel that landed while the key was being made has run its clear
+	// already, or will run it after this binding is written: the flag is set
+	// first. Reading it now, after the write, means one of the two sees the
+	// other. If this edit lost, undo it here, under the app's lock.
+	var cancelledErr error
+	if issued != nil && m.managed != nil && !m.managed.Available() {
+		m.managed.RevokeKey(ctx, issued.KeyID)
+		if _, err := m.ClearManagedAI(); err != nil {
+			return fmt.Errorf("undo the binding after a cancel: %w", err)
+		}
+		issued = nil
+		cancelledErr = ErrManagedAICancelled
+	}
+	if err := m.settleManagedKey(ctx, id, issued); err != nil {
+		return err
 	}
 	if err := m.restampConfigEnv(id, man); err != nil {
 		return fmt.Errorf("rewrite override: %w", err)
@@ -98,13 +126,13 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 	if inst.State != "running" {
 		slog.Info("app config updated (applies at next start)",
 			"instance_id", id, "name", inst.Name)
-		return nil
+		return cancelledErr
 	}
 	if err := m.recreateRunning(ctx, inst); err != nil {
 		return err
 	}
 	slog.Info("app config updated", "instance_id", id, "name", inst.Name)
-	return nil
+	return cancelledErr
 }
 
 // errBindingGone is the job error when an AI service account the save

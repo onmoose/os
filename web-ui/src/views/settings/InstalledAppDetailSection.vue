@@ -1010,6 +1010,16 @@ const saveConfig = useMutation({
           </Button>
         </div>
 
+        <!-- What moose's AI last said about this app's key, in plain words. -->
+        <div
+          v-for="b in aiBindings.filter((x) => x.message)"
+          :key="`ai-message-${b.slot}`"
+          class="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+        >
+          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>{{ b.message }}</p>
+        </div>
+
         <div v-if="pickerSlots.length" class="space-y-2 rounded-xl border border-border bg-card px-4 py-3">
           <div class="text-sm font-medium">AI services</div>
           <AISlotPicker v-model="aiChoices" :slots="pickerSlots" :providers="providers" :app-name="app.name" />

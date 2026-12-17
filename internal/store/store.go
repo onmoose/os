@@ -516,12 +516,16 @@ func (s *Store) migrate() error {
 	}
 	// AI provider accounts (aiaccounts.go). A new table, so a box that
 	// predates it just gets it created here.
-	if _, err := s.db.Exec(aiAccountsDDL); err != nil {
+	if _, err := s.db.Exec(aiAccountsDDL("ai_accounts")); err != nil {
 		return err
 	}
 	// Which AI account fills which slot of an app (aiaccounts.go). New too, and
 	// after ai_accounts, which it references.
 	if _, err := s.db.Exec(aiBindingsDDL); err != nil {
+		return err
+	}
+	// The inference key of each app bound to the moose account (inferencekeys.go).
+	if _, err := s.db.Exec(inferenceKeysDDL); err != nil {
 		return err
 	}
 	// The top-level folders the brain made for a user through moose
@@ -617,6 +621,12 @@ func (s *Store) migrate() error {
 	// ALTER loop, so a very old table has its provider_type column by now.
 	if err := s.migrateMailProviderOwners(); err != nil {
 		return fmt.Errorf("migrate mail_providers owners: %w", err)
+	}
+
+	// The box-level AI account has no owner, so ai_accounts.owner_user_id may be
+	// NULL (aiaccounts.go). Older boxes made the column NOT NULL.
+	if err := s.migrateAIAccountOwners(); err != nil {
+		return fmt.Errorf("migrate ai_accounts owners: %w", err)
 	}
 
 	// Index the hosted forward-auth token (issue #305) for its per-request reverse

@@ -143,6 +143,16 @@ A hosted box no longer needs a public IPv4 address of its own (#685). Several bo
 
 **Gaps.** A Caddy that was recreated while the box runs serves from the staged `caddy.json` until the next health tick writes its config again; for that tick the host still sends the header and Caddy answers `400`. Raw TCP or UDP ports for apps (the number is assigned by the host, and can change if the box moves) and pulling Docker Hub images through a mirror on the gateway are later work, in `NEXT.md`.
 
+## moose AI (hosted)
+
+A hosted box can offer moose's own AI service, so a user installs an app on it with no AI key of their own. It is hosted only: the appliance has no seed, no cloud origin and no such account. The box side is one more seam to the box's cloud origin, beside the update target and the SSH target:
+
+- **Registration, once.** The brain makes an Ed25519 signing key at its first start and registers the public half at `POST /api/box/register`, with the acme-dns username and password the seed already carries as proof. No new seed field and no owner action: a box that predates the feature registers at its first start after the update.
+- **Signed key requests.** Each app that uses moose's AI gets a key of its own from `POST /api/inference/keys`, and the key is revoked at uninstall.
+- **A box-level moose account** that every user can pick on the setup page, and an admin's switch in Settings that cancels it.
+
+The design, the wire shape and the cancel are in `SERVICE_PROVISIONING.md` # The box-level moose account (hosted).
+
 ## Public-by-default, auth-gated — an honest inversion of "closed by default"
 
 The appliance is **closed by default**: no app or service is publicly exposed, access is identity-mesh only, and public-internet exposure is not even a default option (`THREAT_MODEL.md`, `MOOSE_NETWORK.md` # Security posture). Hosted v1 **intentionally inverts this**, and the spec is honest about it rather than pretending otherwise:
