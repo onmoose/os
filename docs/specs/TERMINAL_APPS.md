@@ -99,7 +99,7 @@ One image that every CLI app builds on. It is built and published in `onmoose/ap
 
 Opening the app opens **a new tab at `<slug>.<box>/`**. That page is a **simple HTML page served by the base image**, not the dashboard. It runs next to tmux, so it can see running sessions. It shows the app's logo in place of its name when the image has one (`logo.svg` or `logo.png` in `/opt/moose-terminal/`).
 
-**What each app declares.** Everything the page knows about one app comes from a file in its image, `/opt/moose-terminal/app.yml`: how to check the login, how to log in, where its saved conversations are, and which launch options it has. The base reads it at start and holds no app-specific code. The keys are listed in the `app.yml` section of the `onmoose/app-images` README ([`app.yml`](https://github.com/onmoose/app-images#appyml)), which is the reference. This spec does not copy them. An image with no `app.yml` still works: the page then has no login card and no launch options.
+**What each app declares.** Everything the page knows about one app comes from a file in its image, `/opt/moose-terminal/app.yml`: how to check the login, how to log in, where its saved conversations are, and which launch options it has. The base reads it at start. Almost everything app-specific lives there; the one exception is Claude Code's transcript format (its folder naming and its command wrappers), which the base still reads itself. The keys are listed in the `app.yml` section of the `onmoose/app-images` README ([`app.yml`](https://github.com/onmoose/app-images#appyml)), which is the reference. This spec does not copy them. An image with no `app.yml` still works: the page then has no login card and no launch options.
 
 **The page has three parts, top to bottom:**
 
