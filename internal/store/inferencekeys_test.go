@@ -65,11 +65,29 @@ func TestInferenceKeyRows(t *testing.T) {
 	if err != nil || got != k {
 		t.Fatalf("got %+v (%v), want %+v", got, err, k)
 	}
-	if err := s.SetInferenceKeyError("a", "billing_inactive"); err != nil {
+	if err := s.SetInferenceKeyError("a", "billing_inactive", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetInferenceKey("a"); got.ErrorCode != "billing_inactive" {
 		t.Fatalf("error code = %q", got.ErrorCode)
+	}
+	// A refusal for a used-up window keeps the time it opens again, to the second,
+	// and clearing the error clears the time.
+	opens := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	if err := s.SetInferenceKeyError("a", "usage_window_reached", opens); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetInferenceKey("a"); got.ErrorCode != "usage_window_reached" || !got.ErrorOpensAt.Equal(opens) {
+		t.Fatalf("window error = %q opens %v", got.ErrorCode, got.ErrorOpensAt)
+	}
+	if err := s.SetInferenceKeyError("a", "", opens); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetInferenceKey("a"); got.ErrorCode != "" || !got.ErrorOpensAt.IsZero() {
+		t.Fatalf("cleared error = %q opens %v", got.ErrorCode, got.ErrorOpensAt)
+	}
+	if err := s.SetInferenceKeyError("a", "billing_inactive", time.Time{}); err != nil {
+		t.Fatal(err)
 	}
 	// A new key replaces the row and clears the error.
 	k2 := k

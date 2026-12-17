@@ -30,6 +30,12 @@ const (
 	CodeRateLimitExceeded = "rate_limit_exceeded"
 	CodeModelNotFound     = "model_not_found"
 	CodeUpstream          = "upstream_unavailable"
+
+	// CodeAntlerRequired is the answer to a key request, or to an app's call,
+	// from a box that has no moose AI plan. CodeUsageWindowReached is an app's
+	// call refused until a window of use opens again (Refusal carries when).
+	CodeAntlerRequired     = "antler_required"
+	CodeUsageWindowReached = "usage_window_reached"
 )
 
 // Error is a refusal or a failure of one call to the inference service.
@@ -85,6 +91,10 @@ func Message(code string) string {
 		return "[placeholder] The AI allowance for this billing period is used up. It starts again when the plan renews."
 	case CodeRateLimitExceeded:
 		return "[placeholder] This box sent too many AI requests at once. Wait a moment and try again."
+	case CodeAntlerRequired:
+		return "[placeholder] This box has no moose AI plan, so moose's AI is not available. The owner can add one on this box's page in the account."
+	case CodeUsageWindowReached:
+		return "[placeholder] This box has used all the AI it may for now. It opens again later."
 	case CodeKeyRevoked, CodeInvalidAPIKey:
 		return "[placeholder] This app's AI key stopped working. Pick moose's AI again in the app's settings."
 	case CodeModelNotFound:

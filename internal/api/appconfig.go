@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -96,6 +97,13 @@ type AppAIBindingDTO struct {
 	// Message is the AI service's last error for this app, in plain words, or
 	// empty when it has none. It is set only for the box-level moose account.
 	Message string `json:"message,omitempty"`
+	// Code is that error's code (for example antler_required or
+	// usage_window_reached), so the page can add what the code needs: a link to
+	// the account, or the time a used-up window opens again.
+	Code string `json:"code,omitempty"`
+	// OpensAt is when the app may ask again, RFC 3339 UTC, for a used-up window
+	// whose refusal said so.
+	OpensAt string `json:"opens_at,omitempty"`
 }
 
 // RequiresGroupDTO is one "at least one of" group the brain checks
@@ -201,8 +209,14 @@ func (s *Server) appAIBindings(caller auth.Identity, instanceID string) ([]AppAI
 		dto := AppAIBindingDTO{Slot: b.Slot, AccountID: b.AccountID, ProviderID: acct.ProviderID, Models: b.Models}
 		if acct.ID == store.BoxAIAccountID {
 			dto.BoxAccount, dto.Mine, dto.AccountLabel = true, true, acct.Label
-			if k, err := s.store.GetInferenceKey(instanceID); err == nil && k.ErrorCode != "" {
-				dto.Message = inference.Message(k.ErrorCode)
+			// A refusal for a used-up window that has opened since is stale: the
+			// next check will say what is true now, and until then nothing shows.
+			if k, err := s.store.GetInferenceKey(instanceID); err == nil && k.ErrorCode != "" &&
+				(k.ErrorOpensAt.IsZero() || k.ErrorOpensAt.After(time.Now())) {
+				dto.Message, dto.Code = inference.Message(k.ErrorCode), k.ErrorCode
+				if !k.ErrorOpensAt.IsZero() {
+					dto.OpensAt = k.ErrorOpensAt.UTC().Format(time.RFC3339)
+				}
 			}
 		} else if acct.OwnerUserID == caller.User.ID {
 			dto.Mine = true

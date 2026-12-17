@@ -60,9 +60,10 @@ type Holder struct {
 // key and restart it.
 type KeyBook interface {
 	Holders() ([]Holder, error)
-	// SetError records the last error code of an app's key, or clears it with an
-	// empty code.
-	SetError(instanceID, code string) error
+	// SetError records the last error code of an app's key, with the time it may
+	// be asked again when the answer gave one (zero otherwise), or clears it with
+	// an empty code.
+	SetError(instanceID, code string, opensAt time.Time) error
 	// Reissue asks for a new key for the app and restarts it with it.
 	Reissue(ctx context.Context, instanceID string) error
 }
@@ -580,15 +581,15 @@ func (s *Service) CheckKeys(ctx context.Context) {
 		return
 	}
 	for _, h := range holders {
-		code, reached := s.probe(ctx, h)
+		ref, reached := s.probe(ctx, h)
 		if !reached {
 			continue
 		}
-		if code == CodeKeyRevoked {
+		if ref.Code == CodeKeyRevoked {
 			s.KeyRevoked(ctx, h.InstanceID)
 			continue
 		}
-		if err := book.SetError(h.InstanceID, code); err != nil {
+		if err := book.SetError(h.InstanceID, ref.Code, ref.OpensAt); err != nil {
 			slog.Warn("inference: note an app's key state failed", "instance_id", h.InstanceID, "err", err)
 		}
 	}
@@ -611,7 +612,7 @@ func (s *Service) KeyRevoked(ctx context.Context, instanceID string) {
 			code = CodeKeyRevoked
 		}
 		slog.Warn("inference: new key for a revoked key failed", "instance_id", instanceID, "err", err)
-		if serr := book.SetError(instanceID, code); serr != nil {
+		if serr := book.SetError(instanceID, code, time.Time{}); serr != nil {
 			slog.Warn("inference: note an app's key state failed", "instance_id", instanceID, "err", serr)
 		}
 		return
@@ -619,14 +620,17 @@ func (s *Service) KeyRevoked(ctx context.Context, instanceID string) {
 	slog.Info("inference: an app's revoked key was replaced", "instance_id", instanceID)
 }
 
-// probe asks the gateway for its model list with the app's key. That call checks
-// the key and nothing else: it neither counts against the allowance nor needs a
-// paid plan. code is the gateway's error code, empty for a good answer; reached
-// is false when no usable answer came.
-func (s *Service) probe(ctx context.Context, h Holder) (code string, reached bool) {
+// probe asks the gateway for its model list with the app's key. The gateway
+// answers that call as it would a request: refused for a key that is revoked or
+// unknown, and for billing_inactive, antler_required, insufficient_quota and
+// usage_window_reached, but never for the request limits, and it neither uses the
+// allowance nor counts toward those limits. The Refusal's code is empty for a good answer, and carries the
+// reopening time of a usage window when the gateway gave one; reached is false
+// when no usable answer came.
+func (s *Service) probe(ctx context.Context, h Holder) (ref Refusal, reached bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(h.BaseURL, "/")+"/models", nil)
 	if err != nil {
-		return "", false
+		return Refusal{}, false
 	}
 	req.Header.Set("Authorization", "Bearer "+h.Key)
 	d := s.http
@@ -635,21 +639,14 @@ func (s *Service) probe(ctx context.Context, h Holder) (code string, reached boo
 	}
 	resp, err := d.Do(req)
 	if err != nil {
-		return "", false
+		return Refusal{}, false
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode == http.StatusOK {
-		return "", true
+		return Refusal{}, true
 	}
 	// OpenAI's shape and Anthropic's both carry the code inside "error".
-	var body struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(raw, &body) != nil || body.Error.Code == "" {
-		return "", false
-	}
-	return body.Error.Code, true
+	ref, ok := ParseRefusal(resp.Header, raw, s.now())
+	return ref, ok
 }

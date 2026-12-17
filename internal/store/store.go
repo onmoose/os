@@ -542,6 +542,8 @@ func (s *Store) migrate() error {
 		name  string
 		stmt  string
 	}{
+		// A refusal for a used-up window says when it opens again; none before.
+		{"instance_inference_keys", "error_opens_at", "ALTER TABLE instance_inference_keys ADD COLUMN error_opens_at INTEGER NOT NULL DEFAULT 0"},
 		{"sessions", "expires_at", "ALTER TABLE sessions ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0"},
 		{"sessions", "elevated_until", "ALTER TABLE sessions ADD COLUMN elevated_until INTEGER NOT NULL DEFAULT 0"},
 		{"sessions", "fa_token", "ALTER TABLE sessions ADD COLUMN fa_token TEXT NOT NULL DEFAULT ''"},

@@ -394,12 +394,44 @@ func TestAppConfigShowsTheMooseBindingAndItsError(t *testing.T) {
 		t.Fatalf("the key is in the config answer: %s", raw)
 	}
 
-	if err := h.st.SetInferenceKeyError("i_ai", inference.CodeBillingInactive); err != nil {
+	if err := h.st.SetInferenceKeyError("i_ai", inference.CodeBillingInactive, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	_, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
 	b = decodeRaw[AppConfigDTO](t, raw).AIBindings[0]
 	if !strings.Contains(b.Message, "payment") || !strings.HasPrefix(b.Message, "[placeholder]") {
 		t.Fatalf("message = %q", b.Message)
+	}
+	if b.Code != inference.CodeBillingInactive || b.OpensAt != "" {
+		t.Fatalf("code = %q opens_at = %q", b.Code, b.OpensAt)
+	}
+
+	// The two plan codes: the code for the page's account link, and the reopening
+	// time of a used-up window.
+	if err := h.st.SetInferenceKeyError("i_ai", inference.CodeAntlerRequired, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
+	b = decodeRaw[AppConfigDTO](t, raw).AIBindings[0]
+	if b.Code != inference.CodeAntlerRequired || b.OpensAt != "" || !strings.Contains(b.Message, "plan") {
+		t.Fatalf("antler_required binding = %+v", b)
+	}
+	opens := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
+	if err := h.st.SetInferenceKeyError("i_ai", inference.CodeUsageWindowReached, opens); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
+	b = decodeRaw[AppConfigDTO](t, raw).AIBindings[0]
+	if b.Code != inference.CodeUsageWindowReached || b.OpensAt != opens.Format(time.RFC3339) {
+		t.Fatalf("usage_window_reached binding = %+v", b)
+	}
+	// Once its time has passed the refusal is stale and shows nothing.
+	if err := h.st.SetInferenceKeyError("i_ai", inference.CodeUsageWindowReached, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
+	b = decodeRaw[AppConfigDTO](t, raw).AIBindings[0]
+	if b.Message != "" || b.Code != "" || b.OpensAt != "" {
+		t.Fatalf("a window that has opened still shows: %+v", b)
 	}
 }

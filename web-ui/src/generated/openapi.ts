@@ -1407,11 +1407,13 @@ export interface components {
             account_id: string;
             account_label?: string;
             box_account?: boolean;
+            code?: string;
             message?: string;
             mine: boolean;
             models?: {
                 [key: string]: string[] | null;
             };
+            opens_at?: string;
             provider_id: string;
             slot: string;
         };

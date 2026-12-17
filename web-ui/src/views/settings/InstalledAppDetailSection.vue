@@ -27,7 +27,7 @@ import {
 import { api, waitForJob, type Instance, type CatalogDetail, type Job, type MailProviderOption, type AppSecrets, type AppSecret, type AppConfig, type AppConfigField, type AppConfigUpdate, type AIBinding, type AppAIBinding, type AIProvider, type Exposure } from "@/api";
 import { COMPATIBLE, aiSlots, bindingOf, choiceFromBinding, claimedEnvs, fillableSlots, sameBinding, type AIChoice, type AISlot } from "@/aiProviders";
 import AISlotPicker from "@/components/AISlotPicker.vue";
-import { useAuth, isHosted } from "@/auth";
+import { useAuth, isHosted, upgradeBoxURL } from "@/auth";
 import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import AppFolders from "@/components/AppFolders.vue";
 import AppLogs from "@/components/AppLogs.vue";
@@ -361,6 +361,17 @@ const providersQuery = useQuery({
 });
 const providers = computed(() => providersQuery.data.value?.providers ?? []);
 const aiBindings = computed(() => configQuery.data.value?.ai_bindings ?? []);
+
+// What moose's AI last said about an app's key, beyond the sentence the box
+// sends. A used-up window says when it opens again; a box with no moose AI plan
+// gets a link to its page in the account, which only the owner is given.
+// [placeholder] wording: the owner settles it.
+function aiOpensAt(b: AppAIBinding): string {
+  return b.code === "usage_window_reached" && b.opens_at ? new Date(b.opens_at).toLocaleString() : "";
+}
+function aiAccountLink(b: AppAIBinding): string {
+  return b.code === "antler_required" ? upgradeBoxURL() : "";
+}
 const candidateSlots = computed(() => aiSlots(configFields.value));
 const slots = computed(() =>
   providers.value.length > 0 ? fillableSlots(candidateSlots.value, providers.value) : [],
@@ -1017,7 +1028,17 @@ const saveConfig = useMutation({
           class="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
         >
           <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <p>{{ b.message }}</p>
+          <p>
+            {{ b.message }}
+            <template v-if="aiOpensAt(b)"> [placeholder] It opens again {{ aiOpensAt(b) }}.</template>
+            <a
+              v-if="aiAccountLink(b)"
+              :href="aiAccountLink(b)"
+              class="underline"
+              data-testid="ai-account-link"
+              >[placeholder] Open the account</a
+            >
+          </p>
         </div>
 
         <div v-if="pickerSlots.length" class="space-y-2 rounded-xl border border-border bg-card px-4 py-3">

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,6 +347,23 @@ func TestServiceErrorsReachTheCallerWithTheirCode(t *testing.T) {
 	}
 }
 
+func TestAKeyRequestWithoutAPlanIsRefusedWithItsCode(t *testing.T) {
+	f := newFixture(t)
+	f.register(t)
+	f.cloud.mintStatus, f.cloud.mintCode = http.StatusPaymentRequired, CodeAntlerRequired
+	_, err := f.svc.IssueKey(context.Background(), "app-1")
+	if CodeOf(err) != CodeAntlerRequired {
+		t.Fatalf("err = %v", err)
+	}
+	if got := PlainMessage(err); !strings.Contains(got, "plan") || !strings.HasPrefix(got, "[placeholder] ") {
+		t.Fatalf("message = %q", got)
+	}
+	var e *Error
+	if !errors.As(err, &e) || e.Retryable() {
+		t.Fatalf("a refusal for no plan is not retryable: %v", err)
+	}
+}
+
 func TestSkewedClockIsSaidPlainly(t *testing.T) {
 	f := newFixture(t)
 	f.register(t)
@@ -361,7 +379,8 @@ func TestSkewedClockIsSaidPlainly(t *testing.T) {
 
 func TestMessageHasWordsForEveryCode(t *testing.T) {
 	for _, c := range []string{CodeBillingInactive, CodeInsufficientQuota, CodeRateLimitExceeded, CodeKeyRevoked, CodeInvalidAPIKey,
-		CodeModelNotFound, CodeUpstream, CodeInferenceOff, CodeTooManyKeys, CodeStaleTimestamp, CodeNotRegistered, CodeRateLimited, "made_up"} {
+		CodeModelNotFound, CodeUpstream, CodeInferenceOff, CodeTooManyKeys, CodeStaleTimestamp, CodeNotRegistered, CodeRateLimited,
+		CodeAntlerRequired, CodeUsageWindowReached, "made_up"} {
 		m := Message(c)
 		if !strings.HasPrefix(m, "[placeholder] ") || len(m) < 20 {
 			t.Errorf("%s: %q", c, m)
@@ -388,18 +407,23 @@ type fakeBook struct {
 	mu        sync.Mutex
 	holders   []Holder
 	errors    map[string]string
+	opens     map[string]time.Time
 	reissued  []string
 	reissueEr error
 }
 
 func (b *fakeBook) Holders() ([]Holder, error) { return b.holders, nil }
-func (b *fakeBook) SetError(id, code string) error {
+func (b *fakeBook) SetError(id, code string, opensAt time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.errors == nil {
 		b.errors = map[string]string{}
 	}
+	if b.opens == nil {
+		b.opens = map[string]time.Time{}
+	}
 	b.errors[id] = code
+	b.opens[id] = opensAt
 	return nil
 }
 func (b *fakeBook) Reissue(_ context.Context, id string) error {
@@ -637,5 +661,57 @@ func TestCancelDuringAKeyRequestRevokesTheNewKey(t *testing.T) {
 	}
 	if f.cloud.live["app-1"] {
 		t.Fatal("the key made during the cancel is still live")
+	}
+}
+
+// The gateway's answers for the two codes reach the app's AI state: the code, and for
+// a used-up window the time it opens again. Only the key request's answer and the
+// model list are seen by the box, so this is the model list answering them.
+func TestCheckKeysKeepsAWindowRefusalAndItsReopeningTime(t *testing.T) {
+	f := newFixture(t)
+	f.register(t)
+	opens := f.cloud.clock().Add(90 * time.Minute).UTC()
+	var open atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("Content-Type", "application/json")
+		if open.Load() {
+			_, _ = w.Write([]byte(`{"object":"list","data":[]}`))
+			return
+		}
+		switch key {
+		case "k-window":
+			w.Header().Set("Retry-After", "5400")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"m","type":"rate_limit_error","code":"usage_window_reached","window":"5h","opens_at":"` + opens.Format(time.RFC3339) + `"}}`))
+		case "k-plan":
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = w.Write([]byte(`{"error":{"message":"m","type":"billing_error","code":"antler_required"}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	book := &fakeBook{holders: []Holder{
+		{InstanceID: "app-window", Key: "k-window", BaseURL: srv.URL + "/v1"},
+		{InstanceID: "app-plan", Key: "k-plan", BaseURL: srv.URL + "/v1"},
+	}}
+	f.svc.SetKeyBook(book)
+	f.svc.CheckKeys(context.Background())
+	if book.errors["app-window"] != CodeUsageWindowReached || !book.opens["app-window"].Equal(opens) {
+		t.Fatalf("window: %q opens %v, want %v", book.errors["app-window"], book.opens["app-window"], opens)
+	}
+	if book.errors["app-plan"] != CodeAntlerRequired || !book.opens["app-plan"].IsZero() {
+		t.Fatalf("plan: %q opens %v", book.errors["app-plan"], book.opens["app-plan"])
+	}
+	if len(book.reissued) != 0 {
+		t.Fatalf("reissued = %v: neither is a reason to ask for a new key", book.reissued)
+	}
+
+	// The window opens: the next good answer clears the code and the time.
+	open.Store(true)
+	f.svc.CheckKeys(context.Background())
+	for _, id := range []string{"app-window", "app-plan"} {
+		if book.errors[id] != "" || !book.opens[id].IsZero() {
+			t.Fatalf("%s after a good answer: %q opens %v", id, book.errors[id], book.opens[id])
+		}
 	}
 }

@@ -387,6 +387,9 @@
           "box_account": {
             "type": "boolean"
           },
+          "code": {
+            "type": "string"
+          },
           "message": {
             "type": "string"
           },
@@ -404,6 +407,9 @@
               ]
             },
             "type": "object"
+          },
+          "opens_at": {
+            "type": "string"
           },
           "provider_id": {
             "type": "string"

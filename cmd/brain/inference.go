@@ -77,8 +77,8 @@ func (k keyBook) Holders() ([]inference.Holder, error) {
 	return out, nil
 }
 
-func (k keyBook) SetError(instanceID, code string) error {
-	return k.st.SetInferenceKeyError(instanceID, code)
+func (k keyBook) SetError(instanceID, code string, opensAt time.Time) error {
+	return k.st.SetInferenceKeyError(instanceID, code, opensAt)
 }
 
 func (k keyBook) Reissue(ctx context.Context, instanceID string) error {

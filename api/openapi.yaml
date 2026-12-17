@@ -275,6 +275,8 @@ components:
           type: string
         box_account:
           type: boolean
+        code:
+          type: string
         message:
           type: string
         mine:
@@ -287,6 +289,8 @@ components:
               - array
               - "null"
           type: object
+        opens_at:
+          type: string
         provider_id:
           type: string
         slot:
