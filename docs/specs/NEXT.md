@@ -40,13 +40,28 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 ### App hosting from a repo (`APP_HOSTING.md`)
 
-Two decisions block the build of hosting a user's own app from a repo URL or a folder.
+The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17 (`DECISIONS.md`). What still blocks slice 1:
 
-- **A separate domain on the Public Suffix List for user apps** (for example `<slug>.<box>.onmoose.app`). `onmoose.io` is not on the PSL, so every app is same-site with the dashboard and the portal. With public arbitrary code as the main use, one phishing page could get the whole domain flagged. Open: the domain, how boxes get its certs, and whether existing store apps move too.
-- **How the box hears about a new commit in v1.** Webhooks need the control plane to hold the GitHub App key and pass events on to boxes. Polling the branch with a device-flow user token needs no control-plane work, if that token can be refreshed without the client secret. Check that first.
+- **A spike on the build sandbox,** on the cloud image: rootless BuildKit in a container under the daemon's remap, the tight seccomp and AppArmor profile it needs, the kernel allowing unprivileged user namespaces, and gVisor (does BuildKit run under it, and how much slower are builds). The result decides whether gVisor ships in the first version.
+- **The order of the first slices.** The first use case is an agent in a terminal app writing a static site or a presentation. One option is a first slice with no build at all: the agent builds the site inside the terminal app, the user presses Publish on the output folder, and moose serves it read-only with one fixed static-server image of ours. The Dockerfile and build sandbox path would then come second, for server apps and repo URLs. Not decided.
+- **The app domain's name,** and whether store apps move to it too.
+- **What the build must define before slice 1:**
+  - who clones a repo (BuildKit's own git context, a one-shot git container, or `git` in the brain image);
+  - how a folder source reaches the build, since the brain does not mount `/home` (a host-agent copy op, or a read-only bind with the #604 risk);
+  - where build folders and the cache live on disk;
+  - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
+  - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
+  - the userns tier of a built app: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
+  - whether the health wait probes the port of an app with no `HEALTHCHECK`;
+  - a built app's scope, `manifest_id` and slug when two repos share a name;
+  - the `moose.yml` schema: its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows;
+  - the deploys table, how many deploys and logs are kept, queue or refuse a second build, a build that a brain restart cuts off, the endpoints, the job kind and the audit action names;
+  - the takedown channel: a new control-plane to box channel, or off the box.
 
-**Context:** `APP_HOSTING.md` # Private repos, # Public URLs and the app domain, `ENVIRONMENT.md`, `AUTH.md` # Roles.
-**Why Tier 1:** the domain is slow to undo once public apps live on it, and the webhook choice decides whether the first slice is a two-repo change.
+Private repos and deploy on push also wait on # Box ↔ cloud API authentication (hosted): the control plane must know which box asks before it gives a box a token.
+
+**Context:** `APP_HOSTING.md` # The build sandbox, # Private repos, # Public URLs and the app domain, # Abuse, `APP_LIFECYCLE.md` # image digest pinning, `APP_ISOLATION.md` # User-namespace tiers.
+**Why Tier 1:** the spike decides how the builder is built, and the open points above decide the shape of slice 1.
 
 ---
 
