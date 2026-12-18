@@ -275,6 +275,16 @@ func TestMergeAIProviders(t *testing.T) {
 	}
 }
 
+// TestMergeAIProvidersMalformedOverride: an extra entry the reading would drop
+// (here, no name) neither replaces nor hides the base provider with its id.
+func TestMergeAIProvidersMalformedOverride(t *testing.T) {
+	base := json.RawMessage(`[{"id":"a","name":"A"}]`)
+	got, _ := readAIProviders(mergeAIProviders(base, json.RawMessage(`[{"id":"a"}]`)))
+	if len(got) != 1 || got[0].ID != "a" || got[0].Name != "A" {
+		t.Fatalf("merged = %+v, want the base provider a", got)
+	}
+}
+
 // TestDevMooseProviderExample: the example entry the dev loop merges in is read
 // whole, with nothing dropped, and can fill an OpenAI-compatible slot.
 func TestDevMooseProviderExample(t *testing.T) {

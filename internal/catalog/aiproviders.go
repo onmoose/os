@@ -239,8 +239,8 @@ func (c *Catalog) AIProviderLogoPath(id string, dark bool) (string, error) {
 
 // mergeAIProviders puts the extra providers in front of the base list, both raw
 // ai_providers values. A base entry whose id an extra entry has is replaced by
-// it. A value that is not a list counts as empty, so a bad extra never costs
-// the base list, and the lenient reading that follows still judges each entry.
+// it. A value that is not a list counts as empty, and an extra entry the reading
+// would drop is left out, so a bad extra never costs the base list.
 func mergeAIProviders(base, extra json.RawMessage) json.RawMessage {
 	var add, old []json.RawMessage
 	if json.Unmarshal(extra, &add) != nil {
@@ -249,16 +249,17 @@ func mergeAIProviders(base, extra json.RawMessage) json.RawMessage {
 	if json.Unmarshal(base, &old) != nil {
 		old = nil
 	}
+	// Only an extra entry the reading below would keep replaces a base entry, so a
+	// malformed override (no name, say) never hides a working provider.
 	ids := map[string]bool{}
+	var usable []json.RawMessage
 	for _, e := range add {
-		var p struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(e, &p) == nil {
-			ids[p.ID] = true
+		if got, _ := readAIProviders(json.RawMessage("[" + string(e) + "]")); len(got) == 1 {
+			ids[got[0].ID] = true
+			usable = append(usable, e)
 		}
 	}
-	out := append([]json.RawMessage{}, add...)
+	out := append([]json.RawMessage{}, usable...)
 	for _, e := range old {
 		var p struct {
 			ID string `json:"id"`

@@ -176,13 +176,17 @@ func listModels(ctx context.Context, doer inference.Doer, k inference.Issued) st
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode == http.StatusOK {
 		var list struct {
-			Data []struct {
+			Data *[]struct {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
-		_ = json.Unmarshal(body, &list)
-		ids := make([]string, 0, len(list.Data))
-		for _, m := range list.Data {
+		// A 200 counts only when it is a model list: an HTML page or any other body
+		// from something that is not the gateway is a failure, not "works".
+		if err := json.Unmarshal(body, &list); err != nil || list.Data == nil {
+			return "AI: failed at the model list, the answer from " + k.BaseURL + " is not a model list"
+		}
+		ids := make([]string, 0, len(*list.Data))
+		for _, m := range *list.Data {
 			ids = append(ids, m.ID)
 		}
 		if len(ids) == 0 {

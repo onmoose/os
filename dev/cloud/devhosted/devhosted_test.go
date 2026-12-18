@@ -260,3 +260,18 @@ func TestPlainSeedAndClearedEnrollment(t *testing.T) {
 		t.Fatalf("enrollment = %s", v)
 	}
 }
+
+// TestListModelsNeedsAModelList: a 200 that is not a model list (an HTML page from
+// something that is not the gateway, or JSON without "data") is a failure.
+func TestListModelsNeedsAModelList(t *testing.T) {
+	for _, body := range []string{"<html>not the gateway</html>", `{"ok":true}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		got := listModels(context.Background(), http.DefaultClient, inference.Issued{Key: "sk-test", BaseURL: srv.URL + "/v1"})
+		srv.Close()
+		if !strings.Contains(got, "not a model list") {
+			t.Errorf("body %q: got %q", body, got)
+		}
+	}
+}
