@@ -775,6 +775,119 @@ components:
         url:
           type: string
       type: object
+    BillingAntlerDTO:
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        level:
+          format: int64
+          type: integer
+        name:
+          type: string
+        price:
+          $ref: "#/components/schemas/PriceDTO"
+        usage:
+          $ref: "#/components/schemas/BillingUsageDTO"
+      required:
+        - level
+        - name
+        - price
+      type: object
+    BillingBoxDTO:
+      additionalProperties: false
+      properties:
+        cpus:
+          format: int64
+          type: integer
+        disk_gb:
+          format: int64
+          type: integer
+        memory_gb:
+          format: int64
+          type: integer
+        name:
+          type: string
+        price:
+          $ref: "#/components/schemas/PriceDTO"
+      required:
+        - name
+        - cpus
+        - memory_gb
+        - disk_gb
+        - price
+      type: object
+    BillingDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/BillingDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        antler:
+          $ref: "#/components/schemas/BillingAntlerDTO"
+        billed:
+          type: boolean
+        box:
+          $ref: "#/components/schemas/BillingBoxDTO"
+        extras:
+          items:
+            $ref: "#/components/schemas/BillingExtraDTO"
+          type:
+            - array
+            - "null"
+        links:
+          $ref: "#/components/schemas/BillingLinksDTO"
+        read_at:
+          format: int64
+          type: integer
+        stale:
+          type: boolean
+        unreachable:
+          type: boolean
+      required:
+        - billed
+        - read_at
+        - stale
+        - unreachable
+        - extras
+        - links
+      type: object
+    BillingExtraDTO:
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        price:
+          $ref: "#/components/schemas/PriceDTO"
+      required:
+        - kind
+        - name
+        - price
+      type: object
+    BillingLinksDTO:
+      additionalProperties: false
+      properties:
+        change_antler:
+          type: string
+        change_size:
+          type: string
+      type: object
+    BillingUsageDTO:
+      additionalProperties: false
+      properties:
+        five_hours:
+          $ref: "#/components/schemas/UsageWindowDTO"
+        period:
+          $ref: "#/components/schemas/UsageWindowDTO"
+        week:
+          $ref: "#/components/schemas/UsageWindowDTO"
+      type: object
     Category:
       additionalProperties: false
       properties:
@@ -2446,21 +2559,6 @@ components:
         - created_at
         - used_by
       type: object
-    MooseAIBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - https://example.com/schemas/MooseAIBody.json
-          format: uri
-          readOnly: true
-          type: string
-        enabled:
-          type: boolean
-      required:
-        - enabled
-      type: object
     MooseAIDTO:
       additionalProperties: false
       properties:
@@ -2471,10 +2569,18 @@ components:
           format: uri
           readOnly: true
           type: string
-        enabled:
+        change_plan_url:
+          type: string
+        get_antler_url:
+          type: string
+        needs_plan:
           type: boolean
         offered:
           type: boolean
+        plan_description:
+          type: string
+        plan_name:
+          type: string
         used_by:
           items:
             $ref: "#/components/schemas/AppUseDTO"
@@ -2483,25 +2589,8 @@ components:
             - "null"
       required:
         - offered
-        - enabled
+        - needs_plan
         - used_by
-      type: object
-    MooseAISetDTO:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - https://example.com/schemas/MooseAISetDTO.json
-          format: uri
-          readOnly: true
-          type: string
-        enabled:
-          type: boolean
-        job_id:
-          type: string
-      required:
-        - enabled
       type: object
     NotificationDTO:
       additionalProperties: false
@@ -2668,6 +2757,21 @@ components:
           $ref: "#/components/schemas/CustomPermsOutput"
       required:
         - permissions
+      type: object
+    PriceDTO:
+      additionalProperties: false
+      properties:
+        amount:
+          format: int64
+          type: integer
+        currency:
+          type: string
+        interval:
+          type: string
+      required:
+        - amount
+        - currency
+        - interval
       type: object
     RecoverRequest:
       additionalProperties: false
@@ -3342,6 +3446,17 @@ components:
       required:
         - version
       type: object
+    UsageWindowDTO:
+      additionalProperties: false
+      properties:
+        opens_at:
+          type: string
+        used_percent:
+          format: double
+          type: number
+      required:
+        - used_percent
+      type: object
     UserDTO:
       additionalProperties: false
       properties:
@@ -3522,6 +3637,14 @@ paths:
   /api/v1/ai-services/moose:
     get:
       operationId: get-moose-ai
+      parameters:
+        - description: Read the subscription from the control plane first (rate limited).
+          explode: false
+          in: query
+          name: refresh
+          schema:
+            description: Read the subscription from the control plane first (rate limited).
+            type: boolean
       responses:
         "200":
           content:
@@ -3535,29 +3658,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Whether moose's AI can be used on this box, and which apps use it
-    put:
-      operationId: set-moose-ai
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MooseAIBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MooseAISetDTO"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: "Turn moose's AI on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation)"
+      summary: Whether Antler can be used on this box, whether the box needs a plan first, and which apps use it
   /api/v1/apps:
     get:
       operationId: list-apps
@@ -4247,6 +4348,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: List users for the login picker (public; appliance only)
+  /api/v1/billing:
+    get:
+      operationId: get-billing
+      parameters:
+        - description: Read the subscription from the control plane first (rate limited).
+          explode: false
+          in: query
+          name: refresh
+          schema:
+            description: Read the subscription from the control plane first (rate limited).
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: What a hosted box is paying for, as the control plane last answered (owner only)
   /api/v1/catalog:
     get:
       operationId: list-catalog

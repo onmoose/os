@@ -108,10 +108,6 @@ func check(ctx context.Context, o checkOptions) error {
 		return nil
 	}
 	fmt.Fprintln(o.Out, "registration: yes")
-	if metaIs(get, inference.MetaCancelled) {
-		fmt.Fprintln(o.Out, "AI: off, moose's access is cancelled in Settings")
-		return nil
-	}
 	fmt.Fprintln(o.Out, aiCheck(ctx, client, doer))
 	return nil
 }

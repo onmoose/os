@@ -145,13 +145,14 @@ A hosted box no longer needs a public IPv4 address of its own (#685). Several bo
 
 ## moose AI (hosted)
 
-A hosted box can offer moose's own AI service, so a user installs an app on it with no AI key of their own. It is hosted only: the appliance has no seed, no cloud origin and no such account. The box side is one more seam to the box's cloud origin, beside the update target and the SSH target:
+A hosted box can offer **Antler**, moose's own AI service (the code and the wire keep the name `moose`), so a user installs an app on it with no AI key of their own. It is hosted only: the appliance has no seed, no cloud origin and no such account. The box side is one more seam to the box's cloud origin, beside the update target and the SSH target:
 
 - **Registration, once.** The brain makes an Ed25519 signing key at its first start and registers the public half at `POST /api/box/register`, with the acme-dns username and password the seed already carries as proof. No new seed field and no owner action: a box that predates the feature registers at its first start after the update.
 - **Signed key requests.** Each app that uses moose's AI gets a key of its own from `POST /api/inference/keys`, and the key is revoked at uninstall.
-- **A box-level moose account** that every user can pick on the setup page, and an admin's switch in Settings that cancels it.
+- **A box-level account** that every user can pick on the setup page, with no box-wide switch (an app uses it only because a user picked it for that app). It exists only while the box has a plan: the brain reads the box's subscription from the control plane (`GET /api/box/subscription`, signed) at start, every 10 minutes and on demand, and makes the account when the answer is billed with a plan. Without a plan Antler is listed as a link to get one, and a box the control plane does not bill is not offered it.
+- **A read-only Billing page** in Settings for the owner: the box, its extras and the Antler plan with its use, read from the same answer, with buttons that open the control plane's pages in a new tab.
 
-The design, the wire shape and the cancel are in `SERVICE_PROVISIONING.md` # The box-level moose account (hosted).
+The design and the wire shape are in `SERVICE_PROVISIONING.md` # The box-level moose account (hosted).
 
 ## Public-by-default, auth-gated — an honest inversion of "closed by default"
 

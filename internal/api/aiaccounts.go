@@ -396,7 +396,7 @@ func (s *Server) listAIAccounts(ctx context.Context, _ *struct{}) (*struct {
 	// The box-level account comes first, for every user, while moose's access
 	// is on.
 	if box, ok, err := s.boxAIAccount(); err != nil {
-		return nil, huma.Error500InternalServerError("read the moose account failed", err)
+		return nil, huma.Error500InternalServerError("read the Antler account failed", err)
 	} else if ok {
 		dto := aiAccountDTO(box, nil)
 		dto.BoxAccount = true

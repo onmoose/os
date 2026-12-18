@@ -103,6 +103,8 @@ const ACTION_LABELS: Record<string, string> = {
   "ai.account.create": "AI account added",
   "ai.account.update": "AI account changed",
   "ai.account.delete": "AI account deleted",
+  "ai.inference.cancel": "Antler turned off",
+  "ai.inference.enable": "Antler turned on",
 };
 function actionLabel(a: string): string {
   return ACTION_LABELS[a] ?? a;

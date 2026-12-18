@@ -283,7 +283,7 @@ func TestIssueKeyIsSignedAndAnswered(t *testing.T) {
 	}
 }
 
-func TestRevokeOneAndAll(t *testing.T) {
+func TestRevokeOne(t *testing.T) {
 	f := newFixture(t)
 	f.register(t)
 	k, _ := f.svc.IssueKey(context.Background(), "app-1")
@@ -295,18 +295,6 @@ func TestRevokeOneAndAll(t *testing.T) {
 	f.svc.RevokeKey(context.Background(), "ik_unknown")
 	if left, _ := f.svc.pending(); len(left) != 0 {
 		t.Fatalf("pending = %v", left)
-	}
-	_, _ = f.svc.IssueKey(context.Background(), "app-2")
-	_, _ = f.svc.IssueKey(context.Background(), "app-3")
-	if err := f.svc.RevokeAll(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.cloud.live) != 0 {
-		t.Fatalf("live after revoke all: %v", f.cloud.live)
-	}
-	last := f.cloud.signedCalls[len(f.cloud.signedCalls)-1]
-	if last != "DELETE /api/inference/keys" {
-		t.Fatalf("last call = %q", last)
 	}
 }
 
@@ -355,7 +343,7 @@ func TestAKeyRequestWithoutAPlanIsRefusedWithItsCode(t *testing.T) {
 	if CodeOf(err) != CodeAntlerRequired {
 		t.Fatalf("err = %v", err)
 	}
-	if got := PlainMessage(err); !strings.Contains(got, "plan") || !strings.HasPrefix(got, "[placeholder] ") {
+	if got := PlainMessage(err); !strings.Contains(got, "plan") || strings.Contains(got, "[placeholder]") || strings.Contains(got, "moose") {
 		t.Fatalf("message = %q", got)
 	}
 	var e *Error
@@ -382,7 +370,7 @@ func TestMessageHasWordsForEveryCode(t *testing.T) {
 		CodeModelNotFound, CodeUpstream, CodeInferenceOff, CodeTooManyKeys, CodeStaleTimestamp, CodeNotRegistered, CodeRateLimited,
 		CodeAntlerRequired, CodeUsageWindowReached, "made_up"} {
 		m := Message(c)
-		if !strings.HasPrefix(m, "[placeholder] ") || len(m) < 20 {
+		if strings.Contains(m, "[placeholder]") || strings.Contains(m, "moose") || len(m) < 20 {
 			t.Errorf("%s: %q", c, m)
 		}
 	}
@@ -459,7 +447,7 @@ func gateway(t *testing.T, answers map[string][2]any) *httptest.Server {
 	return srv
 }
 
-func TestRevokedKeyGetsANewOneUnlessCancelled(t *testing.T) {
+func TestRevokedKeyGetsANewOne(t *testing.T) {
 	f := newFixture(t)
 	f.register(t)
 	gw := gateway(t, map[string][2]any{
@@ -485,26 +473,6 @@ func TestRevokedKeyGetsANewOneUnlessCancelled(t *testing.T) {
 	}
 	if book.errors["app-paused"] != CodeBillingInactive || book.errors["app-bad"] != CodeInvalidAPIKey {
 		t.Fatalf("errors = %v: the user's errors are kept, not acted on", book.errors)
-	}
-
-	// Cancelled: the rule does nothing, and nothing is checked at all.
-	if err := f.svc.SetCancelled(true); err != nil {
-		t.Fatal(err)
-	}
-	book.reissued = nil
-	f.svc.CheckKeys(context.Background())
-	f.svc.KeyRevoked(context.Background(), "app-revoked", "")
-	if len(book.reissued) != 0 {
-		t.Fatalf("reissued while cancelled: %v", book.reissued)
-	}
-
-	// Turned back on: the rule applies again.
-	if err := f.svc.SetCancelled(false); err != nil {
-		t.Fatal(err)
-	}
-	f.svc.KeyRevoked(context.Background(), "app-revoked", "")
-	if len(book.reissued) != 1 {
-		t.Fatalf("reissued = %v", book.reissued)
 	}
 }
 
@@ -536,15 +504,23 @@ func TestAGatewayThatCannotBeReachedChangesNothing(t *testing.T) {
 	}
 }
 
-func TestCancelledStateSurvivesARestart(t *testing.T) {
+// A box that an earlier version switched Antler off on has the old flag stored.
+// It is cleared when the service starts, and Antler is available whatever it said.
+func TestOldCancelFlagIsClearedAtStart(t *testing.T) {
 	f := newFixture(t)
 	f.register(t)
-	if err := f.svc.SetCancelled(true); err != nil {
+	if err := f.meta.Set(MetaCancelled, "true"); err != nil {
 		t.Fatal(err)
 	}
 	again := f.build(t, f.meta)
-	if st := again.Status(); !st.Registered || !st.Cancelled || st.Available() {
+	if st := again.Status(); !st.Registered || !st.Available() {
 		t.Fatalf("status after restart = %+v", st)
+	}
+	if v, _, _ := f.meta.Get(MetaCancelled); v == "true" {
+		t.Fatal("the old cancel flag was not cleared")
+	}
+	if _, err := again.IssueKey(context.Background(), "app-1"); err != nil {
+		t.Fatalf("a key was refused after the old flag: %v", err)
 	}
 }
 
@@ -569,9 +545,11 @@ func TestBoxRegistersAgainWhenTheServiceLostItsKey(t *testing.T) {
 		t.Fatalf("a call before it registers again must not reach the service: %v", err)
 	}
 
-	// Run registers again, and makes the account again.
+	// Run registers again, and reads the subscription again, which makes the
+	// account.
 	made := make(chan struct{}, 4)
-	f.svc.onReg = func() error { made <- struct{}{}; return nil }
+	f.cloud.subBody = planAnswer
+	f.svc.onPlan = func() error { made <- struct{}{}; return nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go f.svc.Run(ctx)
@@ -633,34 +611,6 @@ func TestRefusedSignatureAfter409IsFinal(t *testing.T) {
 	err := f.svc.Register(context.Background())
 	if CodeOf(err) != CodeAlreadyRegistered {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestNoKeyWhileCancelled(t *testing.T) {
-	f := newFixture(t)
-	f.register(t)
-	_ = f.svc.SetCancelled(true)
-	if _, err := f.svc.IssueKey(context.Background(), "app-1"); !errors.Is(err, ErrCancelled) {
-		t.Fatalf("err = %v", err)
-	}
-	if len(f.cloud.mintBodies) != 0 {
-		t.Fatal("a key was asked for while cancelled")
-	}
-	if !strings.Contains(PlainMessage(ErrCancelled), "turned off") {
-		t.Fatalf("message = %q", PlainMessage(ErrCancelled))
-	}
-}
-
-// A cancel that lands while a key is being made: the key is revoked, not handed out.
-func TestCancelDuringAKeyRequestRevokesTheNewKey(t *testing.T) {
-	f := newFixture(t)
-	f.register(t)
-	f.cloud.onMint = func() { _ = f.svc.SetCancelled(true) }
-	if _, err := f.svc.IssueKey(context.Background(), "app-1"); !errors.Is(err, ErrCancelled) {
-		t.Fatalf("err = %v", err)
-	}
-	if f.cloud.live["app-1"] {
-		t.Fatal("the key made during the cancel is still live")
 	}
 }
 

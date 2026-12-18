@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/onmoose/os/internal/audit"
 	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/inference"
 	"github.com/onmoose/os/internal/store"
@@ -21,32 +20,37 @@ import (
 
 // fakeInference is the box's AI service as the API sees it.
 type fakeInference struct {
-	mu         sync.Mutex
-	st         inference.Status
-	revokeErr  error
-	revokeAlls int
-	cancelled  []bool
+	mu        sync.Mutex
+	st        inference.Status
+	sub       inference.SubscriptionState
+	refreshes int
+	// onRefresh runs inside a refresh, to make the account as a read of a plan
+	// does.
+	onRefresh func()
+}
+
+func (f *fakeInference) Subscription() inference.SubscriptionState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sub
+}
+
+func (f *fakeInference) RefreshSubscription(context.Context) inference.SubscriptionState {
+	f.mu.Lock()
+	f.refreshes++
+	fn := f.onRefresh
+	st := f.sub
+	f.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+	return st
 }
 
 func (f *fakeInference) Status() inference.Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.st
-}
-
-func (f *fakeInference) SetCancelled(c bool) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.st.Cancelled = c
-	f.cancelled = append(f.cancelled, c)
-	return nil
-}
-
-func (f *fakeInference) RevokeAll(context.Context) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.revokeAlls++
-	return f.revokeErr
 }
 
 // mooseHarness is an AI harness with the moose account made and a registered
@@ -98,14 +102,14 @@ func (h *harness) seedMooseApp(id, ownerID string) {
 	}
 }
 
-// Every user sees the box account first, and only while access is on.
+// Every user sees the box account first, and only while the box is registered.
 func TestMooseAccountIsListedForEveryUser(t *testing.T) {
 	h, f := mooseHarness(t)
 	h.setupAdmin("alice", "pass1")
 	h.createAIAccount(aiAccountBody("Work"))
 
 	list := h.accountIDs()
-	if len(list) != 2 || list[0].ID != store.BoxAIAccountID || !list[0].BoxAccount || list[0].KeySet || list[0].Label != "moose" {
+	if len(list) != 2 || list[0].ID != store.BoxAIAccountID || !list[0].BoxAccount || list[0].KeySet || list[0].Label != "Antler" {
 		t.Fatalf("admin's list = %+v", list)
 	}
 	if list[1].BoxAccount {
@@ -118,13 +122,7 @@ func TestMooseAccountIsListedForEveryUser(t *testing.T) {
 		t.Fatalf("member's list = %+v", list)
 	}
 
-	// Cancelled, then not registered: gone.
-	f.mu.Lock()
-	f.st.Cancelled = true
-	f.mu.Unlock()
-	if list := h.accountIDs(); len(list) != 0 {
-		t.Fatalf("list while cancelled = %+v", list)
-	}
+	// Not registered: gone.
 	f.mu.Lock()
 	f.st = inference.Status{}
 	f.mu.Unlock()
@@ -221,21 +219,14 @@ func TestResolveBindingToMoose(t *testing.T) {
 }
 
 func TestMooseAIStateForTheSettingsScreen(t *testing.T) {
-	h, f := mooseHarness(t)
+	h, _ := mooseHarness(t)
 	admin := h.setupAdmin("alice", "pass1")
 	h.seedMooseApp("i_ai", admin.ID)
 
 	code, raw := h.doRaw("GET", "/api/v1/ai-services/moose", nil)
 	got := decodeRaw[MooseAIDTO](t, raw)
-	if code != http.StatusOK || !got.Offered || !got.Enabled || len(got.UsedBy) != 1 || got.UsedBy[0].InstanceID != "i_ai" {
+	if code != http.StatusOK || !got.Offered || len(got.UsedBy) != 1 || got.UsedBy[0].InstanceID != "i_ai" {
 		t.Fatalf("state = %d %+v", code, got)
-	}
-	f.mu.Lock()
-	f.st.Cancelled = true
-	f.mu.Unlock()
-	_, raw = h.doRaw("GET", "/api/v1/ai-services/moose", nil)
-	if got := decodeRaw[MooseAIDTO](t, raw); !got.Offered || got.Enabled {
-		t.Fatalf("cancelled state = %+v", got)
 	}
 
 	// No service: not offered, and the lists are empty, never null.
@@ -277,130 +268,65 @@ func TestMooseAIUsedByHidesOtherUsersPersonalApps(t *testing.T) {
 	}
 }
 
-func TestCancelNeedsAnAdminAndTheRePrompt(t *testing.T) {
+// On a box the control plane does not bill, an app already on Antler keeps
+// saving its other settings, even when the save re-sends its Antler binding. Only
+// a new binding to Antler is refused.
+func TestUnbilledBoxKeepsAnExistingAntlerBindingButRefusesANewOne(t *testing.T) {
 	h, f := mooseHarness(t)
 	admin := h.setupAdmin("alice", "pass1")
 	h.seedMooseApp("i_ai", admin.ID)
+	work := h.createAIAccount(aiAccountBody("Work"))
+	h.seedAIApp("i_other", "AI Other", admin.ID, work.ID)
+	f.mu.Lock()
+	f.sub = inference.SubscriptionState{ReadAt: time.Now(), Answer: &inference.Subscription{Billed: false}}
+	f.mu.Unlock()
 
-	// Without elevation: refused, nothing changed.
-	code, raw := h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": false})
-	if code != http.StatusForbidden || !strings.Contains(string(raw), "elevation_required") {
-		t.Fatalf("cancel without re-prompt = %d %s", code, raw)
-	}
-	if f.revokeAlls != 0 || f.Status().Cancelled {
-		t.Fatal("an un-elevated cancel changed something")
-	}
-
-	// A member cannot, elevated or not.
-	h.addMember("u_bob", "bob", "bobpass")
-	h.loginAs("bob", "bobpass")
-	h.elevate("bobpass")
-	code, _ = h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": false})
-	if code != http.StatusForbidden || f.revokeAlls != 0 {
-		t.Fatalf("member cancel = %d (revokes %d)", code, f.revokeAlls)
-	}
-	code, _ = h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": true})
-	if code != http.StatusForbidden {
-		t.Fatalf("member turn-on = %d", code)
-	}
-}
-
-func TestCancelRevokesClearsAndRestartsAndReenableMakesItBindable(t *testing.T) {
-	h, f := mooseHarness(t)
-	admin := h.setupAdmin("alice", "pass1")
-	h.seedMooseApp("i_ai", admin.ID)
-	h.elevate("pass1")
-
-	code, raw := h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": false})
+	code, raw := h.doRaw("PUT", "/api/v1/apps/i_ai/config", map[string]any{
+		"fields":      map[string]string{"SEARCH_KEY": "changed"},
+		"ai_bindings": []map[string]any{{"slot": "ai.openai_compatible", "account_id": store.BoxAIAccountID}},
+	})
 	if code != http.StatusOK {
-		t.Fatalf("cancel = %d %s", code, raw)
+		t.Fatalf("save with the existing binding = %d %s", code, raw)
 	}
-	out := decodeRaw[MooseAISetDTO](t, raw)
-	if out.Enabled || out.JobID == "" {
-		t.Fatalf("answer = %+v", out)
-	}
-	if f.revokeAlls != 1 || !f.Status().Cancelled {
-		t.Fatalf("revokeAlls = %d, status = %+v", f.revokeAlls, f.Status())
-	}
-	if job := awaitJob(t, h.apiSrv, out.JobID); job.Status != "completed" {
+	if job := awaitJob(t, h.apiSrv, decodeRaw[Job](t, raw).ID); job.Status != "completed" {
 		t.Fatalf("job = %s %+v", job.Status, job.Error)
 	}
-	if v := h.storedValues("i_ai"); len(v) != 1 || v["SEARCH_KEY"] != "s" {
-		t.Fatalf("values after cancel = %v", v)
+	if v := h.storedValues("i_ai"); v["SEARCH_KEY"] != "changed" || v["CUSTOM_API_KEY"] != "msk_live" {
+		t.Fatalf("values = %v", v)
 	}
-	if strings.Contains(h.overrideOf("i_ai"), "msk_live") {
-		t.Fatalf("the key is still in the app:\n%s", h.overrideOf("i_ai"))
-	}
-	if b, _ := h.st.ListInstanceAIBindings("i_ai"); len(b) != 0 {
+	if b, _ := h.st.ListInstanceAIBindings("i_ai"); len(b) != 1 || b[0].AccountID != store.BoxAIAccountID {
 		t.Fatalf("bindings = %+v", b)
 	}
-	if keys, _ := h.st.ListInferenceKeys(); len(keys) != 0 {
-		t.Fatalf("key rows = %+v", keys)
-	}
-	if !h.hasAuditEvent(audit.ActionAIInferenceCancel, store.BoxAIAccountID, true) {
-		t.Fatal("cancel was not audited")
-	}
-	// The app now shows "needs setup".
-	code, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
-	cfg := decodeRaw[AppConfigDTO](t, raw)
-	if code != http.StatusOK || !cfg.NeedsSetup || len(cfg.AIBindings) != 0 {
-		t.Fatalf("config after cancel = %d %+v", code, cfg)
-	}
-	// The account is gone from the pickers while cancelled.
-	if list := h.accountIDs(); len(list) != 0 {
-		t.Fatalf("list while cancelled = %+v", list)
+
+	code, raw = h.doRaw("PUT", "/api/v1/apps/i_other/config", map[string]any{
+		"ai_bindings": []map[string]any{{"slot": "ai.acme", "account_id": store.BoxAIAccountID}},
+	})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "no such AI account") {
+		t.Fatalf("new binding = %d %s", code, raw)
 	}
 
-	// Turn it on again: bindable again, nothing re-bound by itself.
-	code, raw = h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": true})
-	if code != http.StatusOK || !decodeRaw[MooseAISetDTO](t, raw).Enabled || f.Status().Cancelled {
-		t.Fatalf("enable = %d %s", code, raw)
-	}
-	if list := h.accountIDs(); len(list) != 1 || !list[0].BoxAccount {
-		t.Fatalf("list after turning on = %+v", list)
-	}
-	if b, _ := h.st.ListInstanceAIBindings("i_ai"); len(b) != 0 {
-		t.Fatalf("an app was re-bound by itself: %+v", b)
-	}
-	if !h.hasAuditEvent(audit.ActionAIInferenceEnable, store.BoxAIAccountID, true) {
-		t.Fatal("turning on was not audited")
+	// A slot given twice is refused whichever entry comes first, the kept Antler
+	// binding included.
+	keep := map[string]any{"slot": "ai.openai_compatible", "account_id": store.BoxAIAccountID}
+	other := map[string]any{"slot": "ai.openai_compatible", "account_id": work.ID}
+	for _, pair := range [][]map[string]any{{keep, other}, {other, keep}} {
+		code, raw = h.doRaw("PUT", "/api/v1/apps/i_ai/config", map[string]any{"ai_bindings": pair})
+		if code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "more than once") {
+			t.Fatalf("slot twice %v = %d %s", pair, code, raw)
+		}
 	}
 }
 
-// A cancel the service cannot take changes nothing: the keys are not revoked, so
-// the apps keep theirs, and the flag is put back.
-func TestCancelThatTheServiceRefusesChangesNothing(t *testing.T) {
-	h, f := mooseHarness(t)
-	admin := h.setupAdmin("alice", "pass1")
-	h.seedMooseApp("i_ai", admin.ID)
-	h.elevate("pass1")
-	f.revokeErr = &inference.Error{Status: 503, Code: inference.CodeUnavailable}
-
-	code, raw := h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": false})
-	if code != http.StatusBadGateway || !strings.Contains(string(raw), "Nothing was changed") {
-		t.Fatalf("cancel = %d %s", code, raw)
-	}
-	if f.Status().Cancelled {
-		t.Fatal("the cancelled flag stayed on after a failed cancel")
-	}
-	if v := h.storedValues("i_ai"); v["CUSTOM_API_KEY"] != "msk_live" {
-		t.Fatalf("the app lost its key although nothing was revoked: %v", v)
-	}
-	if b, _ := h.st.ListInstanceAIBindings("i_ai"); len(b) != 1 {
-		t.Fatalf("bindings = %+v", b)
-	}
-	if !h.hasAuditEvent(audit.ActionAIInferenceCancel, store.BoxAIAccountID, false) {
-		t.Fatal("the failed cancel was not audited")
-	}
-}
-
-func TestCancelOnABoxWithoutMoose(t *testing.T) {
-	h, _ := aiHarness(t)
+// There is no box-wide switch: an app picks Antler for itself.
+func TestNoBoxWideSwitchForAntler(t *testing.T) {
+	h, _ := mooseHarness(t)
 	h.setupAdmin("alice", "pass1")
 	h.elevate("pass1")
-	code, _ := h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": false})
-	if code != http.StatusNotFound {
-		t.Fatalf("cancel with no service = %d; want 404", code)
+	for _, enabled := range []bool{false, true} {
+		code, _ := h.doRaw("PUT", "/api/v1/ai-services/moose", map[string]any{"enabled": enabled})
+		if code != http.StatusMethodNotAllowed && code != http.StatusNotFound {
+			t.Fatalf("PUT enabled=%v = %d; want it gone", enabled, code)
+		}
 	}
 }
 
@@ -417,7 +343,7 @@ func TestAppConfigShowsTheMooseBindingAndItsError(t *testing.T) {
 		t.Fatalf("config = %d %s", code, raw)
 	}
 	b := cfg.AIBindings[0]
-	if !b.BoxAccount || !b.Mine || b.AccountLabel != "moose" || b.Message != "" {
+	if !b.BoxAccount || !b.Mine || b.AccountLabel != "Antler" || b.Message != "" {
 		t.Fatalf("binding = %+v", b)
 	}
 	if strings.Contains(string(raw), "msk_live") {
@@ -429,7 +355,7 @@ func TestAppConfigShowsTheMooseBindingAndItsError(t *testing.T) {
 	}
 	_, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
 	b = decodeRaw[AppConfigDTO](t, raw).AIBindings[0]
-	if !strings.Contains(b.Message, "payment") || !strings.HasPrefix(b.Message, "[placeholder]") {
+	if !strings.Contains(b.Message, "payment") || strings.Contains(b.Message, "[placeholder]") {
 		t.Fatalf("message = %q", b.Message)
 	}
 	if b.Code != inference.CodeBillingInactive || b.OpensAt != "" {

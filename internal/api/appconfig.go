@@ -208,7 +208,7 @@ func (s *Server) appAIBindings(caller auth.Identity, instanceID string) ([]AppAI
 		}
 		dto := AppAIBindingDTO{Slot: b.Slot, AccountID: b.AccountID, ProviderID: acct.ProviderID, Models: b.Models}
 		if acct.ID == store.BoxAIAccountID {
-			dto.BoxAccount, dto.Mine, dto.AccountLabel = true, true, acct.Label
+			dto.BoxAccount, dto.Mine, dto.AccountLabel = true, true, s.antlerLabel()
 			// A refusal for a used-up window that has opened since is stale: the
 			// next check will say what is true now, and until then nothing shows.
 			if k, err := s.store.GetInferenceKey(instanceID); err == nil && k.ErrorCode != "" &&

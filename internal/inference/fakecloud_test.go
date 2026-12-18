@@ -42,11 +42,14 @@ type fakeCloud struct {
 	mintCode      string //
 	revokeStatus  int    // answer this status to a revoke
 	onMint        func() // runs inside a mint, after the key exists
+	subBody       string // answer to a subscription read; empty answers 404
+	subStatus     int    // answer this status to a subscription read, with no body
 
 	// What the test reads back.
 	registerCalls int
 	signedCalls   []string // "METHOD path" of each verified signed request
 	mintBodies    []string
+	subCalls      int
 }
 
 func newFakeCloud(t *testing.T, boxID, user, pass string) *fakeCloud {
@@ -169,15 +172,20 @@ func (f *fakeCloud) signed(w http.ResponseWriter, r *http.Request) {
 	f.signedCalls = append(f.signedCalls, r.Method+" "+r.URL.RequestURI())
 
 	switch {
-	case r.Method == http.MethodPost && r.URL.Path == KeysPath:
-		f.mint(w, body)
-	case r.Method == http.MethodDelete && r.URL.Path == KeysPath:
-		if f.revokeStatus != 0 {
-			writeErr(w, f.revokeStatus, CodeUnavailable)
+	case r.Method == http.MethodGet && r.URL.Path == SubscriptionPath:
+		f.subCalls++
+		if f.subStatus != 0 {
+			writeErr(w, f.subStatus, CodeUnavailable)
 			return
 		}
-		f.live = map[string]bool{}
-		w.WriteHeader(http.StatusNoContent)
+		if f.subBody == "" {
+			writeErr(w, http.StatusNotFound, CodeBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, f.subBody)
+	case r.Method == http.MethodPost && r.URL.Path == KeysPath:
+		f.mint(w, body)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, KeysPath+"/"):
 		if f.revokeStatus != 0 {
 			writeErr(w, f.revokeStatus, CodeUnavailable)

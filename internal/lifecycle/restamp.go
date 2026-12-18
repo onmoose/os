@@ -104,20 +104,6 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 		}
 		return fmt.Errorf("persist config: %w", err)
 	}
-	// A cancel that landed while the key was being made has run its clear
-	// already, or will run it after this binding is written: the flag is set
-	// first. Reading it now, after the write, means one of the two sees the
-	// other. If this edit lost, undo it here, under the app's lock, for this
-	// app only: the other apps, and their restart, are the cancel's.
-	var cancelledErr error
-	if issued != nil && m.managed != nil && !m.managed.Available() {
-		m.managed.RevokeKey(ctx, issued.KeyID)
-		if err := m.clearInstanceManagedAI(id); err != nil {
-			return fmt.Errorf("undo the binding after a cancel: %w", err)
-		}
-		issued = nil
-		cancelledErr = ErrManagedAICancelled
-	}
 	if err := m.settleManagedKey(ctx, id, issued); err != nil {
 		return err
 	}
@@ -133,13 +119,13 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 	if inst.State != "running" {
 		slog.Info("app config updated (applies at next start)",
 			"instance_id", id, "name", inst.Name)
-		return cancelledErr
+		return nil
 	}
 	if err := m.recreateRunning(ctx, inst); err != nil {
 		return err
 	}
 	slog.Info("app config updated", "instance_id", id, "name", inst.Name)
-	return cancelledErr
+	return nil
 }
 
 // errBindingGone is the job error when an AI service account the save

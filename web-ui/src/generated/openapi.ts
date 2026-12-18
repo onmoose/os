@@ -64,10 +64,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether moose's AI can be used on this box, and which apps use it */
+        /** Whether Antler can be used on this box, whether the box needs a plan first, and which apps use it */
         get: operations["get-moose-ai"];
-        /** Turn moose's AI on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation) */
-        put: operations["set-moose-ai"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -496,6 +495,23 @@ export interface paths {
         };
         /** List users for the login picker (public; appliance only) */
         get: operations["auth-users"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a hosted box is paying for, as the control plane last answered (owner only) */
+        get: operations["get-billing"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1609,6 +1625,55 @@ export interface components {
             name?: string;
             url?: string;
         };
+        BillingAntlerDTO: {
+            description?: string;
+            /** Format: int64 */
+            level: number;
+            name: string;
+            price: components["schemas"]["PriceDTO"];
+            usage?: components["schemas"]["BillingUsageDTO"];
+        };
+        BillingBoxDTO: {
+            /** Format: int64 */
+            cpus: number;
+            /** Format: int64 */
+            disk_gb: number;
+            /** Format: int64 */
+            memory_gb: number;
+            name: string;
+            price: components["schemas"]["PriceDTO"];
+        };
+        BillingDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/BillingDTO.json
+             */
+            readonly $schema?: string;
+            antler?: components["schemas"]["BillingAntlerDTO"];
+            billed: boolean;
+            box?: components["schemas"]["BillingBoxDTO"];
+            extras: components["schemas"]["BillingExtraDTO"][] | null;
+            links: components["schemas"]["BillingLinksDTO"];
+            /** Format: int64 */
+            read_at: number;
+            stale: boolean;
+            unreachable: boolean;
+        };
+        BillingExtraDTO: {
+            kind: string;
+            name: string;
+            price: components["schemas"]["PriceDTO"];
+        };
+        BillingLinksDTO: {
+            change_antler?: string;
+            change_size?: string;
+        };
+        BillingUsageDTO: {
+            five_hours?: components["schemas"]["UsageWindowDTO"];
+            period?: components["schemas"]["UsageWindowDTO"];
+            week?: components["schemas"]["UsageWindowDTO"];
+        };
         Category: {
             id: string;
             label: string;
@@ -2331,15 +2396,6 @@ export interface components {
             used_by: components["schemas"]["AppUseDTO"][] | null;
             username: string;
         };
-        MooseAIBody: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/schemas/MooseAIBody.json
-             */
-            readonly $schema?: string;
-            enabled: boolean;
-        };
         MooseAIDTO: {
             /**
              * Format: uri
@@ -2347,19 +2403,13 @@ export interface components {
              * @example https://example.com/schemas/MooseAIDTO.json
              */
             readonly $schema?: string;
-            enabled: boolean;
+            change_plan_url?: string;
+            get_antler_url?: string;
+            needs_plan: boolean;
             offered: boolean;
+            plan_description?: string;
+            plan_name?: string;
             used_by: components["schemas"]["AppUseDTO"][] | null;
-        };
-        MooseAISetDTO: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/schemas/MooseAISetDTO.json
-             */
-            readonly $schema?: string;
-            enabled: boolean;
-            job_id?: string;
         };
         NotificationDTO: {
             action_label?: string;
@@ -2430,6 +2480,12 @@ export interface components {
              */
             readonly $schema?: string;
             permissions: components["schemas"]["CustomPermsOutput"];
+        };
+        PriceDTO: {
+            /** Format: int64 */
+            amount: number;
+            currency: string;
+            interval: string;
         };
         RecoverRequest: {
             /**
@@ -2773,6 +2829,11 @@ export interface components {
             readonly $schema?: string;
             version: string;
         };
+        UsageWindowDTO: {
+            opens_at?: string;
+            /** Format: double */
+            used_percent: number;
+        };
         UserDTO: {
             /**
              * Format: uri
@@ -3004,7 +3065,10 @@ export interface operations {
     };
     "get-moose-ai": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Read the subscription from the control plane first (rate limited). */
+                refresh?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3018,39 +3082,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MooseAIDTO"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "set-moose-ai": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MooseAIBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MooseAISetDTO"];
                 };
             };
             /** @description Error */
@@ -3990,6 +4021,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Auth-usersResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-billing": {
+        parameters: {
+            query?: {
+                /** @description Read the subscription from the control plane first (rate limited). */
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingDTO"];
                 };
             };
             /** @description Error */

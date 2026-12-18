@@ -25,7 +25,9 @@ const (
 	MetaSigningKey = "inference_signing_key"
 	// MetaRegistered is "true" once the box's public key is recorded.
 	MetaRegistered = "inference_registered"
-	// MetaCancelled is "true" while an admin has cancelled moose's access.
+	// MetaCancelled is the flag an earlier version set when an admin switched
+	// moose's access off. Nothing reads it now; New clears it once so a box that
+	// has it set is not left with Antler off.
 	MetaCancelled = "inference_cancelled"
 	// MetaPending is a JSON list of key ids that could not be revoked yet.
 	MetaPending = "inference_pending_revokes"
@@ -83,10 +85,11 @@ type Options struct {
 	Now  func() time.Time
 	Wait func(ctx context.Context, d time.Duration) error
 	Rand io.Reader
-	// OnRegistered runs once the box is registered (and at every start after
-	// that): it makes the box-level moose account. A failure is retried with the
-	// registration's backoff.
-	OnRegistered func() error
+	// OnPlan makes the box-level Antler account. It runs after a read of the
+	// subscription that shows a billed box with a plan, and again after every such
+	// read, so it must be safe to repeat. A failure is tried again at the next
+	// read.
+	OnPlan func() error
 }
 
 // Service is the box's relationship with the inference service. It is safe for
@@ -99,16 +102,24 @@ type Service struct {
 	http       Doer
 	now        func() time.Time
 	wait       func(ctx context.Context, d time.Duration) error
-	onReg      func() error
+	onPlan     func() error
 
 	// rereg is signalled when the service says it has no key for this box, so
 	// Run registers again.
 	rereg chan struct{}
 
-	mu         sync.Mutex // guards the three below, and the writes of meta
+	mu         sync.Mutex // guards the two below, and the writes of meta
 	registered bool
-	cancelled  bool
 	book       KeyBook
+
+	// refreshMu makes one read at a time; subMu guards the answer and the time
+	// of the last try (subscription.go).
+	refreshMu sync.Mutex
+	subMu     sync.Mutex
+	subState  SubscriptionState
+	lastTry   time.Time
+	// subFailure is the kind of the latest failed read, "" after a good one.
+	subFailure string
 }
 
 // New makes the service. It reads the signing key from the state, or makes and
@@ -129,7 +140,7 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{
 		boxID: o.BoxID, enrollment: o.Enrollment, meta: o.Meta, http: o.HTTP,
-		now: o.Now, wait: o.Wait, onReg: o.OnRegistered, rereg: make(chan struct{}, 1),
+		now: o.Now, wait: o.Wait, onPlan: o.OnPlan, rereg: make(chan struct{}, 1),
 		client: &Client{Origin: strings.TrimRight(o.Origin, "/"), BoxID: o.BoxID, Key: key, HTTP: o.HTTP, Now: o.Now, Rand: o.Rand},
 	}
 	if s.now == nil {
@@ -143,10 +154,14 @@ func New(o Options) (*Service, error) {
 	} else if ok && v == "true" {
 		s.registered = true
 	}
+	s.loadSubscription()
 	if v, ok, err := o.Meta.Get(MetaCancelled); err != nil {
 		return nil, fmt.Errorf("read cancel state: %w", err)
 	} else if ok && v == "true" {
-		s.cancelled = true
+		// Left by the switch that is gone. Antler is available whatever it says.
+		if err := s.setFlag(MetaCancelled, false); err != nil {
+			slog.Warn("inference: could not clear the old cancel flag", "err", err)
+		}
 	}
 	return s, nil
 }
@@ -200,19 +215,16 @@ func (s *Service) Client() *Client { return s.client }
 type Status struct {
 	// Registered is whether the service holds the box's key.
 	Registered bool
-	// Cancelled is whether an admin cancelled moose's access.
-	Cancelled bool
 }
 
-// Available is whether apps can be bound to moose: registered, and not
-// cancelled.
-func (s Status) Available() bool { return s.Registered && !s.Cancelled }
+// Available is whether apps can be bound to moose: the box is registered.
+func (s Status) Available() bool { return s.Registered }
 
 // Status reports the current state.
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Status{Registered: s.registered, Cancelled: s.cancelled}
+	return Status{Registered: s.registered}
 }
 
 // SetKeyBook gives the service the keys it checks. Until it is set the check does
@@ -230,18 +242,6 @@ func (s *Service) setFlag(key string, on bool) error {
 		v = "true"
 	}
 	return s.meta.Set(key, v)
-}
-
-// SetCancelled records that an admin cancelled moose's access, or turned it
-// back on. The flag is kept across restarts.
-func (s *Service) SetCancelled(on bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.setFlag(MetaCancelled, on); err != nil {
-		return fmt.Errorf("record the access setting: %w", err)
-	}
-	s.cancelled = on
-	return nil
 }
 
 // registrationBackoff is the wait before the nth try after a failure: ten
@@ -361,21 +361,10 @@ func (s *Service) RegisterUntilDone(ctx context.Context) {
 	}
 }
 
-// ErrCancelled is returned when a key is asked for while an admin has cancelled
-// moose's access.
-var ErrCancelled = errors.New("moose's AI access is cancelled")
-
 // IssueKey asks for a key for an app instance. A box that is not registered gets
-// ErrNotRegistered without a call, and one whose access is cancelled gets
-// ErrCancelled. The flag is read again once the key exists: a cancel that landed
-// during the call has already revoked every key it knew of, so the new one is
-// revoked here and never handed out.
+// ErrNotRegistered without a call.
 func (s *Service) IssueKey(ctx context.Context, instanceID string) (Issued, error) {
-	st := s.Status()
-	if st.Cancelled {
-		return Issued{}, ErrCancelled
-	}
-	if !st.Registered {
+	if !s.Status().Registered {
 		return Issued{}, ErrNotRegistered
 	}
 	k, err := s.client.MintKey(ctx, instanceID)
@@ -384,16 +373,9 @@ func (s *Service) IssueKey(ctx context.Context, instanceID string) (Issued, erro
 		slog.Warn("inference: key request failed", "instance_id", instanceID, "err", err)
 		return Issued{}, err
 	}
-	if s.Status().Cancelled {
-		s.RevokeKey(ctx, k.KeyID)
-		return Issued{}, ErrCancelled
-	}
 	slog.Info("inference: key issued", "instance_id", instanceID)
 	return k, nil
 }
-
-// Available is whether moose's AI can be bound now.
-func (s *Service) Available() bool { return s.Status().Available() }
 
 // RevokeKey revokes one key. A key the service does not know counts as revoked.
 // A failure that asking again may fix (no answer, a server fault) puts the key on
@@ -415,25 +397,6 @@ func (s *Service) RevokeKey(ctx context.Context, keyID string) {
 		return
 	}
 	slog.Error("inference: key revoke refused", "key_id", keyID, "err", err)
-}
-
-// RevokeAll revokes every key of the box. It is the cancel of moose's access, so
-// a failure is returned and the caller stops. The retry list is emptied too: all
-// its keys are revoked by this call.
-func (s *Service) RevokeAll(ctx context.Context) error {
-	if !s.Status().Registered {
-		return nil
-	}
-	if err := s.client.RevokeAll(ctx); err != nil {
-		s.noteCallError(err)
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.meta.Set(MetaPending, "[]"); err != nil {
-		slog.Warn("inference: clear the revoke retry list failed", "err", err)
-	}
-	return nil
 }
 
 func (s *Service) pending() ([]string, error) {
@@ -522,11 +485,12 @@ const (
 	retryEvery = time.Minute
 )
 
-// Run registers the box, makes the moose account, then keeps the revoke retries
-// and the key check going until ctx ends. It blocks, so the brain runs it in its
+// Run registers the box, reads its subscription (which makes the Antler account
+// when the box has a plan), then keeps the revoke retries, the key check and the
+// subscription read going until ctx ends. It blocks, so the brain runs it in its
 // own goroutine.
 func (s *Service) Run(ctx context.Context) {
-	s.registerAndMakeAccount(ctx)
+	s.registerAndRead(ctx)
 	retry := time.NewTicker(retryEvery)
 	defer retry.Stop()
 	nextCheck := s.now().Add(firstCheck)
@@ -535,31 +499,27 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.rereg:
-			s.registerAndMakeAccount(ctx)
+			s.registerAndRead(ctx)
 			continue
 		case <-retry.C:
 		}
 		s.RetryRevokes(ctx)
 		if !s.now().Before(nextCheck) {
+			s.RefreshSubscription(ctx)
 			s.CheckKeys(ctx)
 			nextCheck = s.now().Add(checkEvery)
 		}
 	}
 }
 
-// registerAndMakeAccount registers the box until it is, then makes the moose
-// account. It runs at start, and again when the service loses the box's key.
-func (s *Service) registerAndMakeAccount(ctx context.Context) {
+// registerAndRead registers the box until it is, then reads its subscription
+// once. It runs at start, and again when the service loses the box's key. A read
+// that fails is not retried here: the check below reads again, and a page that
+// is open asks sooner.
+func (s *Service) registerAndRead(ctx context.Context) {
 	s.RegisterUntilDone(ctx)
-	for attempt := 0; ctx.Err() == nil && s.Status().Registered && s.onReg != nil; attempt++ {
-		err := s.onReg()
-		if err == nil {
-			return
-		}
-		slog.Error("inference: make the moose account failed; will try again", "err", err)
-		if s.wait(ctx, registrationBackoff(attempt)) != nil {
-			return
-		}
+	if ctx.Err() == nil && s.Status().Registered {
+		s.RefreshSubscription(ctx)
 	}
 }
 
@@ -567,7 +527,7 @@ func (s *Service) registerAndMakeAccount(ctx context.Context) {
 // on what it learns. The box cannot see what its apps send, so this is where it
 // learns that a key was revoked (for example on a box restored from a backup
 // after its keys were revoked): a key that the gateway names revoked gets a new
-// key and a restart, unless moose's access is cancelled. Any other error the
+// key and a restart. Any other error the
 // gateway gives is kept for the app's AI state, and a good answer clears it.
 // A gateway that cannot be reached changes nothing.
 func (s *Service) CheckKeys(ctx context.Context) {
@@ -598,15 +558,14 @@ func (s *Service) CheckKeys(ctx context.Context) {
 }
 
 // KeyRevoked is the re-request rule: the gateway said an app's key was revoked,
-// so the app gets a new key and a restart, unless an admin cancelled moose's
-// access, in which case nothing is done. A failed re-request keeps its error code
+// so the app gets a new key and a restart. A failed re-request keeps its error code
 // for the app's AI state. keyID is the key found revoked; an app that holds
 // another key by the time this runs keeps it.
 func (s *Service) KeyRevoked(ctx context.Context, instanceID, keyID string) {
 	s.mu.Lock()
-	book, cancelled := s.book, s.cancelled
+	book := s.book
 	s.mu.Unlock()
-	if cancelled || book == nil {
+	if book == nil {
 		return
 	}
 	if err := book.Reissue(ctx, instanceID, keyID); err != nil {

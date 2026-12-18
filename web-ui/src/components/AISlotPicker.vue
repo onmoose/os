@@ -18,6 +18,12 @@
 // one per slot. A compatible slot holds one provider, so saving a second one
 // there replaces the first, and the editor says so before it happens.
 //
+// Antler, the box's own AI, is listed first on a hosted box that is billed. With a
+// plan it is an account like the others (the box-level one, nothing to add).
+// Without one, picking it opens a small panel instead of the editor: the owner
+// gets a button to the plan page, anyone else is told to ask the owner, and the
+// panel waits for the plan (AntlerPanel.vue).
+//
 // Adding an account needs no password re-prompt, like an email account. The
 // account belongs to the user who adds it, and the list shows only their own.
 import { computed, ref, watch } from "vue";
@@ -26,7 +32,11 @@ import { Bot, ExternalLink, KeyRound, Plus, Server } from "lucide-vue-next";
 import { api, ApiError, type AIAccount, type AIAccountBody, type AIProvider } from "../api";
 import Button from "./ui/Button.vue";
 import OptionCards, { type Option } from "./install/OptionCards.vue";
+import { useMooseAI } from "../useAntler";
+import AntlerPanel from "./AntlerPanel.vue";
 import {
+  ANTLER_ID,
+  withAntler,
   withOther,
   findProvider,
   isOther,
@@ -59,12 +69,19 @@ const accountsQuery = useQuery({
 });
 const accounts = computed(() => accountsQuery.data.value?.accounts ?? []);
 
+// The providers as this box offers them: Antler first, and only while it can be
+// used or needs a plan.
+const { moose } = useMooseAI();
+const providers = computed(() =>
+  withAntler(props.providers, accountsQuery.data.value?.accounts ?? undefined, moose.value?.needs_plan === true),
+);
+
 // Only providers this app can use get a tile, in the catalog's order, with
 // Other last.
-const offered = computed(() => withOther(props.providers).filter((p) => slotFor(p, props.slots)));
+const offered = computed(() => withOther(providers.value).filter((p) => slotFor(p, props.slots)));
 
 function providerOf(id: string): AIProvider | undefined {
-  return findProvider(props.providers, id);
+  return findProvider(providers.value, id);
 }
 
 // ── Logos ───────────────────────────────────────────────────────────────────
@@ -156,6 +173,8 @@ function pick(id: string) {
 // user may well have accounts, so the form waits (they can still open it).
 function openAddIfNone() {
   if (!editing.value || !accountsQuery.isSuccess.value) return;
+  // Antler has no key to add.
+  if (editing.value.provider.id === ANTLER_ID) return;
   // A form already open keeps what the user typed in it.
   if (editingAccounts.value.length === 0) {
     if (!adding.value) startAdd(editing.value.provider);
@@ -222,6 +241,26 @@ function remove() {
   editing.value = null;
   cancelAdd();
 }
+
+// ── Antler without a plan ──
+// The editor of Antler gives way to the panel until the box-level account
+// exists. When the panel says the plan is there, the accounts have been read
+// again, and the sole account is picked as the list's arrival does.
+const antlerNeedsPlan = computed(
+  () =>
+    editing.value?.provider.id === ANTLER_ID &&
+    accountsQuery.isSuccess.value &&
+    !accounts.value.some((a) => a.box_account),
+);
+// The panel unmounts when the account appears, so the picker watches for that
+// itself rather than waiting for an event from the panel.
+watch(antlerNeedsPlan, (needs, was) => {
+  // Only when the plan arrived: the condition also turns false when the user
+  // leaves the panel for another provider, which must not fill that one.
+  if (!was || needs || editing.value?.provider.id !== ANTLER_ID) return;
+  const d = editing.value?.draft;
+  if (d && !d.accountId && editingAccounts.value.length === 1) d.accountId = editingAccounts.value[0]?.id ?? "";
+});
 
 // ── Account picker ──────────────────────────────────────────────────────────
 const editingAccounts = computed(() =>
@@ -421,8 +460,13 @@ const inputClass =
         {{ appName }} takes only one provider of this kind. Saving replaces {{ replaces }}.
       </p>
 
+      <AntlerPanel v-if="antlerNeedsPlan" />
+      <div v-if="antlerNeedsPlan" class="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" @click="editing = null; cancelAdd()">Cancel</Button>
+      </div>
+
       <!-- Which account. -->
-      <div class="space-y-2">
+      <div v-else class="space-y-2">
         <p class="text-sm/6 font-medium text-foreground">Account</p>
         <p v-if="foreign(editing.draft.accountId)" class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
           {{ appName }} uses someone else's account here. Pick one of yours to replace it.
@@ -449,7 +493,7 @@ const inputClass =
               <KeyRound class="size-5 stroke-[1.5]" aria-hidden="true" />
             </span>
           </template>
-          <template v-if="!adding" #extra>
+          <template v-if="!adding && editing.provider.id !== ANTLER_ID" #extra>
             <button
               type="button"
               class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-4 py-3.5 text-left hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -541,7 +585,7 @@ const inputClass =
       </div>
 
       <!-- Models, one picker per model setting the app declares. -->
-      <div v-for="m in editing.slot.models" :key="m.key" class="space-y-2">
+      <div v-for="m in antlerNeedsPlan ? [] : editing.slot.models" :key="m.key" class="space-y-2">
         <p class="text-sm/6 font-medium text-foreground">
           {{ m.field.title }}
           <span v-if="m.multiple" class="font-normal text-muted-foreground"> (pick one or more)</span>
@@ -578,7 +622,7 @@ const inputClass =
         <p v-if="problemOf(m) && editing.draft.accountId" class="text-sm text-muted-foreground">{{ problemOf(m) }}</p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-if="!antlerNeedsPlan" class="flex flex-wrap items-center gap-2">
         <Button size="sm" :disabled="!canSave" @click="save">{{ isAdded ? "Save" : "Add" }}</Button>
         <Button v-if="isAdded" size="sm" variant="secondary" @click="remove">Remove</Button>
         <Button size="sm" variant="ghost" @click="editing = null; cancelAdd()">Cancel</Button>
