@@ -304,6 +304,17 @@ func TestUnbilledBoxKeepsAnExistingAntlerBindingButRefusesANewOne(t *testing.T) 
 	if code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "no such AI account") {
 		t.Fatalf("new binding = %d %s", code, raw)
 	}
+
+	// A slot given twice is refused whichever entry comes first, the kept Antler
+	// binding included.
+	keep := map[string]any{"slot": "ai.openai_compatible", "account_id": store.BoxAIAccountID}
+	other := map[string]any{"slot": "ai.openai_compatible", "account_id": work.ID}
+	for _, pair := range [][]map[string]any{{keep, other}, {other, keep}} {
+		code, raw = h.doRaw("PUT", "/api/v1/apps/i_ai/config", map[string]any{"ai_bindings": pair})
+		if code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "more than once") {
+			t.Fatalf("slot twice %v = %d %s", pair, code, raw)
+		}
+	}
 }
 
 // There is no box-wide switch: an app picks Antler for itself.

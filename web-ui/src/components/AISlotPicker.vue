@@ -255,7 +255,9 @@ const antlerNeedsPlan = computed(
 // The panel unmounts when the account appears, so the picker watches for that
 // itself rather than waiting for an event from the panel.
 watch(antlerNeedsPlan, (needs, was) => {
-  if (!was || needs) return;
+  // Only when the plan arrived: the condition also turns false when the user
+  // leaves the panel for another provider, which must not fill that one.
+  if (!was || needs || editing.value?.provider.id !== ANTLER_ID) return;
   const d = editing.value?.draft;
   if (d && !d.accountId && editingAccounts.value.length === 1) d.accountId = editingAccounts.value[0]?.id ?? "";
 });
