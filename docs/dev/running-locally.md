@@ -200,6 +200,32 @@ make dev-login        # in a second terminal: prints a one-time sign-in URL
 - **A fake home.** The fake host-agent hands out `.dev/state-hosted/home` as every user's home (`MOOSE_DEV_HOME`), so a terminal app's Projects folder is there, never in your real home.
 - **Its own state.** The state dir is `.dev/state-hosted`, apart from the appliance one. The brain freezes the box id on first boot, so to change `BOX=` or start over, run `make clean HOSTED=1`.
 
+#### A local control plane
+
+A hosted dev box can register for moose AI with a control plane running on your machine. The control plane writes one file, `.dev/hosted-cloud.json` (mode `0600`; `HOSTED_CLOUD=<path>` names another), with the seed's own field names (`update_target_url` is the full update-target URL, copied into the seed unchanged):
+
+```json
+{"box_id": "devbox", "update_target_url": "http://127.0.0.1:<port>/api/updates/target", "enrollment": {"subdomain": "...", "username": "...", "password": "..."}}
+```
+
+Without the file, nothing changes, and when the file is removed later the seed goes back to the plain form and the box's stored enrollment is cleared. With it, `make dev HOSTED=1`:
+
+- **Writes the seed from it.** The seed gets `update_target_url` and the enrollment credentials, beside the box id and the sign-in key. Every start compares the seed with the file and rewrites it when they differ, so a restarted control plane is picked up. A `box_id` that is not the dev box's (`BOX=`) stops the run with a message. Keep the file out of version control: `.dev/` already is.
+- **Keeps the stored state in step.** The brain keeps the enrollment it read from the first seed, so when the seed's credentials change the dev run updates the stored copy, and it always clears the brain's note that it registered. The brain then registers again at its start, which the control plane accepts when it already holds the box's key. That is why either side can restart in any order. The one case it cannot settle: the dev state was wiped (`make clean HOSTED=1`) while the control plane still holds the old key. The box has a new key, so reset the box's registration on the control plane and start `make dev HOSTED=1` again.
+- **Adds a moose AI provider.** The published catalog does not list a `moose` provider yet, so `MOOSE_DEV_AI_PROVIDERS` (set to `dev/moose-ai-provider.json` unless you set it) puts that entry in front of the catalog's providers, and moose AI can be picked in an app's AI setup. Nothing on a box sets it.
+- **Prints what it found, once, when the brain is up**, in lines marked `[hosted]`:
+
+```
+[hosted] control plane: http://127.0.0.1:<port>
+[hosted] registration: yes
+[hosted] AI: works (1 models: <model>)
+[hosted] sign in: http://devbox.onmoose.io/_moose/sso?token=...
+```
+
+  When the box did not register, the second line says why (the control plane does not answer, it holds another key for the box, or it has no key and the brain's own attempt failed; the `[brain]` lines show that attempt) and the AI line says it was not checked. The AI check asks for a key the way the brain does, lists the gateway's models with it (no model is called, nothing is used) and revokes the key. A refusal from the control plane or the gateway is printed with its code, such as `antler_required`. `make dev-login` still prints a new sign-in URL whenever you want one.
+
+The dev stack never acts on the URL beyond asking for AI keys: the fake host-agent reports a fixed update state and never fetches the update target, so nothing is pulled or recreated. The dev Caddy never orders a certificate (`MOOSE_DEV_PLAIN_HTTP` turns the wildcard TLS setup off), so the enrollment credentials are not used against any ACME or acme-dns service.
+
 ## How the pieces talk
 
 ```
