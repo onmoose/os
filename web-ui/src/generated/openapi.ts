@@ -57,6 +57,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-services/moose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether moose's AI can be used on this box, and which apps use it */
+        get: operations["get-moose-ai"];
+        /** Turn moose's AI on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation) */
+        put: operations["set-moose-ai"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps": {
         parameters: {
             query?: never;
@@ -1301,6 +1319,7 @@ export interface components {
              */
             readonly $schema?: string;
             base_url: string;
+            box_account: boolean;
             /** Format: int64 */
             created_at: number;
             id: string;
@@ -1322,6 +1341,7 @@ export interface components {
              */
             readonly $schema?: string;
             base_url: string;
+            box_account: boolean;
             /** Format: int64 */
             created_at: number;
             id: string;
@@ -1386,10 +1406,14 @@ export interface components {
         AppAIBindingDTO: {
             account_id: string;
             account_label?: string;
+            box_account?: boolean;
+            code?: string;
+            message?: string;
             mine: boolean;
             models?: {
                 [key: string]: string[] | null;
             };
+            opens_at?: string;
             provider_id: string;
             slot: string;
         };
@@ -2307,6 +2331,36 @@ export interface components {
             used_by: components["schemas"]["AppUseDTO"][] | null;
             username: string;
         };
+        MooseAIBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/MooseAIBody.json
+             */
+            readonly $schema?: string;
+            enabled: boolean;
+        };
+        MooseAIDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/MooseAIDTO.json
+             */
+            readonly $schema?: string;
+            enabled: boolean;
+            offered: boolean;
+            used_by: components["schemas"]["AppUseDTO"][] | null;
+        };
+        MooseAISetDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/MooseAISetDTO.json
+             */
+            readonly $schema?: string;
+            enabled: boolean;
+            job_id?: string;
+        };
         NotificationDTO: {
             action_label?: string;
             action_route?: string;
@@ -2935,6 +2989,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiProvidersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-moose-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooseAIDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-moose-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MooseAIBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MooseAISetDTO"];
                 };
             };
             /** @description Error */

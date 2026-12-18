@@ -42,6 +42,8 @@ components:
           type: string
         base_url:
           type: string
+        box_account:
+          type: boolean
         created_at:
           format: int64
           type: integer
@@ -80,6 +82,7 @@ components:
         - created_at
         - updated_at
         - used_by
+        - box_account
       type: object
     AIAccountSavedDTO:
       additionalProperties: false
@@ -93,6 +96,8 @@ components:
           type: string
         base_url:
           type: string
+        box_account:
+          type: boolean
         created_at:
           format: int64
           type: integer
@@ -133,6 +138,7 @@ components:
         - created_at
         - updated_at
         - used_by
+        - box_account
       type: object
     AIBindingBody:
       additionalProperties: false
@@ -267,6 +273,12 @@ components:
           type: string
         account_label:
           type: string
+        box_account:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
         mine:
           type: boolean
         models:
@@ -277,6 +289,8 @@ components:
               - array
               - "null"
           type: object
+        opens_at:
+          type: string
         provider_id:
           type: string
         slot:
@@ -2432,6 +2446,63 @@ components:
         - created_at
         - used_by
       type: object
+    MooseAIBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MooseAIBody.json
+          format: uri
+          readOnly: true
+          type: string
+        enabled:
+          type: boolean
+      required:
+        - enabled
+      type: object
+    MooseAIDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MooseAIDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        enabled:
+          type: boolean
+        offered:
+          type: boolean
+        used_by:
+          items:
+            $ref: "#/components/schemas/AppUseDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - offered
+        - enabled
+        - used_by
+      type: object
+    MooseAISetDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MooseAISetDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        enabled:
+          type: boolean
+        job_id:
+          type: string
+      required:
+        - enabled
+      type: object
     NotificationDTO:
       additionalProperties: false
       properties:
@@ -3448,6 +3519,45 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: AI providers and their models, in display order
+  /api/v1/ai-services/moose:
+    get:
+      operationId: get-moose-ai
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MooseAIDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Whether moose's AI can be used on this box, and which apps use it
+    put:
+      operationId: set-moose-ai
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MooseAIBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MooseAISetDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Turn moose's AI on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation)"
   /api/v1/apps:
     get:
       operationId: list-apps

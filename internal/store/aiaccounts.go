@@ -8,10 +8,12 @@ package store
 // (instance_ai_bindings, below).
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -39,10 +41,18 @@ type AIAccount struct {
 	UpdatedAt time.Time
 }
 
-// aiAccountsDDL creates the ai_accounts table.
+// BoxAIAccountID is the id of the box-level moose account (inference.go). It is
+// the one account no user owns: the brain makes it, every user can bind apps to
+// it, and no user can edit or delete it.
+const BoxAIAccountID = "moose"
+
+// aiAccountsDDL creates the ai_accounts table, named name so the rebuild below
+// can make the new form beside the old one.
 //
 // owner_user_id: the user who added the account. Deleting the user deletes
-// their accounts.
+// their accounts. NULL for the box-level account (BoxAIAccountID), which no
+// user owns. The column was NOT NULL before the box-level account existed;
+// migrateAIAccountOwners relaxes it on an older box.
 //
 // Labels are unique per owner, not per box, the same as email accounts.
 //
@@ -54,9 +64,10 @@ type AIAccount struct {
 //
 // models is a JSON object from model type to model ids, never NULL: '{}' when
 // the account has none (every listed-provider account).
-const aiAccountsDDL = `CREATE TABLE IF NOT EXISTS ai_accounts (
+func aiAccountsDDL(name string) string {
+	return `CREATE TABLE IF NOT EXISTS ` + name + ` (
 	id            TEXT    PRIMARY KEY,
-	owner_user_id TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	owner_user_id TEXT    REFERENCES users(id) ON DELETE CASCADE,
 	provider_id   TEXT    NOT NULL,
 	label         TEXT    NOT NULL,
 	api_key       TEXT    NOT NULL DEFAULT '',
@@ -66,8 +77,14 @@ const aiAccountsDDL = `CREATE TABLE IF NOT EXISTS ai_accounts (
 	updated_at    INTEGER NOT NULL,
 	UNIQUE (owner_user_id, label)
 )`
+}
 
-const aiAccountCols = `id, owner_user_id, provider_id, label, api_key, base_url, models, created_at, updated_at`
+// aiAccountCols is the column list of a read: a box-level account reads back
+// with an empty owner. aiAccountInsertCols is the list a write names.
+const (
+	aiAccountCols       = `id, COALESCE(owner_user_id, ''), provider_id, label, api_key, base_url, models, created_at, updated_at`
+	aiAccountInsertCols = `id, owner_user_id, provider_id, label, api_key, base_url, models, created_at, updated_at`
+)
 
 // encodeAccountModels is the stored form of an account's models.
 func encodeAccountModels(m map[string][]string) (string, error) {
@@ -96,7 +113,7 @@ func (s *Store) CreateAIAccount(a AIAccount) error {
 		return err
 	}
 	_, err = s.db.Exec(
-		`INSERT INTO ai_accounts (`+aiAccountCols+`) VALUES (?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO ai_accounts (`+aiAccountInsertCols+`) VALUES (?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.OwnerUserID, a.ProviderID, a.Label, a.APIKey, a.BaseURL, models, a.CreatedAt.Unix(), a.UpdatedAt.Unix())
 	if err != nil && isUniqueErr(err) {
 		return ErrConflict
@@ -761,4 +778,146 @@ func (s *Store) accountUsage(query string, args ...any) (map[string][]AppUse, er
 		out[account] = append(out[account], u)
 	}
 	return out, rows.Err()
+}
+
+// ownerColumnNotNull reports whether ai_accounts.owner_user_id still has the
+// NOT NULL of a box from before the box-level account.
+func (s *Store) ownerColumnNotNull() (bool, error) {
+	rows, err := s.db.Query(`PRAGMA table_info(ai_accounts)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == "owner_user_id" {
+			return notnull == 1, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// migrateAIAccountOwners rebuilds ai_accounts on a box that made the owner
+// column NOT NULL, so the box-level account can have no owner. SQLite cannot
+// drop a NOT NULL in place, so the table is copied into the new form, the same
+// way migrateMailProviderOwners does it. Every row, its id and its bindings
+// are kept as they are. A box that already has the new form returns at once.
+func (s *Store) migrateAIAccountOwners() error {
+	notNull, err := s.ownerColumnNotNull()
+	if err != nil || !notNull {
+		return err
+	}
+	ctx := context.Background()
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// With foreign keys on, dropping the old table would delete the bindings
+	// that reference it. They are checked by hand below instead.
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
+		return err
+	}
+	defer func() {
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=ON`); err != nil {
+			slog.Error("re-enable foreign keys after the ai_accounts rebuild failed", "err", err)
+		}
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, aiAccountsDDL("ai_accounts_new")); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ai_accounts_new (`+aiAccountInsertCols+`)
+		SELECT `+aiAccountInsertCols+` FROM ai_accounts`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TABLE ai_accounts`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE ai_accounts_new RENAME TO ai_accounts`); err != nil {
+		return err
+	}
+	for _, table := range []string{"ai_accounts", "instance_ai_bindings"} {
+		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check(`+table+`)`)
+		if err != nil {
+			return err
+		}
+		bad := rows.Next()
+		rows.Close()
+		if bad {
+			return fmt.Errorf("%s has a broken foreign key after the ai_accounts rebuild", table)
+		}
+	}
+	return tx.Commit()
+}
+
+// EnsureBoxAIAccount makes the box-level account if it is not there yet. It has
+// no owner and no key. A second call changes nothing. The caller sets the id,
+// provider, label and times.
+func (s *Store) EnsureBoxAIAccount(a AIAccount) error {
+	_, err := s.db.Exec(
+		`INSERT OR IGNORE INTO ai_accounts (`+aiAccountInsertCols+`) VALUES (?,NULL,?,?,'','','{}',?,?)`,
+		a.ID, a.ProviderID, a.Label, a.CreatedAt.Unix(), a.UpdatedAt.Unix())
+	return err
+}
+
+// ClearAIAccountBindings removes every binding to accountID and, in the same
+// transaction, the config values those bindings gave each app and the app's
+// inference key row. It is the cancel of a box-level account: the account
+// stays, so it can be bound again. slotFields works as in
+// DeleteAIAccountAndValues. It returns the ids of the apps it changed, each
+// once, for the job that rewrites and restarts them.
+func (s *Store) ClearAIAccountBindings(accountID string, slotFields func(instanceID, slot string) ([]string, error)) ([]string, error) {
+	return s.clearAccountBindings(accountID, "", slotFields)
+}
+
+// ClearInstanceAIAccountBindings is ClearAIAccountBindings for one app: only
+// instanceID's bindings to accountID, their values and its key row go. Every
+// other app's bindings are left alone. It reports whether the app had any.
+func (s *Store) ClearInstanceAIAccountBindings(instanceID, accountID string, slotFields func(instanceID, slot string) ([]string, error)) (bool, error) {
+	ids, err := s.clearAccountBindings(accountID, instanceID, slotFields)
+	return len(ids) > 0, err
+}
+
+// clearAccountBindings clears the bindings to accountID, of every app when
+// instanceID is empty, else of that app only.
+func (s *Store) clearAccountBindings(accountID, instanceID string, slotFields func(instanceID, slot string) ([]string, error)) ([]string, error) {
+	where, args := `WHERE account_id=?`, []any{accountID}
+	if instanceID != "" {
+		where, args = `WHERE account_id=? AND instance_id=?`, []any{accountID, instanceID}
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	bs, err := scanAIBindings(tx, `SELECT instance_id, slot, account_id, models, envs FROM instance_ai_bindings `+where+` ORDER BY instance_id, slot`, args...)
+	if err != nil {
+		return nil, err
+	}
+	ids, _, err := clearBindingValues(tx, bs, slotFields)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`DELETE FROM instance_ai_bindings `+where, args...); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(`DELETE FROM instance_inference_keys WHERE instance_id=?`, id); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
