@@ -17,7 +17,7 @@
 // instead, because the apps' slots may not fit the other provider.
 import { computed, ref } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { ArrowLeft, Plus } from "lucide-vue-next";
+import { ArrowLeft, ExternalLink, Plus } from "lucide-vue-next";
 import {
   api,
   appNames,
@@ -27,14 +27,13 @@ import {
   type AIAccountBody,
   type AIAccountSaved,
   type AIProvider,
-  type MooseAISet,
 } from "@/api";
-import { useAuth } from "@/auth";
 import { useMooseAI } from "@/useAntler";
 import { withElevation } from "@/elevate";
 import { ANTLER_ID, COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
 import { errorMessage, fieldClass } from "@/mailProviderForm";
 import Button from "@/components/ui/Button.vue";
+import AIAccountUsage from "@/components/AIAccountUsage.vue";
 import AIProviderLogo from "@/components/AIProviderLogo.vue";
 import AIKeyForm from "@/components/install/AIKeyForm.vue";
 import ServiceGrid from "@/components/install/ServiceGrid.vue";
@@ -225,33 +224,9 @@ const remove = useMutation({
 
 // ── Antler ──────────────────────────────────────────────────────────────────
 // A hosted box with a plan has Antler, its own AI (the API and the code call it
-// moose). Every user can pick it for an app. An admin can cancel it, behind the
-// password re-prompt: every app's key is revoked, the apps lose it and restart,
-// and they show "needs setup". Turning it on again only makes it pickable; the
-// apps are set up again by hand.
-const { currentUser } = useAuth();
-const isAdmin = computed(() => currentUser.value?.role === "admin");
+// moose). The card lists the apps that use it; each app picks it, or another
+// service, in its own settings.
 const { moose } = useMooseAI();
-const confirmCancel = ref(false);
-const mooseError = ref("");
-const mooseNotice = ref("");
-
-const setMoose = useMutation({
-  mutationFn: (enabled: boolean) =>
-    enabled
-      ? api.put<MooseAISet>("/ai-services/moose", { enabled })
-      : withElevation(() => api.put<MooseAISet>("/ai-services/moose", { enabled })),
-  onSuccess: (done) => {
-    mooseError.value = "";
-    confirmCancel.value = false;
-    qc.invalidateQueries({ queryKey: ["moose-ai"] });
-    qc.invalidateQueries({ queryKey: ["ai-accounts"] });
-    if (done.job_id) {
-      void followJob(done.job_id, moose.value?.used_by?.length ?? 0, (msg) => (mooseNotice.value = msg));
-    }
-  },
-  onError: (e) => (mooseError.value = errorMessage(e)),
-});
 
 function fid(name: string, id = ""): string {
   return `llm-${name}${id ? `-${id}` : ""}`;
@@ -271,44 +246,28 @@ function fid(name: string, id = ""): string {
 
     <p v-if="pageNotice" class="text-sm text-muted-foreground">{{ pageNotice }}</p>
 
-    <!-- Antler: the box's own account. Admins can cancel it. -->
+    <!-- Antler: the box's own account, drawn like the others. An app picks it
+         in its own settings. -->
     <section v-if="moose?.offered" class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div class="flex flex-wrap items-center gap-3">
+        <AIProviderLogo :provider="findProvider(providers, ANTLER_ID)" />
         <div class="min-w-0 flex-1">
           <div class="text-sm font-medium">{{ moose.plan_name || "Antler" }}</div>
-          <div class="text-xs text-muted-foreground">
-            {{ moose.enabled ? "On" : "Cancelled" }} ·
-            {{ moose.used_by?.length ? `Used by ${appNames(moose.used_by)}` : "No app uses it yet" }}
-          </div>
+          <div v-if="moose.plan_description" class="text-xs text-muted-foreground">{{ moose.plan_description }}</div>
         </div>
-        <template v-if="isAdmin">
-          <Button v-if="moose.enabled" variant="secondary" size="sm" @click="confirmCancel = !confirmCancel">
-            Cancel access
-          </Button>
-          <Button v-else size="sm" :disabled="setMoose.isPending.value" @click="setMoose.mutate(true)">Turn on</Button>
-        </template>
-      </div>
-      <div
-        v-if="confirmCancel"
-        class="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
-      >
-        <span class="text-sm">
-          Cancel Antler?
-          <template v-if="moose.used_by?.length">{{ appNames(moose.used_by) }} will lose it and restart.</template>
-        </span>
         <Button
+          v-if="moose.change_plan_url"
+          as="a"
           variant="secondary"
           size="sm"
-          class="border-destructive text-destructive hover:bg-destructive/10"
-          :disabled="setMoose.isPending.value"
-          @click="setMoose.mutate(false)"
+          :href="moose.change_plan_url"
+          target="_blank"
+          rel="noopener noreferrer"
         >
-          Cancel access
+          Change plan <ExternalLink class="size-3.5" aria-hidden="true" />
         </Button>
-        <Button variant="ghost" size="sm" @click="confirmCancel = false">Keep</Button>
       </div>
-      <p v-if="mooseNotice" class="text-xs text-muted-foreground">{{ mooseNotice }}</p>
-      <p v-if="mooseError" class="text-xs text-destructive">{{ mooseError }}</p>
+      <AIAccountUsage :used-by="moose.used_by" />
     </section>
 
     <!-- Add: the service grid, then the key form, as in the install flow. -->
@@ -379,9 +338,6 @@ function fid(name: string, id = ""): string {
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium">{{ a.label }}</div>
               <div class="truncate text-xs text-muted-foreground">{{ detailLine(a) }}</div>
-              <div class="text-xs text-muted-foreground">
-                {{ a.used_by?.length ? `Used by ${appNames(a.used_by)}` : "No app uses it yet" }}
-              </div>
             </div>
             <Button variant="secondary" size="sm" @click="startEdit(a)">Edit</Button>
             <Button
@@ -465,6 +421,8 @@ function fid(name: string, id = ""): string {
               <Button variant="ghost" @click="editFor = null">Cancel</Button>
             </div>
           </div>
+
+          <AIAccountUsage :used-by="a.used_by" />
 
           <p v-if="rowNotice[a.id]" class="text-xs text-muted-foreground">{{ rowNotice[a.id] }}</p>
           <p v-if="rowError[a.id]" class="text-xs text-destructive">{{ rowError[a.id] }}</p>

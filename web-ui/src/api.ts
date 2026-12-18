@@ -182,7 +182,6 @@ export type MooseAI = Schemas["MooseAIDTO"];
 // Billing is the hosted box's Billing page: what it pays for, as the control
 // plane last answered (GET /billing, the owner only).
 export type Billing = Schemas["BillingDTO"];
-export type MooseAISet = Schemas["MooseAISetDTO"];
 export type AppConfigUpdate = Schemas["AppConfigUpdateBody"];
 export type RequiresGroup = Schemas["RequiresGroupDTO"];
 export type MailPresetRegionOption = Schemas["MailPresetRegionOptionDTO"];

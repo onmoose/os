@@ -1,11 +1,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/inference"
 	"github.com/onmoose/os/internal/profile"
 	"github.com/onmoose/os/internal/store"
@@ -199,6 +201,62 @@ func TestMooseAIRefreshSeesThePlanArrive(t *testing.T) {
 	list := h.accountIDs()
 	if len(list) != 1 || list[0].Label != "Antler 20" {
 		t.Fatalf("accounts = %+v", list)
+	}
+}
+
+// The plan's description and the change-plan link reach the AI services card; a
+// plan with no description gives none.
+func TestMooseAIPlanDescriptionAndChangeLink(t *testing.T) {
+	h, f := billingHarness(t)
+	now := time.Now()
+	_ = h.st.EnsureBoxAIAccount(store.AIAccount{ID: store.BoxAIAccountID, ProviderID: "moose", Label: "Antler", CreatedAt: now, UpdatedAt: now})
+	f.sub = planSub(now)
+	f.sub.Answer.Antler.Description = " For everyday use "
+	f.sub.Answer.Links.ChangeAntler = "https://example.test/antler"
+	_, raw := h.doRaw("GET", "/api/v1/ai-services/moose", nil)
+	got := decodeRaw[MooseAIDTO](t, raw)
+	if got.PlanDescription != "For everyday use" || got.ChangePlanURL != "https://example.test/antler" {
+		t.Fatalf("state = %+v", got)
+	}
+	f.sub.Answer.Antler.Description = ""
+	_, raw = h.doRaw("GET", "/api/v1/ai-services/moose", nil)
+	if got := decodeRaw[MooseAIDTO](t, raw); got.PlanDescription != "" {
+		t.Fatalf("state = %+v", got)
+	}
+}
+
+// A box the control plane says it does not bill is offered no Antler even when
+// the account exists (an upgraded box made it at registration): not offered, not
+// in the list, not bindable. The account and its bindings stay, and a box with no
+// good read yet keeps today's behaviour.
+func TestUnbilledBoxIsOfferedNoAntlerEvenWithTheAccount(t *testing.T) {
+	h, f := billingHarness(t)
+	now := time.Now()
+	_ = h.st.EnsureBoxAIAccount(store.AIAccount{ID: store.BoxAIAccountID, ProviderID: "moose", Label: "Antler", CreatedAt: now, UpdatedAt: now})
+
+	// No good read yet: offered.
+	_, raw := h.doRaw("GET", "/api/v1/ai-services/moose", nil)
+	if got := decodeRaw[MooseAIDTO](t, raw); !got.Offered {
+		t.Fatalf("no read yet = %+v", got)
+	}
+	if list := h.accountIDs(); len(list) != 1 {
+		t.Fatalf("list with no read = %+v", list)
+	}
+
+	f.sub = inference.SubscriptionState{ReadAt: now, Answer: &inference.Subscription{Billed: false}}
+	_, raw = h.doRaw("GET", "/api/v1/ai-services/moose", nil)
+	if got := decodeRaw[MooseAIDTO](t, raw); got.Offered || got.NeedsPlan {
+		t.Fatalf("unbilled = %+v", got)
+	}
+	if list := h.accountIDs(); len(list) != 0 {
+		t.Fatalf("list while unbilled = %+v", list)
+	}
+	user, _ := h.st.GetUserByUsername("alice")
+	if _, err := h.apiSrv.usableAIAccount(auth.Identity{User: user}, store.BoxAIAccountID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("bindable while unbilled: %v", err)
+	}
+	if _, err := h.st.GetAIAccount(store.BoxAIAccountID); err != nil {
+		t.Fatalf("the account must stay: %v", err)
 	}
 }
 

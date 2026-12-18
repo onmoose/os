@@ -8,8 +8,9 @@
 // While the panel is open it asks the box every five seconds, and again when the
 // tab gets focus back (the owner comes back from the plan page). The box reads
 // the plan from the control plane on that ask, at most once in a few seconds, and
-// makes the account when it finds one. The panel then says "ready" and its
-// parent carries on with the account, as if it had been there all along.
+// makes the account when it finds one. The panel reads the shared answer and the
+// account list again; its parent sees the box account arrive in the list and
+// carries on with it (the panel unmounts at that moment, so it sends no event).
 import { ref, watch } from "vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ExternalLink } from "lucide-vue-next";
@@ -18,7 +19,6 @@ import { isBoxOwner } from "../auth";
 import { MOOSE_AI_KEY } from "../useAntler";
 import Button from "./ui/Button.vue";
 
-const emit = defineEmits<{ ready: [] }>();
 const qc = useQueryClient();
 
 const poll = useQuery({
@@ -36,13 +36,10 @@ watch(
   async (d) => {
     if (done || !d || !d.offered || d.needs_plan) return;
     done = true;
-    // The shared answer and the account list are read again before the parent
-    // acts, so it finds the account.
     await Promise.all([
       qc.invalidateQueries({ queryKey: MOOSE_AI_KEY, exact: true }),
       qc.invalidateQueries({ queryKey: ["ai-accounts"] }),
     ]);
-    emit("ready");
   },
 );
 

@@ -66,8 +66,7 @@ export interface paths {
         };
         /** Whether Antler can be used on this box, whether the box needs a plan first, and which apps use it */
         get: operations["get-moose-ai"];
-        /** Turn Antler on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation) */
-        put: operations["set-moose-ai"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1627,6 +1626,7 @@ export interface components {
             url?: string;
         };
         BillingAntlerDTO: {
+            description?: string;
             /** Format: int64 */
             level: number;
             name: string;
@@ -2396,15 +2396,6 @@ export interface components {
             used_by: components["schemas"]["AppUseDTO"][] | null;
             username: string;
         };
-        MooseAIBody: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/schemas/MooseAIBody.json
-             */
-            readonly $schema?: string;
-            enabled: boolean;
-        };
         MooseAIDTO: {
             /**
              * Format: uri
@@ -2412,22 +2403,13 @@ export interface components {
              * @example https://example.com/schemas/MooseAIDTO.json
              */
             readonly $schema?: string;
-            enabled: boolean;
+            change_plan_url?: string;
             get_antler_url?: string;
             needs_plan: boolean;
             offered: boolean;
+            plan_description?: string;
             plan_name?: string;
             used_by: components["schemas"]["AppUseDTO"][] | null;
-        };
-        MooseAISetDTO: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/schemas/MooseAISetDTO.json
-             */
-            readonly $schema?: string;
-            enabled: boolean;
-            job_id?: string;
         };
         NotificationDTO: {
             action_label?: string;
@@ -3100,39 +3082,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MooseAIDTO"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "set-moose-ai": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MooseAIBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MooseAISetDTO"];
                 };
             };
             /** @description Error */

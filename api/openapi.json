@@ -1097,6 +1097,9 @@
       "BillingAntlerDTO": {
         "additionalProperties": false,
         "properties": {
+          "description": {
+            "type": "string"
+          },
           "level": {
             "format": "int64",
             "type": "integer"
@@ -3609,27 +3612,6 @@
         ],
         "type": "object"
       },
-      "MooseAIBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "https://example.com/schemas/MooseAIBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled"
-        ],
-        "type": "object"
-      },
       "MooseAIDTO": {
         "additionalProperties": false,
         "properties": {
@@ -3642,8 +3624,8 @@
             "readOnly": true,
             "type": "string"
           },
-          "enabled": {
-            "type": "boolean"
+          "change_plan_url": {
+            "type": "string"
           },
           "get_antler_url": {
             "type": "string"
@@ -3653,6 +3635,9 @@
           },
           "offered": {
             "type": "boolean"
+          },
+          "plan_description": {
+            "type": "string"
           },
           "plan_name": {
             "type": "string"
@@ -3670,32 +3655,7 @@
         "required": [
           "offered",
           "needs_plan",
-          "enabled",
           "used_by"
-        ],
-        "type": "object"
-      },
-      "MooseAISetDTO": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "https://example.com/schemas/MooseAISetDTO.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "job_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "enabled"
         ],
         "type": "object"
       },
@@ -5235,42 +5195,6 @@
           }
         },
         "summary": "Whether Antler can be used on this box, whether the box needs a plan first, and which apps use it"
-      },
-      "put": {
-        "operationId": "set-moose-ai",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MooseAIBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MooseAISetDTO"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Turn Antler on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation)"
       }
     },
     "/api/v1/apps": {

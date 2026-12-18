@@ -121,8 +121,6 @@ func Message(code string) string {
 // otherwise.
 func PlainMessage(err error) string {
 	switch {
-	case errors.Is(err, ErrCancelled):
-		return "Antler is turned off on this box. An admin can turn it on in Settings."
 	case errors.Is(err, ErrNotRegistered):
 		return "AI is not ready on this box yet. Try again in a few minutes."
 	case CodeOf(err) != "":

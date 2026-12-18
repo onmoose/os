@@ -252,10 +252,13 @@ const antlerNeedsPlan = computed(
     accountsQuery.isSuccess.value &&
     !accounts.value.some((a) => a.box_account),
 );
-function antlerReady() {
+// The panel unmounts when the account appears, so the picker watches for that
+// itself rather than waiting for an event from the panel.
+watch(antlerNeedsPlan, (needs, was) => {
+  if (!was || needs) return;
   const d = editing.value?.draft;
   if (d && !d.accountId && editingAccounts.value.length === 1) d.accountId = editingAccounts.value[0]?.id ?? "";
-}
+});
 
 // ── Account picker ──────────────────────────────────────────────────────────
 const editingAccounts = computed(() =>
@@ -455,7 +458,7 @@ const inputClass =
         {{ appName }} takes only one provider of this kind. Saving replaces {{ replaces }}.
       </p>
 
-      <AntlerPanel v-if="antlerNeedsPlan" @ready="antlerReady" />
+      <AntlerPanel v-if="antlerNeedsPlan" />
       <div v-if="antlerNeedsPlan" class="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" @click="editing = null; cancelAdd()">Cancel</Button>
       </div>

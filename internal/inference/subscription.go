@@ -64,8 +64,11 @@ type Usage struct {
 type Antler struct {
 	Level int    `json:"level"`
 	Name  string `json:"name"`
-	Price Price  `json:"price"`
-	Usage *Usage `json:"usage,omitempty"`
+	// Description is a short line about the plan. Optional: absent from an
+	// answer that carries none.
+	Description string `json:"description,omitempty"`
+	Price       Price  `json:"price"`
+	Usage       *Usage `json:"usage,omitempty"`
 }
 
 // Links are where the owner changes the subscription, in the control plane's

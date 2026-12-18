@@ -58,17 +58,6 @@ type fakeManaged struct {
 	issued  []string // instance ids, in order
 	revoked []string
 	fail    error
-	// off makes Available false, the way a cancel does.
-	off bool
-	// onIssue runs inside IssueKey, after the key exists, like a cancel that
-	// lands during the request.
-	onIssue func()
-}
-
-func (f *fakeManaged) Available() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return !f.off
 }
 
 func (f *fakeManaged) IssueKey(_ context.Context, instanceID string) (ManagedKey, error) {
@@ -79,9 +68,6 @@ func (f *fakeManaged) IssueKey(_ context.Context, instanceID string) (ManagedKey
 	}
 	f.n++
 	f.issued = append(f.issued, instanceID)
-	if f.onIssue != nil {
-		defer f.onIssue()
-	}
 	id := "ik_" + string(rune('0'+f.n))
 	return ManagedKey{KeyID: id, Key: "msk_" + id, BaseURL: "https://gw.example/v1", Models: map[string]string{"chat": "moose-medium"}}, nil
 }
@@ -302,63 +288,6 @@ func TestReissueOfAnAppNotOnMooseDoesNothing(t *testing.T) {
 	}
 }
 
-// Cancel: the fields leave the apps and the apps restart showing nothing set.
-func TestClearManagedAI(t *testing.T) {
-	e, _ := mooseEnv(t)
-	inst, err := mooseInstall(t, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ids, err := e.m.ClearManagedAI()
-	if err != nil || len(ids) != 1 || ids[0] != inst.ID {
-		t.Fatalf("ids = %v (%v)", ids, err)
-	}
-	before := composeUps(e, inst.ID)
-	if err := e.m.RestampConfig(context.Background(), ids); err != nil {
-		t.Fatal(err)
-	}
-	app := readOverrideEnv(t, e, inst.ID).Services["app"].Environment
-	for _, k := range []string{"LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"} {
-		if _, ok := app[k]; ok {
-			t.Fatalf("%s is still in the app: %v", k, app)
-		}
-	}
-	if app["PLAIN"] != "keep" {
-		t.Fatalf("a field the account did not give was cleared: %v", app)
-	}
-	if composeUps(e, inst.ID) != before+1 {
-		t.Fatal("the app was not restarted")
-	}
-	if b, _ := e.store.ListInstanceAIBindings(inst.ID); len(b) != 0 {
-		t.Fatalf("bindings = %+v", b)
-	}
-	// Bound again by hand after turning access back on: a config edit.
-	f2 := e.m.managed.(*fakeManaged)
-	man, _ := manifest.Parse([]byte(mooseManifest))
-	values, models := PlaceholderSlotValues(man, "ai.openai_compatible")
-	var cfg []store.InstanceConfig
-	for _, f := range man.Config {
-		if v := values[f.AppEnv]; v != "" {
-			cfg = append(cfg, store.InstanceConfig{AppEnv: f.AppEnv, Value: v, Secret: f.Secret})
-		}
-	}
-	err = e.m.UpdateConfig(context.Background(), inst.ID, func(*manifest.Manifest, []store.InstanceConfig, []store.AIBinding) (ConfigChange, error) {
-		return ConfigChange{Values: cfg, Slots: []string{"ai.openai_compatible"},
-			Bindings: []store.AIBinding{{Slot: "ai.openai_compatible", AccountID: store.BoxAIAccountID, Models: models,
-				Envs: []string{"LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"}}}}, nil
-	})
-	if err != nil {
-		t.Fatalf("bind by hand: %v", err)
-	}
-	app = readOverrideEnv(t, e, inst.ID).Services["app"].Environment
-	if app["LLM_API_KEY"] != f2.lastKey() || strings.Contains(app["LLM_MODEL"], "pending") {
-		t.Fatalf("env after binding by hand = %v", app)
-	}
-	if k, err := e.store.GetInferenceKey(inst.ID); err != nil || k.Key != f2.lastKey() {
-		t.Fatalf("key row = %+v (%v)", k, err)
-	}
-}
-
 // A config edit that takes moose away from the app revokes its key.
 func TestEditingAwayFromMooseRevokesTheKey(t *testing.T) {
 	e, f := mooseEnv(t)
@@ -401,69 +330,6 @@ func TestEditingAPlainValueKeepsTheKey(t *testing.T) {
 	}
 	if app := readOverrideEnv(t, e, inst.ID).Services["app"].Environment; app["LLM_API_KEY"] != "msk_ik_1" || app["PLAIN"] != "changed" {
 		t.Fatalf("env = %v", app)
-	}
-}
-
-// A cancel that lands while an install is asking for its key: the install is
-// undone and the key revoked, so no app is left bound to moose after the cancel.
-func TestInstallLosesToACancelThatLandsDuringTheKeyRequest(t *testing.T) {
-	e, f := mooseEnv(t)
-	f.onIssue = func() { f.off = true }
-	_, err := mooseInstall(t, e)
-	if !errors.Is(err, ErrManagedAICancelled) {
-		t.Fatalf("err = %v", err)
-	}
-	if len(f.revoked) != 1 || f.revoked[0] != "ik_1" {
-		t.Fatalf("revoked = %v", f.revoked)
-	}
-	if list, _ := e.store.List(); len(list) != 0 {
-		t.Fatalf("rows left: %v", list)
-	}
-	if keys, _ := e.store.ListInferenceKeys(); len(keys) != 0 {
-		t.Fatalf("key rows left: %+v", keys)
-	}
-}
-
-// The same for a save that binds an installed app to moose.
-func TestConfigEditLosesToACancelThatLandsDuringTheKeyRequest(t *testing.T) {
-	e, f := mooseEnv(t)
-	inst, err := mooseInstall(t, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.m.ClearManagedAI(); err != nil {
-		t.Fatal(err)
-	}
-	man, _ := manifest.Parse([]byte(mooseManifest))
-	values, models := PlaceholderSlotValues(man, "ai.openai_compatible")
-	var cfg []store.InstanceConfig
-	for _, fld := range man.Config {
-		if v := values[fld.AppEnv]; v != "" {
-			cfg = append(cfg, store.InstanceConfig{AppEnv: fld.AppEnv, Value: v, Secret: fld.Secret})
-		}
-	}
-	f.revoked = nil
-	f.onIssue = func() { f.off = true }
-	err = e.m.UpdateConfig(context.Background(), inst.ID, func(*manifest.Manifest, []store.InstanceConfig, []store.AIBinding) (ConfigChange, error) {
-		return ConfigChange{Values: cfg, Slots: []string{"ai.openai_compatible"},
-			Bindings: []store.AIBinding{{Slot: "ai.openai_compatible", AccountID: store.BoxAIAccountID, Models: models,
-				Envs: []string{"LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"}}}}, nil
-	})
-	if !errors.Is(err, ErrManagedAICancelled) {
-		t.Fatalf("err = %v", err)
-	}
-	if b, _ := e.store.ListInstanceAIBindings(inst.ID); len(b) != 0 {
-		t.Fatalf("bindings = %+v", b)
-	}
-	if len(f.revoked) != 1 {
-		t.Fatalf("revoked = %v: the new key must be revoked", f.revoked)
-	}
-	app := readOverrideEnv(t, e, inst.ID).Services["app"].Environment
-	if _, ok := app["LLM_API_KEY"]; ok {
-		t.Fatalf("the app holds a key after a cancel: %v", app)
-	}
-	if keys, _ := e.store.ListInferenceKeys(); len(keys) != 0 {
-		t.Fatalf("key rows = %+v", keys)
 	}
 }
 
@@ -569,45 +435,6 @@ func TestConfigEditWhoseFileWriteFailsRevokesTheNewKey(t *testing.T) {
 	}
 	if len(f.revoked) != 1 || f.revoked[0] != "ik_2" {
 		t.Fatalf("revoked = %v", f.revoked)
-	}
-}
-
-// A save that loses to a cancel undoes only its own app. The other apps on
-// moose are the cancel's to clear and restart, so its clear still finds them.
-func TestConfigEditLosingToACancelLeavesOtherAppsToTheCancel(t *testing.T) {
-	e, f := mooseEnv(t)
-	other, err := mooseInstall(t, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A second app, not on moose yet.
-	man2 := strings.NewReplacer("id: mooseapp", "id: mooseapp2", "[mooseapp]", "[mooseapp2]").Replace(mooseManifest)
-	e.writeCatalogApp(t, "mooseapp2", mailCompose, man2)
-	inst, err := e.m.Install(context.Background(), mustLoadApp(t, e.m, "mooseapp2"), Owner{UserID: "u_admin", Username: "admin"},
-		store.ScopeHousehold, nil, "", []store.InstanceConfig{{AppEnv: "PLAIN", Value: "keep"}}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The cancel's flag lands while the save asks for its key; its revoke and
-	// clear have not run yet.
-	f.onIssue = func() { f.off = true }
-	if err := e.m.UpdateConfig(context.Background(), inst.ID, mooseBindChange); !errors.Is(err, ErrManagedAICancelled) {
-		t.Fatalf("err = %v", err)
-	}
-	if b, _ := e.store.ListInstanceAIBindings(inst.ID); len(b) != 0 {
-		t.Fatalf("the saving app is still bound: %+v", b)
-	}
-	if b, _ := e.store.ListInstanceAIBindings(other.ID); len(b) != 1 {
-		t.Fatalf("the other app's binding was cleared by the save: %+v", b)
-	}
-	if _, err := e.store.GetInferenceKey(other.ID); err != nil {
-		t.Fatalf("the other app's key row was cleared by the save: %v", err)
-	}
-	// The cancel's own clear still finds the other app, so it restarts it.
-	ids, err := e.m.ClearManagedAI()
-	if err != nil || len(ids) != 1 || ids[0] != other.ID {
-		t.Fatalf("cancel's clear = %v (%v)", ids, err)
 	}
 }
 

@@ -373,6 +373,12 @@ type putAIResolution struct {
 func resolvePutWithAI(man *manifest.Manifest, current []store.InstanceConfig, currentBindings []store.AIBinding, fields map[string]string, bindings []AIBindingBody, account func(id string) (store.AIAccount, error), providers []catalog.AIProvider) (putAIResolution, error) {
 	slots := fillableSlots(man)
 	listed := map[string]bool{}
+	boundToBox := map[string]bool{}
+	for _, cb := range currentBindings {
+		if cb.AccountID == store.BoxAIAccountID {
+			boundToBox[cb.Slot] = true
+		}
+	}
 	var order []string
 	var sets []AIBindingBody
 	for _, b := range bindings {
@@ -382,6 +388,12 @@ func resolvePutWithAI(man *manifest.Manifest, current []store.InstanceConfig, cu
 		}
 		if listed[slot] {
 			return putAIResolution{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: slot %s is given more than once", slot))
+		}
+		if strings.TrimSpace(b.AccountID) == store.BoxAIAccountID && boundToBox[slot] {
+			// The app is already on Antler in this slot and the save keeps it:
+			// nothing changes, so it is not checked again. A box the control
+			// plane does not bill refuses a new binding only (boxAIAccount).
+			continue
 		}
 		listed[slot] = true
 		order = append(order, slot)

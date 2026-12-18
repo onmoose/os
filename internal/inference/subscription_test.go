@@ -56,8 +56,12 @@ func TestParseSubscriptionIgnoresUnknownFieldsAndKeepsUnknownKinds(t *testing.T)
 	if len(s.Extras) != 2 || s.Extras[1].Kind != "from_the_future" || s.Extras[1].Name != "Something new" || s.Extras[1].Price.Amount != 100 {
 		t.Fatalf("extras = %+v", s.Extras)
 	}
-	if s.Antler == nil || s.Antler.Usage != nil {
-		t.Fatalf("a plan with no usage: %+v", s.Antler)
+	if s.Antler == nil || s.Antler.Usage != nil || s.Antler.Description != "" {
+		t.Fatalf("a plan with no usage or description: %+v", s.Antler)
+	}
+	d, err := ParseSubscription([]byte(`{"billed": true, "antler": {"level": 5, "name": "Antler 5", "description": "Light use", "price": {"amount": 500, "currency": "eur", "interval": "month"}}}`))
+	if err != nil || d.Antler == nil || d.Antler.Description != "Light use" {
+		t.Fatalf("description = %+v, %v", d.Antler, err)
 	}
 }
 

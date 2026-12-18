@@ -131,12 +131,6 @@ func (c *Client) RevokeKey(ctx context.Context, keyID string) error {
 	return err
 }
 
-// RevokeAll revokes every key of the box: the cancel of moose's access.
-func (c *Client) RevokeAll(ctx context.Context) error {
-	_, err := c.signed(ctx, http.MethodDelete, KeysPath, nil, http.StatusNoContent)
-	return err
-}
-
 // Subscription reads what the box is paying for: its size, its extras and its
 // Antler plan with the usage of it, and the links to change them. The answer is
 // signed like every request after registration.

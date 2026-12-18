@@ -67,12 +67,6 @@ const (
 	ActionAIAccountUpdate = "ai.account.update"
 	ActionAIAccountDelete = "ai.account.delete"
 
-	// The box-level moose AI account (inferenceaccess.go): an admin cancels
-	// its access, which revokes every app's key and clears the apps, or turns
-	// it back on. The target kind is "ai_account".
-	ActionAIInferenceCancel = "ai.inference.cancel"
-	ActionAIInferenceEnable = "ai.inference.enable"
-
 	// User-supplied app config update (APP_MANIFEST.md # D4). Changing a config
 	// value (an API token, a connection string) is elevation-class, so it audits
 	// success and failure.

@@ -731,6 +731,30 @@ async function antlerReady(need: AINeed) {
   returnToStep(need.step);
 }
 
+// The panel that waits for a plan unmounts as soon as the account list shows the
+// box account, so it cannot be relied on to say so. The page watches the list
+// instead: when the box account appears while the panel was showing, it is
+// picked for the need on the page.
+const antlerPanelShown = computed(
+  () =>
+    !!aiPage.value &&
+    keyService(aiPage.value.need)?.id === ANTLER_ID &&
+    !accounts.value.some((a) => a.box_account),
+);
+let sawAntlerPanel = false;
+watch(antlerPanelShown, (shown) => {
+  if (shown) sawAntlerPanel = true;
+});
+watch(
+  () => accounts.value.find((a) => a.box_account)?.id,
+  (id) => {
+    if (!id || !sawAntlerPanel) return;
+    sawAntlerPanel = false;
+    const ai = aiPage.value;
+    if (ai && keyService(ai.need)?.id === ANTLER_ID) void antlerReady(ai.need);
+  },
+);
+
 // useOtherService opens the grid, or the key form when one service fits.
 function useOtherService() {
   const ai = aiPage.value;
@@ -1142,10 +1166,7 @@ watch(
             :services="needTiles(aiPage.need, providers)"
             :label="`AI service for ${plan.name}`"
           />
-          <AntlerPanel
-            v-else-if="keyService(aiPage.need)?.id === ANTLER_ID && !accounts.some((a) => a.box_account)"
-            @ready="antlerReady(aiPage.need)"
-          />
+          <AntlerPanel v-else-if="keyService(aiPage.need)?.id === ANTLER_ID && !accounts.some((a) => a.box_account)" />
           <AIKeyForm
             v-else-if="keyService(aiPage.need)"
             ref="keyForm"

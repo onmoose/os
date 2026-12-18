@@ -58,8 +58,6 @@ func (m managedAI) IssueKey(ctx context.Context, instanceID string) (lifecycle.M
 
 func (m managedAI) RevokeKey(ctx context.Context, keyID string) { m.svc.RevokeKey(ctx, keyID) }
 
-func (m managedAI) Available() bool { return m.svc.Available() }
-
 // keyBook is the service's view of the apps' keys: the store holds them, and the
 // lifecycle gives an app a new one.
 type keyBook struct {

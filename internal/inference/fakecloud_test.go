@@ -186,13 +186,6 @@ func (f *fakeCloud) signed(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, f.subBody)
 	case r.Method == http.MethodPost && r.URL.Path == KeysPath:
 		f.mint(w, body)
-	case r.Method == http.MethodDelete && r.URL.Path == KeysPath:
-		if f.revokeStatus != 0 {
-			writeErr(w, f.revokeStatus, CodeUnavailable)
-			return
-		}
-		f.live = map[string]bool{}
-		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, KeysPath+"/"):
 		if f.revokeStatus != 0 {
 			writeErr(w, f.revokeStatus, CodeUnavailable)

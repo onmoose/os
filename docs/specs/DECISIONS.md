@@ -21,6 +21,15 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-18 — No box-wide switch for Antler (#708)
+
+**Previously:** An admin could cancel Antler for the whole box in Settings (`PUT /api/v1/ai-services/moose`, behind the password re-prompt): every app's key was revoked, the apps lost their AI settings and restarted, and a cancelled flag kept new binds out until an admin turned it on again.
+**Now:** There is no such switch. The endpoint, the revoke of every key at once, the clearing of every app, the follow-up job, the cancelled flag and the audit actions are gone. The Antler card in Settings → AI services keeps the plan's name and lists the apps that use Antler, each linking to its settings page; with none, it says no app uses it yet. An app changes its AI service in its own settings. A cancelled flag already stored by an earlier version is ignored, and cleared once at start.
+**Why:** An app never uses Antler by accident: a user picks it for that app. A switch over the whole box would take it from apps whose users chose it, restart them, and leave each to be set up again by hand, to answer a question nobody asked of the box. The plan decides whether Antler works, and the control plane already refuses the keys of a box without one. A flag that could be set and then hide Antler from every picker was also a way to leave a box with no way back, which clearing it at start closes for boxes that had it set.
+**Affected docs:** `SERVICE_PROVISIONING.md` # The box-level moose account (hosted), `SETTINGS.md`, `ENVIRONMENT.md` # moose AI (hosted), `docs/progress/box-billing-and-antler.md`.
+
+---
+
 ## 2026-12-18 — Antler is the user's name for moose's AI; its account exists only with a plan, and the box shows what it pays for (#708)
 
 **Previously:** "moose AI" was the name users read. The box-level account was made as soon as the box registered, and the owner's account page was the only place to see or change the plan.

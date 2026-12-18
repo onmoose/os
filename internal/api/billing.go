@@ -95,10 +95,13 @@ type BillingUsageDTO struct {
 
 // BillingAntlerDTO is the box's Antler plan.
 type BillingAntlerDTO struct {
-	Level int              `json:"level"`
-	Name  string           `json:"name"`
-	Price PriceDTO         `json:"price"`
-	Usage *BillingUsageDTO `json:"usage,omitempty"`
+	Level int    `json:"level"`
+	Name  string `json:"name"`
+	// Description is a short line about the plan; absent when the control plane
+	// sent none.
+	Description string           `json:"description,omitempty"`
+	Price       PriceDTO         `json:"price"`
+	Usage       *BillingUsageDTO `json:"usage,omitempty"`
 }
 
 // BillingLinksDTO are the addresses that open in a new tab. An empty one hides
@@ -167,7 +170,7 @@ func (s *Server) getBilling(ctx context.Context, in *struct {
 		b.Extras = append(b.Extras, BillingExtraDTO{Kind: e.Kind, Name: e.Name, Price: priceDTO(e.Price)})
 	}
 	if a.Antler != nil {
-		b.Antler = &BillingAntlerDTO{Level: a.Antler.Level, Name: a.Antler.Name, Price: priceDTO(a.Antler.Price), Usage: usageDTO(a.Antler.Usage)}
+		b.Antler = &BillingAntlerDTO{Level: a.Antler.Level, Name: a.Antler.Name, Description: strings.TrimSpace(a.Antler.Description), Price: priceDTO(a.Antler.Price), Usage: usageDTO(a.Antler.Usage)}
 	}
 	b.Links = BillingLinksDTO{ChangeSize: webLink(a.Links.ChangeSize), ChangeAntler: webLink(a.Links.ChangeAntler)}
 	return out, nil

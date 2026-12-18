@@ -45,19 +45,11 @@ type ManagedAI interface {
 	// RevokeKey revokes a key. It does not fail: a revoke the service cannot take
 	// now is kept and retried by the implementation.
 	RevokeKey(ctx context.Context, keyID string)
-	// Available is false while an admin has cancelled moose's access. A cancel
-	// sets it before it clears any app, so a bind that checks it after it
-	// wrote its binding is either seen by the clear or sees the cancel.
-	Available() bool
 }
 
 // SetManagedAI sets the inference service. Without it, an app cannot be bound to
 // the moose account (the account does not exist either).
 func (m *Manager) SetManagedAI(a ManagedAI) { m.managed = a }
-
-// ErrManagedAICancelled is the job error when moose's access was cancelled while
-// an install or a save was binding an app to it. The app is left unbound.
-var ErrManagedAICancelled = errors.New("Antler was turned off while this was saving, so the app was not set up with it. Turn it on in Settings and pick it again")
 
 // ErrManagedAIOff is returned when an app is bound to the moose account on a box
 // that has no inference service.
@@ -342,23 +334,6 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id, revokedKeyID string
 	if err != nil && issued != nil {
 		slog.Warn("re-issued key not fully applied", "instance_id", id, "err", err)
 	}
-	return err
-}
-
-// ClearManagedAI takes the moose account away from every app: the values its
-// bindings gave are cleared from the apps, the bindings and the key rows go,
-// and the ids of the apps it changed come back, for the restart (RestampConfig).
-// The account stays, so it can be bound again. The caller has revoked the keys.
-func (m *Manager) ClearManagedAI() ([]string, error) {
-	return m.store.ClearAIAccountBindings(store.BoxAIAccountID, m.managedSlotFields)
-}
-
-// clearInstanceManagedAI takes the moose account away from one app only: its
-// bindings, their values and its key row. A save that lost to a cancel undoes
-// itself with it, and leaves every other app, and the restart of them, to the
-// cancel.
-func (m *Manager) clearInstanceManagedAI(id string) error {
-	_, err := m.store.ClearInstanceAIAccountBindings(id, store.BoxAIAccountID, m.managedSlotFields)
 	return err
 }
 

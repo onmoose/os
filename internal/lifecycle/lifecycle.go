@@ -1023,12 +1023,6 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 		if err := m.store.SetInstanceAIBindings(id, aiBindings); err != nil {
 			return rollback(fmt.Errorf("bind ai accounts: %w", err))
 		}
-		// A cancel sets its flag before it clears any app. This install's
-		// binding is written now, so a cancel that comes later clears it, and
-		// one that came earlier shows in the flag: the install is undone.
-		if mooseKey != nil && m.managed != nil && !m.managed.Available() {
-			return rollback(ErrManagedAICancelled)
-		}
 	}
 
 	// 6. Resolve the per-instance isolation (container identity + folder binds).
