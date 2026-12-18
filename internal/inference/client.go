@@ -137,6 +137,21 @@ func (c *Client) RevokeAll(ctx context.Context) error {
 	return err
 }
 
+// Subscription reads what the box is paying for: its size, its extras and its
+// Antler plan with the usage of it, and the links to change them. The answer is
+// signed like every request after registration.
+func (c *Client) Subscription(ctx context.Context) (Subscription, error) {
+	raw, err := c.signed(ctx, http.MethodGet, SubscriptionPath, nil, http.StatusOK)
+	if err != nil {
+		return Subscription{}, err
+	}
+	sub, err := ParseSubscription(raw)
+	if err != nil {
+		return Subscription{}, fmt.Errorf("the control plane's subscription answer is not readable: %w", err)
+	}
+	return sub, nil
+}
+
 // signed makes a request carrying the box's signature headers.
 func (c *Client) signed(ctx context.Context, method, path string, body []byte, want int) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.Origin+path, bodyReader(body))

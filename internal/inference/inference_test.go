@@ -355,7 +355,7 @@ func TestAKeyRequestWithoutAPlanIsRefusedWithItsCode(t *testing.T) {
 	if CodeOf(err) != CodeAntlerRequired {
 		t.Fatalf("err = %v", err)
 	}
-	if got := PlainMessage(err); !strings.Contains(got, "plan") || !strings.HasPrefix(got, "[placeholder] ") {
+	if got := PlainMessage(err); !strings.Contains(got, "plan") || strings.Contains(got, "[placeholder]") || strings.Contains(got, "moose") {
 		t.Fatalf("message = %q", got)
 	}
 	var e *Error
@@ -382,7 +382,7 @@ func TestMessageHasWordsForEveryCode(t *testing.T) {
 		CodeModelNotFound, CodeUpstream, CodeInferenceOff, CodeTooManyKeys, CodeStaleTimestamp, CodeNotRegistered, CodeRateLimited,
 		CodeAntlerRequired, CodeUsageWindowReached, "made_up"} {
 		m := Message(c)
-		if !strings.HasPrefix(m, "[placeholder] ") || len(m) < 20 {
+		if strings.Contains(m, "[placeholder]") || strings.Contains(m, "moose") || len(m) < 20 {
 			t.Errorf("%s: %q", c, m)
 		}
 	}
@@ -569,9 +569,11 @@ func TestBoxRegistersAgainWhenTheServiceLostItsKey(t *testing.T) {
 		t.Fatalf("a call before it registers again must not reach the service: %v", err)
 	}
 
-	// Run registers again, and makes the account again.
+	// Run registers again, and reads the subscription again, which makes the
+	// account.
 	made := make(chan struct{}, 4)
-	f.svc.onReg = func() error { made <- struct{}{}; return nil }
+	f.cloud.subBody = planAnswer
+	f.svc.onPlan = func() error { made <- struct{}{}; return nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go f.svc.Run(ctx)

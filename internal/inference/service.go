@@ -83,10 +83,11 @@ type Options struct {
 	Now  func() time.Time
 	Wait func(ctx context.Context, d time.Duration) error
 	Rand io.Reader
-	// OnRegistered runs once the box is registered (and at every start after
-	// that): it makes the box-level moose account. A failure is retried with the
-	// registration's backoff.
-	OnRegistered func() error
+	// OnPlan makes the box-level Antler account. It runs after a read of the
+	// subscription that shows a billed box with a plan, and again after every such
+	// read, so it must be safe to repeat. A failure is tried again at the next
+	// read.
+	OnPlan func() error
 }
 
 // Service is the box's relationship with the inference service. It is safe for
@@ -99,7 +100,7 @@ type Service struct {
 	http       Doer
 	now        func() time.Time
 	wait       func(ctx context.Context, d time.Duration) error
-	onReg      func() error
+	onPlan     func() error
 
 	// rereg is signalled when the service says it has no key for this box, so
 	// Run registers again.
@@ -109,6 +110,15 @@ type Service struct {
 	registered bool
 	cancelled  bool
 	book       KeyBook
+
+	// refreshMu makes one read at a time; subMu guards the answer and the time
+	// of the last try (subscription.go).
+	refreshMu sync.Mutex
+	subMu     sync.Mutex
+	subState  SubscriptionState
+	lastTry   time.Time
+	// subFailure is the kind of the latest failed read, "" after a good one.
+	subFailure string
 }
 
 // New makes the service. It reads the signing key from the state, or makes and
@@ -129,7 +139,7 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{
 		boxID: o.BoxID, enrollment: o.Enrollment, meta: o.Meta, http: o.HTTP,
-		now: o.Now, wait: o.Wait, onReg: o.OnRegistered, rereg: make(chan struct{}, 1),
+		now: o.Now, wait: o.Wait, onPlan: o.OnPlan, rereg: make(chan struct{}, 1),
 		client: &Client{Origin: strings.TrimRight(o.Origin, "/"), BoxID: o.BoxID, Key: key, HTTP: o.HTTP, Now: o.Now, Rand: o.Rand},
 	}
 	if s.now == nil {
@@ -143,6 +153,7 @@ func New(o Options) (*Service, error) {
 	} else if ok && v == "true" {
 		s.registered = true
 	}
+	s.loadSubscription()
 	if v, ok, err := o.Meta.Get(MetaCancelled); err != nil {
 		return nil, fmt.Errorf("read cancel state: %w", err)
 	} else if ok && v == "true" {
@@ -522,11 +533,12 @@ const (
 	retryEvery = time.Minute
 )
 
-// Run registers the box, makes the moose account, then keeps the revoke retries
-// and the key check going until ctx ends. It blocks, so the brain runs it in its
+// Run registers the box, reads its subscription (which makes the Antler account
+// when the box has a plan), then keeps the revoke retries, the key check and the
+// subscription read going until ctx ends. It blocks, so the brain runs it in its
 // own goroutine.
 func (s *Service) Run(ctx context.Context) {
-	s.registerAndMakeAccount(ctx)
+	s.registerAndRead(ctx)
 	retry := time.NewTicker(retryEvery)
 	defer retry.Stop()
 	nextCheck := s.now().Add(firstCheck)
@@ -535,31 +547,27 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.rereg:
-			s.registerAndMakeAccount(ctx)
+			s.registerAndRead(ctx)
 			continue
 		case <-retry.C:
 		}
 		s.RetryRevokes(ctx)
 		if !s.now().Before(nextCheck) {
+			s.RefreshSubscription(ctx)
 			s.CheckKeys(ctx)
 			nextCheck = s.now().Add(checkEvery)
 		}
 	}
 }
 
-// registerAndMakeAccount registers the box until it is, then makes the moose
-// account. It runs at start, and again when the service loses the box's key.
-func (s *Service) registerAndMakeAccount(ctx context.Context) {
+// registerAndRead registers the box until it is, then reads its subscription
+// once. It runs at start, and again when the service loses the box's key. A read
+// that fails is not retried here: the check below reads again, and a page that
+// is open asks sooner.
+func (s *Service) registerAndRead(ctx context.Context) {
 	s.RegisterUntilDone(ctx)
-	for attempt := 0; ctx.Err() == nil && s.Status().Registered && s.onReg != nil; attempt++ {
-		err := s.onReg()
-		if err == nil {
-			return
-		}
-		slog.Error("inference: make the moose account failed; will try again", "err", err)
-		if s.wait(ctx, registrationBackoff(attempt)) != nil {
-			return
-		}
+	if ctx.Err() == nil && s.Status().Registered {
+		s.RefreshSubscription(ctx)
 	}
 }
 

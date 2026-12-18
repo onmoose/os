@@ -21,6 +21,15 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-18 — Antler is the user's name for moose's AI; its account exists only with a plan, and the box shows what it pays for (#708)
+
+**Previously:** "moose AI" was the name users read. The box-level account was made as soon as the box registered, and the owner's account page was the only place to see or change the plan.
+**Now:** Users read **Antler** (code, provider id `moose`, wire codes and file names keep the old name: renaming a wire field is a two-side change, and a user never reads them). The box asks the control plane for its subscription (`GET /api/box/subscription`, signed like the key calls) at start, every 10 minutes and on demand, and **makes the account only when the answer is billed with a plan**. A box with no plan sees Antler listed first as a link: the owner gets a button to the plan page, others are told to ask the owner, and the panel polls until the plan appears. A box whose plan goes away **keeps** the account, its apps' bindings and keys. A box that is not billed is offered no Antler. Settings gets a read-only **Billing** page for the owner, from the same answer.
+**Why:** The plan decides whether Antler works, so an account that exists without one only leads users to a refused key. The box sells nothing and changes nothing: every button opens the control plane's own page, so prices, sizes and plans stay in one place. Keeping the account when a plan goes means a lapse does not unbind apps, and the keys' own refusals already explain it. The last good answer is kept with its read time, so a control plane that cannot be reached removes nothing and the page says how old what it shows is. The Billing page is checked in the brain (owner only), not only hidden, because the answer carries prices and the links that change them.
+**Affected docs:** `SERVICE_PROVISIONING.md` # The box-level moose account (hosted), `SETTINGS.md`, `ENVIRONMENT.md` # moose AI (hosted), `docs/architecture.md`, `docs/dev/running-locally.md`.
+
+---
+
 ## 2026-12-17 — App hosting: a separate app domain, integrations through moose, and a rootless BuildKit builder (#688)
 
 **Previously:** `APP_HOSTING.md` left two decisions open: a separate domain on the Public Suffix List for user apps, and webhooks through the control plane or polling with a device-flow token on the box. The build sandbox was rootless BuildKit in its own container, with no word on the kernel risk or on what a build may reach on the internet.

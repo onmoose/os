@@ -27,7 +27,7 @@ import {
 import { api, waitForJob, type Instance, type CatalogDetail, type Job, type MailProviderOption, type AppSecrets, type AppSecret, type AppConfig, type AppConfigField, type AppConfigUpdate, type AIBinding, type AppAIBinding, type AIProvider, type Exposure } from "@/api";
 import { COMPATIBLE, aiSlots, bindingOf, choiceFromBinding, claimedEnvs, fillableSlots, sameBinding, type AIChoice, type AISlot } from "@/aiProviders";
 import AISlotPicker from "@/components/AISlotPicker.vue";
-import { useAuth, isHosted, upgradeBoxURL } from "@/auth";
+import { useAuth, isHosted, isBoxOwner } from "@/auth";
 import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import AppFolders from "@/components/AppFolders.vue";
 import AppLogs from "@/components/AppLogs.vue";
@@ -362,15 +362,14 @@ const providersQuery = useQuery({
 const providers = computed(() => providersQuery.data.value?.providers ?? []);
 const aiBindings = computed(() => configQuery.data.value?.ai_bindings ?? []);
 
-// What moose's AI last said about an app's key, beyond the sentence the box
-// sends. A used-up window says when it opens again; a box with no moose AI plan
-// gets a link to its page in the account, which only the owner is given.
-// [placeholder] wording: the owner settles it.
+// What Antler last said about an app's key, beyond the sentence the box sends. A
+// used-up window says when it opens again; a box with no Antler plan gets a link
+// to Billing, which only the owner is given.
 function aiOpensAt(b: AppAIBinding): string {
   return b.code === "usage_window_reached" && b.opens_at ? new Date(b.opens_at).toLocaleString() : "";
 }
 function aiAccountLink(b: AppAIBinding): string {
-  return b.code === "antler_required" ? upgradeBoxURL() : "";
+  return b.code === "antler_required" && isHosted() && isBoxOwner() ? "/settings/billing" : "";
 }
 
 // A used-up window's refusal holds only until the window opens. At that time the
@@ -1047,7 +1046,7 @@ const saveConfig = useMutation({
           </Button>
         </div>
 
-        <!-- What moose's AI last said about this app's key, in plain words. -->
+        <!-- What Antler last said about this app's key, in plain words. -->
         <div
           v-for="b in aiMessages"
           :key="`ai-message-${b.slot}`"
@@ -1056,14 +1055,10 @@ const saveConfig = useMutation({
           <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p>
             {{ b.message }}
-            <template v-if="aiOpensAt(b)"> [placeholder] It opens again {{ aiOpensAt(b) }}.</template>
-            <a
-              v-if="aiAccountLink(b)"
-              :href="aiAccountLink(b)"
-              class="underline"
-              data-testid="ai-account-link"
-              >[placeholder] Open the account</a
-            >
+            <template v-if="aiOpensAt(b)"> It opens again {{ aiOpensAt(b) }}.</template>
+            <RouterLink v-if="aiAccountLink(b)" :to="aiAccountLink(b)" class="underline" data-testid="ai-account-link">
+              Open Billing
+            </RouterLink>
           </p>
         </div>
 

@@ -175,8 +175,13 @@ export type AIBinding = Schemas["AIBindingBody"];
 // on GET /api/v1/apps/{id}/config. mine is false for another user's account,
 // which comes without its label.
 export type AppAIBinding = Schemas["AppAIBindingDTO"];
-// MooseAI is the box-level moose AI: whether it is offered here, on, and which apps use it.
+// MooseAI is Antler on this box (the code and the API say moose): whether the
+// account exists, whether it is on, whether a plan is needed first, and which
+// apps use it.
 export type MooseAI = Schemas["MooseAIDTO"];
+// Billing is the hosted box's Billing page: what it pays for, as the control
+// plane last answered (GET /billing, the owner only).
+export type Billing = Schemas["BillingDTO"];
 export type MooseAISet = Schemas["MooseAISetDTO"];
 export type AppConfigUpdate = Schemas["AppConfigUpdateBody"];
 export type RequiresGroup = Schemas["RequiresGroupDTO"];

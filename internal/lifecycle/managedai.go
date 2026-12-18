@@ -57,11 +57,11 @@ func (m *Manager) SetManagedAI(a ManagedAI) { m.managed = a }
 
 // ErrManagedAICancelled is the job error when moose's access was cancelled while
 // an install or a save was binding an app to it. The app is left unbound.
-var ErrManagedAICancelled = errors.New("moose AI was turned off while this was saving, so the app was not set up with it. Turn it on in Settings and pick it again")
+var ErrManagedAICancelled = errors.New("Antler was turned off while this was saving, so the app was not set up with it. Turn it on in Settings and pick it again")
 
 // ErrManagedAIOff is returned when an app is bound to the moose account on a box
 // that has no inference service.
-var ErrManagedAIOff = errors.New("moose AI is not available on this box")
+var ErrManagedAIOff = errors.New("Antler is not available on this box")
 
 // placeholderKey is what the API resolves a binding to this account with. Its
 // values only have to be non-empty; managedValues replaces them.

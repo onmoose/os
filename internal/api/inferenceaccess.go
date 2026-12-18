@@ -1,11 +1,12 @@
 package api
 
-// moose's AI on a hosted box: the box-level account every user can bind apps
-// to, and the admin's switch that cancels it (internal/inference). The account
-// belongs to the box, not to a user, and has no key of its own: each app that
-// uses it gets a key of its own, and the account stays out of the way of the
-// user-account routes (an edit or a delete of it is a 404, like any account that
-// is not the caller's).
+// Antler on a hosted box (the provider id and the code say "moose"): the
+// box-level account every user can bind apps to, and the admin's switch that
+// cancels it (internal/inference). The account belongs to the box, not to a
+// user, and has no key of its own: each app that uses it gets a key of its own,
+// and the account stays out of the way of the user-account routes (an edit or a
+// delete of it is a 404, like any account that is not the caller's). The account
+// exists only once the box has a plan (billing.go), and is kept if the plan goes.
 //
 // Cancelling revokes every app's key, takes the AI settings out of the apps that
 // used moose, and restarts them. They then show "needs setup". Turning it back
@@ -16,6 +17,7 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -31,6 +33,12 @@ type InferenceAccess interface {
 	SetCancelled(cancelled bool) error
 	// RevokeAll revokes every app key the box holds.
 	RevokeAll(ctx context.Context) error
+	// Subscription is the last good answer of the control plane's subscription
+	// read, without a call.
+	Subscription() inference.SubscriptionState
+	// RefreshSubscription reads it again, at most once in a few seconds; a read
+	// that is too soon, or that fails, returns the state as it is.
+	RefreshSubscription(ctx context.Context) inference.SubscriptionState
 }
 
 // SetInference gives the server the box's AI service. Called once at startup,
@@ -43,35 +51,65 @@ func (s *Server) boxAIAccount() (store.AIAccount, bool, error) {
 	if s.inference == nil || !s.inference.Status().Available() {
 		return store.AIAccount{}, false, nil
 	}
+	return s.boxAIAccountRow()
+}
+
+// boxAIAccountRow is the account whether or not access is cancelled. ok is false
+// until the account is made, which happens at the box's first plan.
+func (s *Server) boxAIAccountRow() (store.AIAccount, bool, error) {
+	if s.inference == nil {
+		return store.AIAccount{}, false, nil
+	}
 	a, err := s.store.GetAIAccount(store.BoxAIAccountID)
 	if errors.Is(err, store.ErrNotFound) {
-		// Registered, but the account is not made yet (it is made right after
-		// registration).
+		// Registered, but the box has had no plan, so the account is not made.
 		return store.AIAccount{}, false, nil
 	}
 	if err != nil {
 		return store.AIAccount{}, false, err
 	}
+	a.Label = s.antlerLabel()
 	return a, true, nil
+}
+
+// antlerLabel is what the box-level account is called: the plan's name when it
+// is known ("Antler 20"), else "Antler". The row's own label is not used: it was
+// written before the rename.
+func (s *Server) antlerLabel() string {
+	if s.inference != nil {
+		if a := s.inference.Subscription().Answer; a != nil && a.Billed && a.Antler != nil && strings.TrimSpace(a.Antler.Name) != "" {
+			return strings.TrimSpace(a.Antler.Name)
+		}
+	}
+	return "Antler"
 }
 
 func (s *Server) registerInferenceAccess(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "get-moose-ai", Method: "GET", Path: "/api/v1/ai-services/moose",
-		Summary: "Whether moose's AI can be used on this box, and which apps use it",
+		Summary: "Whether Antler can be used on this box, whether the box needs a plan first, and which apps use it",
 	}, s.getMooseAI)
 	huma.Register(api, huma.Operation{
 		OperationID: "set-moose-ai", Method: "PUT", Path: "/api/v1/ai-services/moose",
-		Summary: "Turn moose's AI on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation)",
+		Summary: "Turn Antler on, or cancel it: revoke every app's key and clear it from the apps (admin; cancelling needs elevation)",
 	}, s.setMooseAI)
 }
 
-// MooseAIDTO is the state of moose's AI on this box.
+// MooseAIDTO is the state of Antler on this box.
 type MooseAIDTO struct {
-	// Offered is true when this box has moose's AI at all: a hosted box whose
-	// AI service answered its registration. The Settings entry is hidden
-	// otherwise.
+	// Offered is true when this box has the Antler account: a hosted box that
+	// registered and has had a plan. The Settings entry is hidden otherwise.
 	Offered bool `json:"offered"`
+	// NeedsPlan is true on a hosted box that is billed and has no plan yet, so
+	// Antler is offered as a link to the plan. The account does not exist until
+	// the plan does. False once the account exists, and on a box that is not
+	// billed, or whose subscription has not been read.
+	NeedsPlan bool `json:"needs_plan"`
+	// PlanName is the plan's name ("Antler 20") when it is known.
+	PlanName string `json:"plan_name,omitempty"`
+	// GetAntlerURL is where the box's owner gets a plan, to open in a new tab.
+	// Only the owner is given it, and only while NeedsPlan is true.
+	GetAntlerURL string `json:"get_antler_url,omitempty"`
 	// Enabled is false while an admin has cancelled access.
 	Enabled bool `json:"enabled"`
 	// UsedBy lists the apps bound to moose's AI that the caller can see,
@@ -79,7 +117,12 @@ type MooseAIDTO struct {
 	UsedBy []AppUseDTO `json:"used_by"`
 }
 
-func (s *Server) getMooseAI(ctx context.Context, _ *struct{}) (*struct{ Body MooseAIDTO }, error) {
+// getMooseAI answers for every signed-in user. With refresh=true it first reads
+// the subscription again (at most once in a few seconds, however many ask), so a
+// page waiting for a plan sees it come; the read makes the account.
+func (s *Server) getMooseAI(ctx context.Context, in *struct {
+	Refresh bool `query:"refresh" doc:"Read the subscription from the control plane first (rate limited)."`
+}) (*struct{ Body MooseAIDTO }, error) {
 	id, err := mailCaller(ctx)
 	if err != nil {
 		return nil, err
@@ -89,12 +132,30 @@ func (s *Server) getMooseAI(ctx context.Context, _ *struct{}) (*struct{ Body Moo
 	if s.inference == nil {
 		return out, nil
 	}
+	if in.Refresh {
+		s.inference.RefreshSubscription(ctx)
+	}
 	st := s.inference.Status()
-	out.Body.Offered = st.Registered
 	out.Body.Enabled = st.Available()
+	_, hasAccount, err := s.boxAIAccountRow()
+	if err != nil {
+		return nil, huma.Error500InternalServerError("read the Antler account failed", err)
+	}
+	out.Body.Offered = st.Registered && hasAccount
+	if sub := s.inference.Subscription().Answer; sub != nil && st.Registered && sub.Billed {
+		if sub.Antler != nil {
+			out.Body.PlanName = strings.TrimSpace(sub.Antler.Name)
+		}
+		if !hasAccount && sub.Antler == nil {
+			out.Body.NeedsPlan = true
+			if s.isBoxOwner(ctx) {
+				out.Body.GetAntlerURL = webLink(sub.Links.ChangeAntler)
+			}
+		}
+	}
 	bs, err := s.store.ListAIBindingsForAccount(store.BoxAIAccountID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("read the apps that use moose's AI failed", err)
+		return nil, huma.Error500InternalServerError("read the apps that use Antler failed", err)
 	}
 	seen := map[string]bool{}
 	for _, b := range bs {
@@ -112,7 +173,7 @@ func (s *Server) getMooseAI(ctx context.Context, _ *struct{}) (*struct{ Body Moo
 			}
 			inst = store.Instance{ID: b.InstanceID, Name: b.InstanceID}
 		case err != nil:
-			return nil, huma.Error500InternalServerError("read the apps that use moose's AI failed", err)
+			return nil, huma.Error500InternalServerError("read the apps that use Antler failed", err)
 		case !canSee(id, inst):
 			// Another user's personal app stays hidden, as everywhere else.
 			continue
@@ -150,13 +211,13 @@ func (s *Server) setMooseAI(ctx context.Context, in *struct{ Body MooseAIBody })
 		return nil, err
 	}
 	if s.inference == nil || !s.inference.Status().Registered {
-		return nil, huma.Error404NotFound("moose's AI is not available on this box")
+		return nil, huma.Error404NotFound("Antler is not available on this box")
 	}
 	tgt := audit.Target{Kind: auditTargetAIAccount, ID: store.BoxAIAccountID}
 	if in.Body.Enabled {
 		if err := s.inference.SetCancelled(false); err != nil {
 			s.auditor.Record(ctx, audit.ActionAIInferenceEnable, tgt, nil, false)
-			return nil, huma.Error500InternalServerError("could not turn moose's AI on", err)
+			return nil, huma.Error500InternalServerError("could not turn Antler on", err)
 		}
 		s.auditor.Record(ctx, audit.ActionAIInferenceEnable, tgt, nil, true)
 		return &struct{ Body MooseAISetDTO }{Body: MooseAISetDTO{Enabled: true}}, nil
@@ -168,7 +229,7 @@ func (s *Server) setMooseAI(ctx context.Context, in *struct{ Body MooseAIBody })
 	wasCancelled := !s.inference.Status().Available()
 	if err := s.inference.SetCancelled(true); err != nil {
 		s.auditor.Record(ctx, audit.ActionAIInferenceCancel, tgt, nil, false)
-		return nil, huma.Error500InternalServerError("could not cancel moose's AI", err)
+		return nil, huma.Error500InternalServerError("could not cancel Antler", err)
 	}
 	if err := s.inference.RevokeAll(ctx); err != nil {
 		if !wasCancelled {

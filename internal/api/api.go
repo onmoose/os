@@ -263,6 +263,7 @@ func (s *Server) registerAll(api huma.API) {
 	s.registerAIProviders(api)
 	s.registerAIAccounts(api)
 	s.registerInferenceAccess(api)
+	s.registerBilling(api)
 	s.registerSystem(api)
 	s.registerSystemUpdate(api)
 	s.registerFirstRun(api)

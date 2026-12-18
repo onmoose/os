@@ -32,7 +32,7 @@ const (
 	CodeUpstream          = "upstream_unavailable"
 
 	// CodeAntlerRequired is the answer to a key request, or to an app's call,
-	// from a box that has no moose AI plan. CodeUsageWindowReached is an app's
+	// from a box that has no Antler plan. CodeUsageWindowReached is an app's
 	// call refused until a window of use opens again (Refusal carries when).
 	CodeAntlerRequired     = "antler_required"
 	CodeUsageWindowReached = "usage_window_reached"
@@ -82,37 +82,37 @@ func CodeOf(err error) string {
 }
 
 // Message is the sentence a user reads for a code, in plain words. The wording
-// is a placeholder: the owner settles it, and only the codes are the contract.
+// is the owner's to settle, and only the codes are the contract.
 func Message(code string) string {
 	switch code {
 	case CodeBillingInactive:
-		return "[placeholder] AI is paused because the last payment did not go through. It works again once the payment is made."
+		return "AI is paused because the last payment did not go through. It works again once the payment is made."
 	case CodeInsufficientQuota:
-		return "[placeholder] The AI allowance for this billing period is used up. It starts again when the plan renews."
+		return "The AI allowance for this billing period is used up. It starts again when the plan renews."
 	case CodeRateLimitExceeded:
-		return "[placeholder] This box sent too many AI requests at once. Wait a moment and try again."
+		return "This box sent too many AI requests at once. Wait a moment and try again."
 	case CodeAntlerRequired:
-		return "[placeholder] This box has no moose AI plan, so moose's AI is not available. The owner can add one on this box's page in the account."
+		return "This box has no Antler plan, so Antler is not available. The owner can add one in Settings, under Billing."
 	case CodeUsageWindowReached:
-		return "[placeholder] This box has used all the AI it may for now. It opens again later."
+		return "This box has used all the AI it may for now. It opens again later."
 	case CodeKeyRevoked, CodeInvalidAPIKey:
-		return "[placeholder] This app's AI key stopped working. Pick moose's AI again in the app's settings."
+		return "This app's AI key stopped working. Pick Antler again in the app's settings."
 	case CodeModelNotFound:
-		return "[placeholder] This app asks for an AI model that moose does not offer."
+		return "This app asks for an AI model that Antler does not offer."
 	case CodeUpstream:
-		return "[placeholder] The AI service is not available right now. Try again shortly."
+		return "The AI service is not available right now. Try again shortly."
 	case CodeInferenceOff:
-		return "[placeholder] AI is not available right now."
+		return "AI is not available right now."
 	case CodeTooManyKeys:
-		return "[placeholder] This box already has the most AI keys it may hold. Remove an app that uses moose's AI first."
+		return "This box already has the most AI keys it may hold. Remove an app that uses Antler first."
 	case CodeStaleTimestamp:
-		return "[placeholder] The clock on this box is wrong, so it cannot ask for an AI key. Fix the time and try again."
+		return "The clock on this box is wrong, so it cannot ask for an AI key. Fix the time and try again."
 	case CodeNotRegistered, CodeRegistrationDenied, CodeBadSignature, CodeReplayedNonce:
-		return "[placeholder] This box could not prove who it is to the AI service. Try again in a few minutes."
+		return "This box could not prove who it is to the AI service. Try again in a few minutes."
 	case CodeRateLimited, CodeUnavailable, CodeInternal:
-		return "[placeholder] The AI service could not answer right now. Try again in a few minutes."
+		return "The AI service could not answer right now. Try again in a few minutes."
 	default:
-		return "[placeholder] Something went wrong with the AI service. Try again in a few minutes."
+		return "Something went wrong with the AI service. Try again in a few minutes."
 	}
 }
 
@@ -122,13 +122,13 @@ func Message(code string) string {
 func PlainMessage(err error) string {
 	switch {
 	case errors.Is(err, ErrCancelled):
-		return "[placeholder] moose AI is turned off on this box. An admin can turn it on in Settings."
+		return "Antler is turned off on this box. An admin can turn it on in Settings."
 	case errors.Is(err, ErrNotRegistered):
-		return "[placeholder] AI is not ready on this box yet. Try again in a few minutes."
+		return "AI is not ready on this box yet. Try again in a few minutes."
 	case CodeOf(err) != "":
 		return Message(CodeOf(err))
 	default:
-		return "[placeholder] The AI service could not be reached. Try again in a few minutes."
+		return "The AI service could not be reached. Try again in a few minutes."
 	}
 }
 

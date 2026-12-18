@@ -16,17 +16,19 @@ import (
 	"github.com/onmoose/os/internal/store"
 )
 
-// moose's AI on a hosted box (internal/inference). The brain makes its signing
-// key, registers it, makes the box-level moose account, and then asks for one key
-// per app that uses it. The appliance has none of this: it has no cloud origin
-// and no seed, and the moose account never exists there.
+// Antler on a hosted box (internal/inference; the provider id and the code say
+// "moose"). The brain makes its signing key, registers it, reads the box's
+// subscription from the control plane, makes the box-level account once the box
+// has a plan, and then asks for one key per app that uses it. The appliance has
+// none of this: it has no cloud origin and no seed, and the account never exists
+// there.
 
 // mooseProviderID and mooseAccountLabel are the provider id of the box-level
 // account, which the provider data lists under the same id, and the name it
 // shows under.
 const (
 	mooseProviderID   = "moose"
-	mooseAccountLabel = "moose"
+	mooseAccountLabel = "Antler"
 )
 
 // metaStore adapts the store's box_meta to inference.Meta.
@@ -104,7 +106,7 @@ func seedUpdateTarget(path string) (string, error) {
 	return strings.TrimSpace(s.UpdateTargetURL), nil
 }
 
-// startInference starts moose's AI on a hosted box with an identity and returns
+// startInference starts Antler on a hosted box with an identity and returns
 // the service, or nil when this box has none (the appliance, a box with no
 // box-id) or it cannot start. It sets the service on the lifecycle manager and
 // runs registration in the background, so a cloud that is slow or down never
@@ -114,24 +116,24 @@ func startInference(ctx context.Context, prof profile.Profile, boxID string, enr
 		return nil
 	}
 	if !enr.Complete() {
-		slog.Warn("inference: the box has no acme-dns credentials to register with; moose AI stays off", "box_id", boxID)
+		slog.Warn("inference: the box has no acme-dns credentials to register with; Antler stays off", "box_id", boxID)
 		return nil
 	}
 	target, err := seedUpdateTarget(cfg.seedPath)
 	if err != nil {
-		slog.Error("inference: read the update target from the seed failed; moose AI stays off", "err", err)
+		slog.Error("inference: read the update target from the seed failed; Antler stays off", "err", err)
 		return nil
 	}
 	origin, err := inference.ResolveOrigin(target, cfg.updateTargetURL)
 	if err != nil {
-		slog.Error("inference: no usable cloud origin; moose AI stays off", "err", err)
+		slog.Error("inference: no usable cloud origin; Antler stays off", "err", err)
 		return nil
 	}
 	svc, err := inference.New(inference.Options{
 		BoxID: boxID, Origin: origin,
 		Enrollment: inference.Credentials{Username: enr.Username, Password: enr.Password},
 		Meta:       metaStore{st}, HTTP: inference.NewHTTPClient(),
-		OnRegistered: func() error {
+		OnPlan: func() error {
 			now := time.Now()
 			return st.EnsureBoxAIAccount(store.AIAccount{
 				ID: store.BoxAIAccountID, ProviderID: mooseProviderID, Label: mooseAccountLabel,
@@ -140,7 +142,7 @@ func startInference(ctx context.Context, prof profile.Profile, boxID string, enr
 		},
 	})
 	if err != nil {
-		slog.Error("inference: could not start; moose AI stays off", "err", err)
+		slog.Error("inference: could not start; Antler stays off", "err", err)
 		return nil
 	}
 	svc.SetKeyBook(keyBook{st: st, life: life})

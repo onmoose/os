@@ -21,6 +21,9 @@ import (
 const (
 	RegisterPath = "/api/box/register"
 	KeysPath     = "/api/inference/keys"
+	// SubscriptionPath is the signed read of what the box is paying for
+	// (subscription.go).
+	SubscriptionPath = "/api/box/subscription"
 )
 
 // The headers of a signed request.

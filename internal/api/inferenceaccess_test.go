@@ -26,6 +26,29 @@ type fakeInference struct {
 	revokeErr  error
 	revokeAlls int
 	cancelled  []bool
+	sub        inference.SubscriptionState
+	refreshes  int
+	// onRefresh runs inside a refresh, to make the account as a read of a plan
+	// does.
+	onRefresh func()
+}
+
+func (f *fakeInference) Subscription() inference.SubscriptionState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sub
+}
+
+func (f *fakeInference) RefreshSubscription(context.Context) inference.SubscriptionState {
+	f.mu.Lock()
+	f.refreshes++
+	fn := f.onRefresh
+	st := f.sub
+	f.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+	return st
 }
 
 func (f *fakeInference) Status() inference.Status {
@@ -105,7 +128,7 @@ func TestMooseAccountIsListedForEveryUser(t *testing.T) {
 	h.createAIAccount(aiAccountBody("Work"))
 
 	list := h.accountIDs()
-	if len(list) != 2 || list[0].ID != store.BoxAIAccountID || !list[0].BoxAccount || list[0].KeySet || list[0].Label != "moose" {
+	if len(list) != 2 || list[0].ID != store.BoxAIAccountID || !list[0].BoxAccount || list[0].KeySet || list[0].Label != "Antler" {
 		t.Fatalf("admin's list = %+v", list)
 	}
 	if list[1].BoxAccount {
@@ -417,7 +440,7 @@ func TestAppConfigShowsTheMooseBindingAndItsError(t *testing.T) {
 		t.Fatalf("config = %d %s", code, raw)
 	}
 	b := cfg.AIBindings[0]
-	if !b.BoxAccount || !b.Mine || b.AccountLabel != "moose" || b.Message != "" {
+	if !b.BoxAccount || !b.Mine || b.AccountLabel != "Antler" || b.Message != "" {
 		t.Fatalf("binding = %+v", b)
 	}
 	if strings.Contains(string(raw), "msk_live") {
@@ -429,7 +452,7 @@ func TestAppConfigShowsTheMooseBindingAndItsError(t *testing.T) {
 	}
 	_, raw = h.doRaw("GET", "/api/v1/apps/i_ai/config", nil)
 	b = decodeRaw[AppConfigDTO](t, raw).AIBindings[0]
-	if !strings.Contains(b.Message, "payment") || !strings.HasPrefix(b.Message, "[placeholder]") {
+	if !strings.Contains(b.Message, "payment") || strings.Contains(b.Message, "[placeholder]") {
 		t.Fatalf("message = %q", b.Message)
 	}
 	if b.Code != inference.CodeBillingInactive || b.OpensAt != "" {

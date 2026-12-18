@@ -42,6 +42,23 @@ export function withOther(providers: AIProvider[]): AIProvider[] {
   return [...providers, OTHER];
 }
 
+// ANTLER_ID is the provider id of Antler, the box's own AI. The code and the API
+// keep the id `moose`; a user reads "Antler".
+export const ANTLER_ID = "moose";
+
+// withAntler is the provider list as the box offers it. Antler is listed first,
+// as "Antler", and only while it can be used: the box-level account exists
+// (accounts lists it), or the box is billed and has no plan yet (needsPlan), in
+// which case picking it opens the link to get one. Otherwise it is left out, so
+// a box that is not billed, or whose answer is not read yet, never shows it.
+export function withAntler(providers: AIProvider[], accounts: AIAccount[] | undefined, needsPlan: boolean): AIProvider[] {
+  const antler = providers.find((p) => p.id === ANTLER_ID);
+  const rest = providers.filter((p) => p.id !== ANTLER_ID);
+  if (!antler) return rest;
+  const hasAccount = (accounts ?? []).some((a) => a.box_account);
+  return hasAccount || needsPlan ? [{ ...antler, name: "Antler" }, ...rest] : rest;
+}
+
 export function findProvider(providers: AIProvider[], id: string): AIProvider | undefined {
   return id === OTHER_ID ? OTHER : providers.find((p) => p.id === id);
 }

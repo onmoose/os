@@ -27,12 +27,12 @@ import {
   type AIAccountBody,
   type AIAccountSaved,
   type AIProvider,
-  type MooseAI,
   type MooseAISet,
 } from "@/api";
 import { useAuth } from "@/auth";
+import { useMooseAI } from "@/useAntler";
 import { withElevation } from "@/elevate";
-import { COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
+import { ANTLER_ID, COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
 import { errorMessage, fieldClass } from "@/mailProviderForm";
 import Button from "@/components/ui/Button.vue";
 import AIProviderLogo from "@/components/AIProviderLogo.vue";
@@ -115,7 +115,8 @@ const addProvider = ref<AIProvider | null>(null); // set once Continue opens the
 const keyForm = ref<InstanceType<typeof AIKeyForm> | null>(null);
 
 // Every service, in the provider data's order, with My own server last.
-const services = computed(() => withOther(providers.value));
+// Antler has no key to add: it comes with the box's plan.
+const services = computed(() => withOther(providers.value.filter((p) => p.id !== ANTLER_ID)));
 
 function startAdd() {
   adding.value = true;
@@ -222,18 +223,15 @@ const remove = useMutation({
   onError: (e, a) => setRow(rowError, a.id, errorMessage(e)),
 });
 
-// ── moose AI ────────────────────────────────────────────────────────────────
-// A hosted box can offer moose's own AI. Every user can pick it for an app. An
-// admin can cancel it, behind the password re-prompt: every app's key is
-// revoked, the apps lose it and restart, and they show "needs setup". Turning it
-// on again only makes it pickable; the apps are set up again by hand.
+// ── Antler ──────────────────────────────────────────────────────────────────
+// A hosted box with a plan has Antler, its own AI (the API and the code call it
+// moose). Every user can pick it for an app. An admin can cancel it, behind the
+// password re-prompt: every app's key is revoked, the apps lose it and restart,
+// and they show "needs setup". Turning it on again only makes it pickable; the
+// apps are set up again by hand.
 const { currentUser } = useAuth();
 const isAdmin = computed(() => currentUser.value?.role === "admin");
-const mooseQuery = useQuery({
-  queryKey: ["moose-ai"],
-  queryFn: () => api.get<MooseAI>("/ai-services/moose"),
-});
-const moose = computed(() => mooseQuery.data.value);
+const { moose } = useMooseAI();
 const confirmCancel = ref(false);
 const mooseError = ref("");
 const mooseNotice = ref("");
@@ -273,11 +271,11 @@ function fid(name: string, id = ""): string {
 
     <p v-if="pageNotice" class="text-sm text-muted-foreground">{{ pageNotice }}</p>
 
-    <!-- moose AI: the box's own account. Admins can cancel it. -->
+    <!-- Antler: the box's own account. Admins can cancel it. -->
     <section v-if="moose?.offered" class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div class="flex flex-wrap items-center gap-3">
         <div class="min-w-0 flex-1">
-          <div class="text-sm font-medium">moose AI</div>
+          <div class="text-sm font-medium">{{ moose.plan_name || "Antler" }}</div>
           <div class="text-xs text-muted-foreground">
             {{ moose.enabled ? "On" : "Cancelled" }} ·
             {{ moose.used_by?.length ? `Used by ${appNames(moose.used_by)}` : "No app uses it yet" }}
@@ -295,7 +293,7 @@ function fid(name: string, id = ""): string {
         class="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
       >
         <span class="text-sm">
-          Cancel moose AI?
+          Cancel Antler?
           <template v-if="moose.used_by?.length">{{ appNames(moose.used_by) }} will lose it and restart.</template>
         </span>
         <Button
