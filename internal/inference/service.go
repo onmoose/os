@@ -65,7 +65,9 @@ type KeyBook interface {
 	// an empty code.
 	SetError(instanceID, code string, opensAt time.Time) error
 	// Reissue asks for a new key for the app and restarts it with it.
-	Reissue(ctx context.Context, instanceID string) error
+	// revokedKeyID is the key the gateway named revoked: an app that holds
+	// another key by then (a save replaced it) is left alone. Empty means any.
+	Reissue(ctx context.Context, instanceID, revokedKeyID string) error
 }
 
 // Options builds a Service.
@@ -586,7 +588,7 @@ func (s *Service) CheckKeys(ctx context.Context) {
 			continue
 		}
 		if ref.Code == CodeKeyRevoked {
-			s.KeyRevoked(ctx, h.InstanceID)
+			s.KeyRevoked(ctx, h.InstanceID, h.KeyID)
 			continue
 		}
 		if err := book.SetError(h.InstanceID, ref.Code, ref.OpensAt); err != nil {
@@ -598,15 +600,16 @@ func (s *Service) CheckKeys(ctx context.Context) {
 // KeyRevoked is the re-request rule: the gateway said an app's key was revoked,
 // so the app gets a new key and a restart, unless an admin cancelled moose's
 // access, in which case nothing is done. A failed re-request keeps its error code
-// for the app's AI state.
-func (s *Service) KeyRevoked(ctx context.Context, instanceID string) {
+// for the app's AI state. keyID is the key found revoked; an app that holds
+// another key by the time this runs keeps it.
+func (s *Service) KeyRevoked(ctx context.Context, instanceID, keyID string) {
 	s.mu.Lock()
 	book, cancelled := s.book, s.cancelled
 	s.mu.Unlock()
 	if cancelled || book == nil {
 		return
 	}
-	if err := book.Reissue(ctx, instanceID); err != nil {
+	if err := book.Reissue(ctx, instanceID, keyID); err != nil {
 		code := CodeOf(err)
 		if code == "" {
 			code = CodeKeyRevoked

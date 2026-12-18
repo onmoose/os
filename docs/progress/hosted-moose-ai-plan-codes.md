@@ -4,7 +4,7 @@
 - **Date:** 2026-12-17
 - **Specs touched:** `SERVICE_PROVISIONING.md` (# The box-level moose account), `api/openapi.{json,yaml}`
 
-Moose's AI on a hosted box is now a plan the owner adds to the box, so the service has two more answers a box must read: `antler_required` (the box has no plan) and `usage_window_reached` (a window of use is full, with the time it opens again). The box shows each in plain words where it shows an app's AI state. It builds on `hosted-moose-ai.md`; the service side lands in the same unit of work.
+Moose's AI on a hosted box is now a plan the owner adds to the box, so the service has two more answers a box must read: `antler_required` (the box has no plan) and `usage_window_reached` (a window of use is full, with the time it opens again). The box shows each in plain words where it shows an app's AI state. It builds on `hosted-moose-ai.md`.
 
 ## What was done
 

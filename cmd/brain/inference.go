@@ -81,8 +81,8 @@ func (k keyBook) SetError(instanceID, code string, opensAt time.Time) error {
 	return k.st.SetInferenceKeyError(instanceID, code, opensAt)
 }
 
-func (k keyBook) Reissue(ctx context.Context, instanceID string) error {
-	return k.life.ReissueManagedKey(ctx, instanceID)
+func (k keyBook) Reissue(ctx context.Context, instanceID, revokedKeyID string) error {
+	return k.life.ReissueManagedKey(ctx, instanceID, revokedKeyID)
 }
 
 // seedUpdateTarget is the update_target_url of the provisioning seed, empty when

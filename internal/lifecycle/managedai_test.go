@@ -261,7 +261,7 @@ func TestReissueGivesANewKeyAndRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := composeUps(e, inst.ID)
-	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err != nil {
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, ""); err != nil {
 		t.Fatalf("reissue: %v", err)
 	}
 	if len(f.issued) != 2 {
@@ -283,7 +283,7 @@ func TestReissueFailureKeepsTheAppAndReturnsTheError(t *testing.T) {
 	e, f := mooseEnv(t)
 	inst, _ := mooseInstall(t, e)
 	f.fail = errors.New("no payment")
-	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err == nil || err.Error() != "no payment" {
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, ""); err == nil || err.Error() != "no payment" {
 		t.Fatalf("err = %v: the service's own error must reach the caller", err)
 	}
 	if app := readOverrideEnv(t, e, inst.ID).Services["app"].Environment; app["LLM_API_KEY"] != "msk_ik_1" {
@@ -294,7 +294,7 @@ func TestReissueFailureKeepsTheAppAndReturnsTheError(t *testing.T) {
 func TestReissueOfAnAppNotOnMooseDoesNothing(t *testing.T) {
 	e, f := mooseEnv(t)
 	inst := installAIApp(t, e, "aiapp")
-	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err != nil {
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.issued) != 0 {
@@ -511,14 +511,14 @@ func TestReissueWhoseFileWriteFailsRevokesTheNewKeyAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	restore := breakOverride(t, e, inst.ID)
-	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err == nil {
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, ""); err == nil {
 		t.Fatal("reissue with an unwritable file succeeded")
 	}
 	if len(f.revoked) != 1 || f.revoked[0] != "ik_2" {
 		t.Fatalf("revoked = %v: the key the app never got must be revoked", f.revoked)
 	}
 	restore()
-	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err != nil {
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, ""); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	if app := readOverrideEnv(t, e, inst.ID).Services["app"].Environment; app["LLM_API_KEY"] != "msk_ik_3" {
@@ -544,7 +544,7 @@ func TestReissueWhoseStoreWriteFailsRevokesTheNewKey(t *testing.T) {
 	if _, err := db.Exec(`CREATE TRIGGER fail_config BEFORE INSERT ON instance_config BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err == nil {
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, ""); err == nil {
 		t.Fatal("reissue with a failing store succeeded")
 	}
 	if len(f.revoked) != 1 || f.revoked[0] != "ik_2" {
@@ -608,5 +608,29 @@ func TestConfigEditLosingToACancelLeavesOtherAppsToTheCancel(t *testing.T) {
 	ids, err := e.m.ClearManagedAI()
 	if err != nil || len(ids) != 1 || ids[0] != other.ID {
 		t.Fatalf("cancel's clear = %v (%v)", ids, err)
+	}
+}
+
+// A revoke the check found for a key a save has since replaced makes no second
+// key and no second restart.
+func TestReissueForAKeyAlreadyReplacedDoesNothing(t *testing.T) {
+	e, f := mooseEnv(t)
+	inst, err := mooseInstall(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The check probed ik_1; a reissue then replaced it with ik_2.
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, "ik_1"); err != nil {
+		t.Fatal(err)
+	}
+	before := composeUps(e, inst.ID)
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID, "ik_1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.issued) != 2 || composeUps(e, inst.ID) != before {
+		t.Fatalf("issued %v, ups %d -> %d: a replaced key must not be replaced again", f.issued, before, composeUps(e, inst.ID))
+	}
+	if k, _ := e.store.GetInferenceKey(inst.ID); k.KeyID != "ik_2" {
+		t.Fatalf("key row = %+v", k)
 	}
 }

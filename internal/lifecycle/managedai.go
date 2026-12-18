@@ -253,8 +253,11 @@ func (m *Manager) dropManagedKey(ctx context.Context, id string) {
 // re-request rule: the inference service said the app's key was revoked. The new
 // key goes into every moose slot of the app. An app that is no longer bound to
 // the account is left alone. The error is the service's own when it refused, so
-// the caller can say why in plain words.
-func (m *Manager) ReissueManagedKey(ctx context.Context, id string) error {
+// the caller can say why in plain words. revokedKeyID is the key found revoked:
+// if the app holds another one by the time its lock is taken (a save replaced
+// it while the check was probing), nothing is done, so one revoke does not
+// make a second key and a second restart. Empty means whatever key it holds.
+func (m *Manager) ReissueManagedKey(ctx context.Context, id, revokedKeyID string) error {
 	if m.managed == nil {
 		return ErrManagedAIOff
 	}
@@ -276,6 +279,15 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id string) error {
 		}
 		if len(slots) == 0 {
 			return false, nil
+		}
+		if revokedKeyID != "" {
+			cur, err := m.store.GetInferenceKey(inst.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return false, fmt.Errorf("read key: %w", err)
+			}
+			if err == nil && cur.KeyID != revokedKeyID {
+				return false, nil
+			}
 		}
 		k, err := m.managed.IssueKey(ctx, inst.ID)
 		if err != nil {

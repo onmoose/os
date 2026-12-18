@@ -426,7 +426,7 @@ func (b *fakeBook) SetError(id, code string, opensAt time.Time) error {
 	b.opens[id] = opensAt
 	return nil
 }
-func (b *fakeBook) Reissue(_ context.Context, id string) error {
+func (b *fakeBook) Reissue(_ context.Context, id, _ string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.reissued = append(b.reissued, id)
@@ -493,7 +493,7 @@ func TestRevokedKeyGetsANewOneUnlessCancelled(t *testing.T) {
 	}
 	book.reissued = nil
 	f.svc.CheckKeys(context.Background())
-	f.svc.KeyRevoked(context.Background(), "app-revoked")
+	f.svc.KeyRevoked(context.Background(), "app-revoked", "")
 	if len(book.reissued) != 0 {
 		t.Fatalf("reissued while cancelled: %v", book.reissued)
 	}
@@ -502,7 +502,7 @@ func TestRevokedKeyGetsANewOneUnlessCancelled(t *testing.T) {
 	if err := f.svc.SetCancelled(false); err != nil {
 		t.Fatal(err)
 	}
-	f.svc.KeyRevoked(context.Background(), "app-revoked")
+	f.svc.KeyRevoked(context.Background(), "app-revoked", "")
 	if len(book.reissued) != 1 {
 		t.Fatalf("reissued = %v", book.reissued)
 	}
@@ -513,13 +513,13 @@ func TestFailedReRequestIsShownToTheUser(t *testing.T) {
 	f.register(t)
 	book := &fakeBook{reissueEr: &Error{Status: 402, Code: CodeBillingInactive}}
 	f.svc.SetKeyBook(book)
-	f.svc.KeyRevoked(context.Background(), "app-1")
+	f.svc.KeyRevoked(context.Background(), "app-1", "")
 	if book.errors["app-1"] != CodeBillingInactive {
 		t.Fatalf("errors = %v", book.errors)
 	}
 	// An error with no code still says the key is revoked.
 	book.reissueEr = errors.New("disk full")
-	f.svc.KeyRevoked(context.Background(), "app-2")
+	f.svc.KeyRevoked(context.Background(), "app-2", "")
 	if book.errors["app-2"] != CodeKeyRevoked {
 		t.Fatalf("errors = %v", book.errors)
 	}
