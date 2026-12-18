@@ -256,3 +256,34 @@ func TestAIProvidersFromFixture(t *testing.T) {
 		t.Errorf("the first fixture provider must carry every optional field: %+v", full)
 	}
 }
+
+// TestMergeAIProviders: the extra providers come first, replace a base entry
+// with the same id, and a value that is not a list never costs the base list.
+func TestMergeAIProviders(t *testing.T) {
+	base := json.RawMessage(`[{"id":"a","name":"A"},{"id":"moose","name":"old"}]`)
+	extra := json.RawMessage(`[{"id":"moose","name":"moose"}]`)
+	f := catalogFile{AIProviders: mergeAIProviders(base, extra)}
+	got, _ := readAIProviders(f.AIProviders)
+	if len(got) != 2 || got[0].ID != "moose" || got[0].Name != "moose" || got[1].ID != "a" {
+		t.Fatalf("merged = %+v", got)
+	}
+	if got, _ := readAIProviders(mergeAIProviders(nil, extra)); len(got) != 1 {
+		t.Fatalf("no base: %+v", got)
+	}
+	if got, _ := readAIProviders(mergeAIProviders(base, json.RawMessage(`"junk"`))); len(got) != 2 {
+		t.Fatalf("a bad extra must keep the base: %+v", got)
+	}
+}
+
+// TestDevMooseProviderExample: the example entry the dev loop merges in is read
+// whole, with nothing dropped, and can fill an OpenAI-compatible slot.
+func TestDevMooseProviderExample(t *testing.T) {
+	raw, err := os.ReadFile("../../dev/moose-ai-provider.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, dropped := readAIProviders(raw)
+	if len(got) != 1 || len(dropped) != 0 || got[0].ID != "moose" || got[0].OpenAIBaseURL == "" || len(got[0].Models) != 1 {
+		t.Fatalf("providers = %+v, dropped = %v", got, dropped)
+	}
+}

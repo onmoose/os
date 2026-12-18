@@ -236,3 +236,41 @@ func (c *Catalog) AIProviders() ([]AIProvider, error) { return c.src.aiProviders
 func (c *Catalog) AIProviderLogoPath(id string, dark bool) (string, error) {
 	return c.src.aiProviderLogoPath(id, dark)
 }
+
+// mergeAIProviders puts the extra providers in front of the base list, both raw
+// ai_providers values. A base entry whose id an extra entry has is replaced by
+// it. A value that is not a list counts as empty, so a bad extra never costs
+// the base list, and the lenient reading that follows still judges each entry.
+func mergeAIProviders(base, extra json.RawMessage) json.RawMessage {
+	var add, old []json.RawMessage
+	if json.Unmarshal(extra, &add) != nil {
+		add = nil
+	}
+	if json.Unmarshal(base, &old) != nil {
+		old = nil
+	}
+	ids := map[string]bool{}
+	for _, e := range add {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(e, &p) == nil {
+			ids[p.ID] = true
+		}
+	}
+	out := append([]json.RawMessage{}, add...)
+	for _, e := range old {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(e, &p) == nil && p.ID != "" && ids[p.ID] {
+			continue
+		}
+		out = append(out, e)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return base
+	}
+	return b
+}

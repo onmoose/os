@@ -1,0 +1,11 @@
+[
+  {
+    "id": "moose",
+    "name": "moose",
+    "openai_base_url": "http://127.0.0.1/v1",
+    "models": [
+      {"id": "chat", "name": "moose", "types": ["chat"]}
+    ],
+    "defaults": {"chat": "chat"}
+  }
+]
