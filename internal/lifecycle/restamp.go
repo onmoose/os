@@ -107,11 +107,12 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 	// A cancel that landed while the key was being made has run its clear
 	// already, or will run it after this binding is written: the flag is set
 	// first. Reading it now, after the write, means one of the two sees the
-	// other. If this edit lost, undo it here, under the app's lock.
+	// other. If this edit lost, undo it here, under the app's lock, for this
+	// app only: the other apps, and their restart, are the cancel's.
 	var cancelledErr error
 	if issued != nil && m.managed != nil && !m.managed.Available() {
 		m.managed.RevokeKey(ctx, issued.KeyID)
-		if _, err := m.ClearManagedAI(); err != nil {
+		if err := m.clearInstanceManagedAI(id); err != nil {
 			return fmt.Errorf("undo the binding after a cancel: %w", err)
 		}
 		issued = nil
@@ -121,6 +122,12 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 		return err
 	}
 	if err := m.restampConfigEnv(id, man); err != nil {
+		if issued != nil && m.managed != nil {
+			// The row names the new key, the app's file does not. Revoking it
+			// makes the app's own check find a revoked key and ask again,
+			// which retries the write; left live it would pass the check.
+			m.managed.RevokeKey(ctx, issued.KeyID)
+		}
 		return fmt.Errorf("rewrite override: %w", err)
 	}
 	if inst.State != "running" {

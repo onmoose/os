@@ -877,12 +877,30 @@ func (s *Store) EnsureBoxAIAccount(a AIAccount) error {
 // DeleteAIAccountAndValues. It returns the ids of the apps it changed, each
 // once, for the job that rewrites and restarts them.
 func (s *Store) ClearAIAccountBindings(accountID string, slotFields func(instanceID, slot string) ([]string, error)) ([]string, error) {
+	return s.clearAccountBindings(accountID, "", slotFields)
+}
+
+// ClearInstanceAIAccountBindings is ClearAIAccountBindings for one app: only
+// instanceID's bindings to accountID, their values and its key row go. Every
+// other app's bindings are left alone. It reports whether the app had any.
+func (s *Store) ClearInstanceAIAccountBindings(instanceID, accountID string, slotFields func(instanceID, slot string) ([]string, error)) (bool, error) {
+	ids, err := s.clearAccountBindings(accountID, instanceID, slotFields)
+	return len(ids) > 0, err
+}
+
+// clearAccountBindings clears the bindings to accountID, of every app when
+// instanceID is empty, else of that app only.
+func (s *Store) clearAccountBindings(accountID, instanceID string, slotFields func(instanceID, slot string) ([]string, error)) ([]string, error) {
+	where, args := `WHERE account_id=?`, []any{accountID}
+	if instanceID != "" {
+		where, args = `WHERE account_id=? AND instance_id=?`, []any{accountID, instanceID}
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	bs, err := scanAIBindings(tx, `SELECT instance_id, slot, account_id, models, envs FROM instance_ai_bindings WHERE account_id=? ORDER BY instance_id, slot`, accountID)
+	bs, err := scanAIBindings(tx, `SELECT instance_id, slot, account_id, models, envs FROM instance_ai_bindings `+where+` ORDER BY instance_id, slot`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -890,7 +908,7 @@ func (s *Store) ClearAIAccountBindings(accountID string, slotFields func(instanc
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(`DELETE FROM instance_ai_bindings WHERE account_id=?`, accountID); err != nil {
+	if _, err := tx.Exec(`DELETE FROM instance_ai_bindings `+where, args...); err != nil {
 		return nil, err
 	}
 	for _, id := range ids {

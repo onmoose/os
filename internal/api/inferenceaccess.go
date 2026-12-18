@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sort"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -73,12 +74,14 @@ type MooseAIDTO struct {
 	Offered bool `json:"offered"`
 	// Enabled is false while an admin has cancelled access.
 	Enabled bool `json:"enabled"`
-	// UsedBy lists the apps bound to moose's AI, ordered by name.
+	// UsedBy lists the apps bound to moose's AI that the caller can see,
+	// ordered by name: another user's personal app is left out.
 	UsedBy []AppUseDTO `json:"used_by"`
 }
 
 func (s *Server) getMooseAI(ctx context.Context, _ *struct{}) (*struct{ Body MooseAIDTO }, error) {
-	if _, err := mailCaller(ctx); err != nil {
+	id, err := mailCaller(ctx)
+	if err != nil {
 		return nil, err
 	}
 	out := &struct{ Body MooseAIDTO }{}
@@ -99,12 +102,24 @@ func (s *Server) getMooseAI(ctx context.Context, _ *struct{}) (*struct{ Body Moo
 			continue
 		}
 		seen[b.InstanceID] = true
-		name := b.InstanceID
-		if inst, err := s.store.Get(b.InstanceID); err == nil {
-			name = inst.Name
+		inst, err := s.store.Get(b.InstanceID)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			// A binding whose app is gone names nothing a member may see; an
+			// admin sees its id.
+			if !id.IsAdmin() {
+				continue
+			}
+			inst = store.Instance{ID: b.InstanceID, Name: b.InstanceID}
+		case err != nil:
+			return nil, huma.Error500InternalServerError("read the apps that use moose's AI failed", err)
+		case !canSee(id, inst):
+			// Another user's personal app stays hidden, as everywhere else.
+			continue
 		}
-		out.Body.UsedBy = append(out.Body.UsedBy, AppUseDTO{InstanceID: b.InstanceID, Name: name})
+		out.Body.UsedBy = append(out.Body.UsedBy, AppUseDTO{InstanceID: b.InstanceID, Name: inst.Name})
 	}
+	sort.SliceStable(out.Body.UsedBy, func(i, j int) bool { return out.Body.UsedBy[i].Name < out.Body.UsedBy[j].Name })
 	return out, nil
 }
 

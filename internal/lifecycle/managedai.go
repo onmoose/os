@@ -299,6 +299,10 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id string) error {
 		}
 		applied, err := m.store.ApplyAISlotValues(inst.ID, store.BoxAIAccountID, writes)
 		if err != nil {
+			// Nothing was written, so no row will ever name the new key: revoke
+			// it here or nothing can.
+			m.managed.RevokeKey(ctx, k.KeyID)
+			issued = nil
 			return false, fmt.Errorf("persist config: %w", err)
 		}
 		if applied == 0 {
@@ -314,14 +318,16 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id string) error {
 			return true, fmt.Errorf("record key: %w", err)
 		}
 		if err := m.restampConfigEnv(inst.ID, man); err != nil {
-			return true, fmt.Errorf("rewrite override: %w", err)
+			// The row names the new key but the app's file still holds the
+			// revoked one. Left live, the new key would pass the app's check
+			// and the write would never be tried again. Revoked, the check
+			// finds the row's key revoked and asks again, which retries it.
+			m.managed.RevokeKey(ctx, k.KeyID)
+			return false, fmt.Errorf("rewrite override: %w", err)
 		}
 		return true, nil
 	})
 	if err != nil && issued != nil {
-		// The new key may not have reached the app. The app's own check finds
-		// it again if so; the key row is not rolled back because the values
-		// may have been written.
 		slog.Warn("re-issued key not fully applied", "instance_id", id, "err", err)
 	}
 	return err
@@ -332,15 +338,27 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id string) error {
 // and the ids of the apps it changed come back, for the restart (RestampConfig).
 // The account stays, so it can be bound again. The caller has revoked the keys.
 func (m *Manager) ClearManagedAI() ([]string, error) {
-	return m.store.ClearAIAccountBindings(store.BoxAIAccountID, func(instanceID, slot string) ([]string, error) {
-		man, err := m.InstanceManifest(instanceID)
-		if err != nil {
-			return nil, err
-		}
-		envs := slotEnvs(man, slot)
-		if len(envs) == 0 {
-			return nil, fmt.Errorf("the manifest has no slot %s", slot)
-		}
-		return envs, nil
-	})
+	return m.store.ClearAIAccountBindings(store.BoxAIAccountID, m.managedSlotFields)
+}
+
+// clearInstanceManagedAI takes the moose account away from one app only: its
+// bindings, their values and its key row. A save that lost to a cancel undoes
+// itself with it, and leaves every other app, and the restart of them, to the
+// cancel.
+func (m *Manager) clearInstanceManagedAI(id string) error {
+	_, err := m.store.ClearInstanceAIAccountBindings(id, store.BoxAIAccountID, m.managedSlotFields)
+	return err
+}
+
+// managedSlotFields names the fields of an app's slot, for the clears.
+func (m *Manager) managedSlotFields(instanceID, slot string) ([]string, error) {
+	man, err := m.InstanceManifest(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	envs := slotEnvs(man, slot)
+	if len(envs) == 0 {
+		return nil, fmt.Errorf("the manifest has no slot %s", slot)
+	}
+	return envs, nil
 }

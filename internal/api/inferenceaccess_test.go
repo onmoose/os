@@ -247,6 +247,36 @@ func TestMooseAIStateForTheSettingsScreen(t *testing.T) {
 	}
 }
 
+// The apps that use moose follow the app list's visibility: a member is not
+// told the name of another user's personal app.
+func TestMooseAIUsedByHidesOtherUsersPersonalApps(t *testing.T) {
+	h, _ := mooseHarness(t)
+	admin := h.setupAdmin("alice", "pass1")
+	h.seedMooseApp("i_alice", admin.ID)
+	h.addMember("u_bob", "bob", "bobpass")
+	h.seedMooseApp("i_bob", "u_bob")
+
+	usedBy := func() []string {
+		t.Helper()
+		code, raw := h.doRaw("GET", "/api/v1/ai-services/moose", nil)
+		if code != http.StatusOK {
+			t.Fatalf("state = %d %s", code, raw)
+		}
+		var ids []string
+		for _, u := range decodeRaw[MooseAIDTO](t, raw).UsedBy {
+			ids = append(ids, u.InstanceID)
+		}
+		return ids
+	}
+	if got := usedBy(); len(got) != 2 {
+		t.Fatalf("admin sees %v, want both apps", got)
+	}
+	h.loginAs("bob", "bobpass")
+	if got := usedBy(); len(got) != 1 || got[0] != "i_bob" {
+		t.Fatalf("member sees %v, want only their own app", got)
+	}
+}
+
 func TestCancelNeedsAnAdminAndTheRePrompt(t *testing.T) {
 	h, f := mooseHarness(t)
 	admin := h.setupAdmin("alice", "pass1")

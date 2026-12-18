@@ -7,7 +7,10 @@ package lifecycle
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -461,5 +464,149 @@ func TestConfigEditLosesToACancelThatLandsDuringTheKeyRequest(t *testing.T) {
 	}
 	if keys, _ := e.store.ListInferenceKeys(); len(keys) != 0 {
 		t.Fatalf("key rows = %+v", keys)
+	}
+}
+
+// breakOverride makes the app's override unreadable, so the next rewrite of it
+// fails, and returns a func that puts it back.
+func breakOverride(t *testing.T, e *testEnv, id string) func() {
+	t.Helper()
+	p := filepath.Join(e.stateDir, "instances", id, "compose.override.yml")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("services: ["), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.WriteFile(p, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// mooseBindChange binds the app's AI slot to the moose account, the way the
+// API hands a config edit over.
+func mooseBindChange(*manifest.Manifest, []store.InstanceConfig, []store.AIBinding) (ConfigChange, error) {
+	man, _ := manifest.Parse([]byte(mooseManifest))
+	values, models := PlaceholderSlotValues(man, "ai.openai_compatible")
+	cfg := []store.InstanceConfig{{AppEnv: "PLAIN", Value: "keep"}}
+	for _, f := range man.Config {
+		if v := values[f.AppEnv]; v != "" {
+			cfg = append(cfg, store.InstanceConfig{AppEnv: f.AppEnv, Value: v, Secret: f.Secret})
+		}
+	}
+	return ConfigChange{Values: cfg, Slots: []string{"ai.openai_compatible"},
+		Bindings: []store.AIBinding{{Slot: "ai.openai_compatible", AccountID: store.BoxAIAccountID, Models: models,
+			Envs: []string{"LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"}}}}, nil
+}
+
+// A new key whose file write fails is revoked, so the app's own check finds the
+// row's key revoked and asks again, and the next try writes it.
+func TestReissueWhoseFileWriteFailsRevokesTheNewKeyAndRetries(t *testing.T) {
+	e, f := mooseEnv(t)
+	inst, err := mooseInstall(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := breakOverride(t, e, inst.ID)
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err == nil {
+		t.Fatal("reissue with an unwritable file succeeded")
+	}
+	if len(f.revoked) != 1 || f.revoked[0] != "ik_2" {
+		t.Fatalf("revoked = %v: the key the app never got must be revoked", f.revoked)
+	}
+	restore()
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if app := readOverrideEnv(t, e, inst.ID).Services["app"].Environment; app["LLM_API_KEY"] != "msk_ik_3" {
+		t.Fatalf("env after the retry = %v", app)
+	}
+	if k, _ := e.store.GetInferenceKey(inst.ID); k.KeyID != "ik_3" {
+		t.Fatalf("key row = %+v", k)
+	}
+}
+
+// A new key whose values cannot be stored is revoked: no row will ever name it.
+func TestReissueWhoseStoreWriteFailsRevokesTheNewKey(t *testing.T) {
+	e, f := mooseEnv(t)
+	inst, err := mooseInstall(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(e.stateDir, "moose.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER fail_config BEFORE INSERT ON instance_config BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.ReissueManagedKey(context.Background(), inst.ID); err == nil {
+		t.Fatal("reissue with a failing store succeeded")
+	}
+	if len(f.revoked) != 1 || f.revoked[0] != "ik_2" {
+		t.Fatalf("revoked = %v: the unrecorded key must be revoked", f.revoked)
+	}
+	if k, _ := e.store.GetInferenceKey(inst.ID); k.KeyID != "ik_1" {
+		t.Fatalf("key row = %+v", k)
+	}
+}
+
+// The same for a save that binds an app to moose: a key whose file write fails
+// is revoked.
+func TestConfigEditWhoseFileWriteFailsRevokesTheNewKey(t *testing.T) {
+	e, f := mooseEnv(t)
+	inst, err := mooseInstall(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	breakOverride(t, e, inst.ID)
+	if err := e.m.UpdateConfig(context.Background(), inst.ID, mooseBindChange); err == nil {
+		t.Fatal("save with an unwritable file succeeded")
+	}
+	if len(f.revoked) != 1 || f.revoked[0] != "ik_2" {
+		t.Fatalf("revoked = %v", f.revoked)
+	}
+}
+
+// A save that loses to a cancel undoes only its own app. The other apps on
+// moose are the cancel's to clear and restart, so its clear still finds them.
+func TestConfigEditLosingToACancelLeavesOtherAppsToTheCancel(t *testing.T) {
+	e, f := mooseEnv(t)
+	other, err := mooseInstall(t, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second app, not on moose yet.
+	man2 := strings.NewReplacer("id: mooseapp", "id: mooseapp2", "[mooseapp]", "[mooseapp2]").Replace(mooseManifest)
+	e.writeCatalogApp(t, "mooseapp2", mailCompose, man2)
+	inst, err := e.m.Install(context.Background(), mustLoadApp(t, e.m, "mooseapp2"), Owner{UserID: "u_admin", Username: "admin"},
+		store.ScopeHousehold, nil, "", []store.InstanceConfig{{AppEnv: "PLAIN", Value: "keep"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The cancel's flag lands while the save asks for its key; its revoke and
+	// clear have not run yet.
+	f.onIssue = func() { f.off = true }
+	if err := e.m.UpdateConfig(context.Background(), inst.ID, mooseBindChange); !errors.Is(err, ErrManagedAICancelled) {
+		t.Fatalf("err = %v", err)
+	}
+	if b, _ := e.store.ListInstanceAIBindings(inst.ID); len(b) != 0 {
+		t.Fatalf("the saving app is still bound: %+v", b)
+	}
+	if b, _ := e.store.ListInstanceAIBindings(other.ID); len(b) != 1 {
+		t.Fatalf("the other app's binding was cleared by the save: %+v", b)
+	}
+	if _, err := e.store.GetInferenceKey(other.ID); err != nil {
+		t.Fatalf("the other app's key row was cleared by the save: %v", err)
+	}
+	// The cancel's own clear still finds the other app, so it restarts it.
+	ids, err := e.m.ClearManagedAI()
+	if err != nil || len(ids) != 1 || ids[0] != other.ID {
+		t.Fatalf("cancel's clear = %v (%v)", ids, err)
 	}
 }
