@@ -140,9 +140,20 @@ func resolveBoxSlot(man *manifest.Manifest, slot string, fields []slotField, cho
 	}
 	values, models := lifecycle.PlaceholderSlotValues(man, slot)
 	for key := range models {
-		if ids := chosen[key]; len(ids) > 0 && strings.TrimSpace(ids[0]) != "" {
-			models[key] = []string{strings.TrimSpace(ids[0])}
+		var ids []string
+		for _, id := range chosen[key] {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
 		}
+		if len(ids) == 0 {
+			continue
+		}
+		// A list (models.<type>) keeps every id picked; a single model the first.
+		if !strings.HasPrefix(key, manifest.AttrModels+".") {
+			ids = ids[:1]
+		}
+		models[key] = ids
 	}
 	return boundSlot{values: values, models: models}, nil
 }

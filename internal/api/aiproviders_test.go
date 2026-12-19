@@ -19,6 +19,16 @@ import (
 // the catalog base.
 func aiHarness(t *testing.T) (*harness, *int) {
 	t.Helper()
+	return aiHarnessWith(t, "")
+}
+
+// aiHarnessWith is aiHarness with extra provider entries (JSON objects, comma
+// separated) in the catalog the server and the lifecycle manager both read.
+func aiHarnessWith(t *testing.T, extra string) (*harness, *int) {
+	t.Helper()
+	if extra != "" {
+		extra += ","
+	}
 	var logoHits int
 	assets := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		logoHits++
@@ -29,7 +39,7 @@ func aiHarness(t *testing.T) (*harness, *int) {
 
 	seed := filepath.Join(t.TempDir(), "seed.json")
 	snap := `{"schema_version":2,"version":"v1","apps":[],"ai_providers":[
-		{"id":"acme","name":"Acme AI","logo_url":"/logos/acme.svg","logo_dark_url":"/logos/acme-dark.svg",
+		` + extra + `{"id":"acme","name":"Acme AI","logo_url":"/logos/acme.svg","logo_dark_url":"/logos/acme-dark.svg",
 		 "key_url":"https://example.invalid/keys","key_prefix":"sk-acme-","native_protocol":"acme",
 		 "defaults":{"chat":"acme-1"},
 		 "models":[{"id":"acme-1","name":"Acme 1","types":["chat"],"flags":["tools"]}]},
@@ -42,7 +52,7 @@ func aiHarness(t *testing.T) (*harness, *int) {
 		BaseURL: assets.URL, Environment: "hosted",
 		AssetCacheDir: t.TempDir(), SnapshotFile: seed,
 	})
-	h := newHarness(t, func(s *Server) { s.catalog = cat })
+	h := newHarnessCatalog(t, func(string) *catalog.Catalog { return cat }, func(s *Server) { s.catalog = cat })
 	return h, &logoHits
 }
 
