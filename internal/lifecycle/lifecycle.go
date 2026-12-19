@@ -322,6 +322,9 @@ type Manager struct {
 	// fit check (fit.go # runningRecommended). The catalog's own Detail in
 	// production: it reads the synced snapshot, with no network call.
 	catalogDetail func(id string) (catalog.Detail, error)
+	// aiProviders reads the catalog's AI providers, for the Antler entry
+	// (managedai.go).
+	aiProviders func() ([]catalog.AIProvider, error)
 
 	// checkMu guards checkRunning and checkAgain: one update check runs at a
 	// time, and a check asked for while one runs makes it run once more.
@@ -379,6 +382,7 @@ func NewManager(st *store.Store, cat *catalog.Catalog, host HostDriver, cd Caddy
 	}
 	if cat != nil {
 		m.catalogEntry, m.catalogLoad, m.catalogDetail = cat.Entry, cat.Load, cat.Detail
+		m.aiProviders = cat.AIProviders
 	}
 	return m
 }

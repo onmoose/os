@@ -465,11 +465,13 @@ func bindingExists(db rowQuerier, instanceID, slot, accountID string) (bool, err
 
 // SlotWrite is the new values of one AI slot of an app. Envs are all the
 // fields of the slot: they are cleared first, then Values are written, and
-// Envs is recorded on the binding.
+// Envs is recorded on the binding. Models, when not nil, replaces the models
+// the binding records.
 type SlotWrite struct {
 	Slot   string
 	Envs   []string
 	Values []InstanceConfig
+	Models map[string][]string
 }
 
 // ApplyAISlotValues writes new values into the slots of an instance that are
@@ -511,6 +513,15 @@ func (s *Store) ApplyAISlotValues(instanceID, accountID string, writes []SlotWri
 		}
 		if _, err := tx.Exec(`UPDATE instance_ai_bindings SET envs=? WHERE instance_id=? AND slot=?`, envs, instanceID, w.Slot); err != nil {
 			return 0, err
+		}
+		if w.Models != nil {
+			raw, err := json.Marshal(w.Models)
+			if err != nil {
+				return 0, fmt.Errorf("encode ai binding models: %w", err)
+			}
+			if _, err := tx.Exec(`UPDATE instance_ai_bindings SET models=? WHERE instance_id=? AND slot=?`, string(raw), instanceID, w.Slot); err != nil {
+				return 0, err
+			}
 		}
 		applied++
 	}

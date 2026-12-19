@@ -104,7 +104,7 @@ func resolveAIBindings(man *manifest.Manifest, bindings []AIBindingBody, account
 		}
 		var bound boundSlot
 		if acct.ID == store.BoxAIAccountID {
-			bound, err = resolveBoxSlot(man, slot, fields, acct)
+			bound, err = resolveBoxSlot(man, slot, fields, b.Models, acct)
 		} else {
 			bound, err = resolveSlot(slot, fields, b.Models, acct, providers)
 		}
@@ -131,13 +131,30 @@ func resolveAIBindings(man *manifest.Manifest, bindings []AIBindingBody, account
 // lifecycle asks for once the app has an id and writes over these values
 // (lifecycle/managedai.go). What is resolved here only has to be non-empty, so
 // `required` and `requires` see the slot filled. Only the OpenAI-compatible
-// slot fits, and a model a request names is ignored: the service says which
-// model the key is for.
-func resolveBoxSlot(man *manifest.Manifest, slot string, fields []slotField, acct store.AIAccount) (boundSlot, error) {
+// slot fits. A model a request names is the user's pick: it is recorded on the
+// binding, and the lifecycle writes it when the Antler provider entry still
+// lists it, else the model the key came with.
+func resolveBoxSlot(man *manifest.Manifest, slot string, fields []slotField, chosen map[string][]string, acct store.AIAccount) (boundSlot, error) {
 	if fields[0].role.Protocol != manifest.ProtocolOpenAICompatible {
 		return boundSlot{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: the account %q does not work with this app's %s slot", acct.Label, slot))
 	}
 	values, models := lifecycle.PlaceholderSlotValues(man, slot)
+	for key := range models {
+		var ids []string
+		for _, id := range chosen[key] {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		// A list (models.<type>) keeps every id picked; a single model the first.
+		if !strings.HasPrefix(key, manifest.AttrModels+".") {
+			ids = ids[:1]
+		}
+		models[key] = ids
+	}
 	return boundSlot{values: values, models: models}, nil
 }
 

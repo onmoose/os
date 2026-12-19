@@ -19,9 +19,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/onmoose/os/internal/catalog"
 	"github.com/onmoose/os/internal/manifest"
 	"github.com/onmoose/os/internal/store"
 )
@@ -63,7 +66,65 @@ var placeholderKey = ManagedKey{Key: "pending", BaseURL: "https://pending.invali
 // account before the key exists, and the models of the binding. They are never
 // written to an app: bindManaged replaces them.
 func PlaceholderSlotValues(man *manifest.Manifest, slot string) (map[string]string, map[string][]string) {
-	return managedValues(man, slot, placeholderKey)
+	return managedValues(man, slot, placeholderKey, nil, nil)
+}
+
+// antlerProviderID is the catalog AI provider entry that lists the models of the
+// box's Antler account.
+const antlerProviderID = "moose"
+
+// antlerProvider is the Antler entry of the catalog's AI providers as the box
+// reads it now. It is nil when the entry is unavailable: the data cannot be
+// read, the catalog has none yet, or it has no `moose` entry.
+func (m *Manager) antlerProvider() *catalog.AIProvider {
+	if m.aiProviders == nil {
+		return nil
+	}
+	providers, err := m.aiProviders()
+	if err != nil {
+		slog.Warn("read the AI providers failed; Antler apps keep their recorded models", "err", err)
+		return nil
+	}
+	for i := range providers {
+		if providers[i].ID == antlerProviderID {
+			return &providers[i]
+		}
+	}
+	return nil
+}
+
+// pickedModels returns the models a binding recorded for a model attribute that
+// are to be written, in the order recorded. An unavailable entry (nil) changes
+// nothing, so every recorded model stays. An available entry drops each model it
+// does not list with the type. A placeholder is not a recorded model. For a
+// single model (model.<type>) only the first recorded one counts.
+func pickedModels(prov *catalog.AIProvider, picks map[string][]string, r manifest.Role) []string {
+	var out []string
+	for _, id := range picks[r.Attribute+"."+r.ModelType] {
+		if id == "" || id == placeholderKey.Models[r.ModelType] || slices.Contains(out, id) {
+			continue
+		}
+		if prov != nil && !listsModel(prov, id, r.ModelType) {
+			if r.Attribute == manifest.AttrModel {
+				break
+			}
+			continue
+		}
+		out = append(out, id)
+		if r.Attribute == manifest.AttrModel {
+			break
+		}
+	}
+	return out
+}
+
+func listsModel(prov *catalog.AIProvider, id, modelType string) bool {
+	for _, mod := range prov.Models {
+		if mod.ID == id && slices.Contains(mod.Types, modelType) {
+			return true
+		}
+	}
+	return false
 }
 
 // managedValues is what a moose key writes into one slot of an app: its key, base
@@ -71,9 +132,16 @@ func PlaceholderSlotValues(man *manifest.Manifest, slot string) (map[string]stri
 // setting. Only the OpenAI-compatible slot can be filled, and only its chat
 // model: moose serves no other kind of model. A field of the slot with no value
 // here is cleared.
-func managedValues(man *manifest.Manifest, slot string, k ManagedKey) (map[string]string, map[string][]string) {
-	values := map[string]string{}
-	models := map[string][]string{}
+//
+// The models of an attribute are the ones the binding records (picks) that
+// prov, the Antler entry, lists with the type the attribute needs. With no entry
+// (prov nil) the recorded models are written back unchanged. With nothing
+// recorded, or when the entry lists none of it, it is the key's model for the
+// type, the fallback. A models.<type> list keeps every recorded model the entry
+// lists, written joined with the field's separator.
+// What is written is what is returned for the binding to record.
+func managedValues(man *manifest.Manifest, slot string, k ManagedKey, picks map[string][]string, prov *catalog.AIProvider) (map[string]string, map[string][]string) {
+	values, models := managedModelValues(man, slot, k.Models, picks, prov)
 	for env, r := range man.FillableRoles() {
 		if r.Slot() != slot || r.Protocol != manifest.ProtocolOpenAICompatible {
 			continue
@@ -83,14 +151,57 @@ func managedValues(man *manifest.Manifest, slot string, k ManagedKey) (map[strin
 			values[env] = k.Key
 		case manifest.AttrBaseURL:
 			values[env] = k.BaseURL
-		case manifest.AttrModel, manifest.AttrModels:
-			if name := k.Models[r.ModelType]; name != "" {
-				values[env] = name
-				models[r.Attribute+"."+r.ModelType] = []string{name}
-			}
 		}
 	}
 	return values, models
+}
+
+// managedModelValues is the model part of managedValues: the values of the
+// slot's model fields and the models to record, by the rule there. fallback maps
+// a model type to the model written when no recorded one is kept.
+func managedModelValues(man *manifest.Manifest, slot string, fallback map[string]string, picks map[string][]string, prov *catalog.AIProvider) (map[string]string, map[string][]string) {
+	values := map[string]string{}
+	models := map[string][]string{}
+	for env, r := range man.FillableRoles() {
+		if r.Slot() != slot || r.Protocol != manifest.ProtocolOpenAICompatible {
+			continue
+		}
+		if r.Attribute != manifest.AttrModel && r.Attribute != manifest.AttrModels {
+			continue
+		}
+		ids := pickedModels(prov, picks, r)
+		if len(ids) == 0 && fallback[r.ModelType] != "" {
+			ids = []string{fallback[r.ModelType]}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		sep := ","
+		for _, f := range man.Config {
+			if f.AppEnv == env {
+				sep = f.EffectiveSeparator()
+			}
+		}
+		values[env] = strings.Join(ids, sep)
+		models[r.Attribute+"."+r.ModelType] = ids
+	}
+	return values, models
+}
+
+// entryModelFor is the model the Antler entry offers for a type when a recorded
+// one is withdrawn at a save: its default for the type, else the first model it
+// lists with the type, else "" (the entry has none of that type, and the slot is
+// left as it is: the box keeps no copy of the key's models to fall back to).
+func entryModelFor(prov *catalog.AIProvider, typ string) string {
+	if id := prov.Defaults[typ]; id != "" {
+		return id
+	}
+	for _, m := range prov.Models {
+		if slices.Contains(m.Types, typ) {
+			return m.ID
+		}
+	}
+	return ""
 }
 
 // slotEnvs are the app_env names of every fillable field of a slot.
@@ -138,12 +249,13 @@ func (m *Manager) bindManagedAtInstall(ctx context.Context, id string, man *mani
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	prov := m.antlerProvider()
 	out := slices.Clone(bindings)
 	for i, b := range out {
 		if !isManaged(b) {
 			continue
 		}
-		values, models := managedValues(man, b.Slot, k)
+		values, models := managedValues(man, b.Slot, k, b.Models, prov)
 		cfg = withSlotValues(man, cfg, b.Slot, values)
 		out[i].Models = models
 	}
@@ -164,7 +276,7 @@ func (m *Manager) putManagedKey(id string, k ManagedKey) error {
 // nil when the edit binds no slot to the account.
 func (m *Manager) bindManagedInChange(ctx context.Context, id string, man *manifest.Manifest, bound []store.AIBinding, change ConfigChange) (ConfigChange, *ManagedKey, error) {
 	if !slices.ContainsFunc(change.Bindings, isManaged) {
-		return change, nil, nil
+		return m.recheckKeptModels(man, bound, change), nil, nil
 	}
 	if m.managed == nil {
 		return change, nil, ErrManagedAIOff
@@ -174,11 +286,12 @@ func (m *Manager) bindManagedInChange(ctx context.Context, id string, man *manif
 		return change, nil, err
 	}
 	out := ConfigChange{Values: change.Values, Slots: slices.Clone(change.Slots), Bindings: slices.Clone(change.Bindings)}
+	prov := m.antlerProvider()
 	for i, b := range out.Bindings {
 		if !isManaged(b) {
 			continue
 		}
-		values, models := managedValues(man, b.Slot, k)
+		values, models := managedValues(man, b.Slot, k, b.Models, prov)
 		out.Values = withSlotValues(man, out.Values, b.Slot, values)
 		out.Bindings[i].Models = models
 	}
@@ -187,13 +300,74 @@ func (m *Manager) bindManagedInChange(ctx context.Context, id string, man *manif
 		if !isManaged(b) || slices.Contains(out.Slots, b.Slot) {
 			continue
 		}
-		values, models := managedValues(man, b.Slot, k)
+		values, models := managedValues(man, b.Slot, k, b.Models, prov)
 		out.Values = withSlotValues(man, out.Values, b.Slot, values)
 		b.Models = models
 		out.Slots = append(out.Slots, b.Slot)
 		out.Bindings = append(out.Bindings, b)
 	}
 	return out, &k, nil
+}
+
+// recheckKeptModels applies the model rule to the moose slots a config edit
+// keeps as they are (the API does not list a re-sent moose binding, so an app
+// that is already on Antler can save on a box whose plan is not billed). No key
+// is asked for and the account is not checked: only the models are looked at.
+// With an available Antler entry, a recorded model it no longer lists is
+// dropped, and a slot left with none gets the entry's default for the type; an
+// unavailable entry changes nothing. A slot whose models change is written into
+// the app and its binding like any value change.
+func (m *Manager) recheckKeptModels(man *manifest.Manifest, bound []store.AIBinding, change ConfigChange) ConfigChange {
+	prov := m.antlerProvider()
+	if prov == nil {
+		return change
+	}
+	out := ConfigChange{Values: slices.Clone(change.Values), Slots: slices.Clone(change.Slots), Bindings: slices.Clone(change.Bindings)}
+	changed := false
+	for _, b := range bound {
+		if !isManaged(b) || slices.Contains(out.Slots, b.Slot) {
+			continue
+		}
+		// Only a type the binding already records is looked at: a type it never
+		// had is not the key's to add.
+		fallback := map[string]string{}
+		for key := range b.Models {
+			if _, typ, ok := strings.Cut(key, "."); ok {
+				fallback[typ] = entryModelFor(prov, typ)
+			}
+		}
+		values, models := managedModelValues(man, b.Slot, fallback, b.Models, prov)
+		same := true
+		nb := b
+		nb.Models = maps.Clone(b.Models)
+		if nb.Models == nil {
+			nb.Models = map[string][]string{}
+		}
+		for key, ids := range models {
+			if !slices.Equal(ids, b.Models[key]) {
+				same = false
+				nb.Models[key] = ids
+			}
+		}
+		if same {
+			continue
+		}
+		for _, f := range man.Config {
+			v, ok := values[f.AppEnv]
+			if !ok {
+				continue
+			}
+			out.Values = slices.DeleteFunc(out.Values, func(c store.InstanceConfig) bool { return c.AppEnv == f.AppEnv })
+			out.Values = append(out.Values, store.InstanceConfig{AppEnv: f.AppEnv, Value: v, Secret: f.Secret})
+		}
+		out.Slots = append(out.Slots, b.Slot)
+		out.Bindings = append(out.Bindings, nb)
+		changed = true
+	}
+	if !changed {
+		return change
+	}
+	return out
 }
 
 // settleManagedKey makes the key row follow a config edit that committed. A new
@@ -287,9 +461,10 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id, revokedKeyID string
 		}
 		issued = &k
 		var writes []store.SlotWrite
+		prov := m.antlerProvider()
 		for _, b := range slots {
-			values, _ := managedValues(man, b.Slot, k)
-			w := store.SlotWrite{Slot: b.Slot, Envs: []string{}}
+			values, models := managedValues(man, b.Slot, k, b.Models, prov)
+			w := store.SlotWrite{Slot: b.Slot, Envs: []string{}, Models: models}
 			for _, f := range man.Config {
 				if !slices.Contains(slotEnvs(man, b.Slot), f.AppEnv) {
 					continue

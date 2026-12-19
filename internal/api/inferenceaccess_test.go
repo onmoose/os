@@ -7,7 +7,9 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/inference"
+	"github.com/onmoose/os/internal/manifest"
 	"github.com/onmoose/os/internal/store"
 )
 
@@ -58,6 +61,20 @@ func (f *fakeInference) Status() inference.Status {
 func mooseHarness(t *testing.T) (*harness, *fakeInference) {
 	t.Helper()
 	h, _ := aiHarness(t)
+	f := &fakeInference{st: inference.Status{Registered: true}}
+	h.apiSrv.SetInference(f)
+	now := time.Now()
+	if err := h.st.EnsureBoxAIAccount(store.AIAccount{ID: store.BoxAIAccountID, ProviderID: "moose", Label: "moose", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	return h, f
+}
+
+// mooseAntlerHarness is mooseHarness with the given entry (a JSON object) in
+// the catalog's AI providers, which the lifecycle reads for the Antler models.
+func mooseAntlerHarness(t *testing.T, entry string) (*harness, *fakeInference) {
+	t.Helper()
+	h, _ := aiHarnessWith(t, entry)
 	f := &fakeInference{st: inference.Status{Registered: true}}
 	h.apiSrv.SetInference(f)
 	now := time.Now()
@@ -215,6 +232,91 @@ func TestResolveBindingToMoose(t *testing.T) {
 	bob, _ := h.st.GetUserByUsername("bob")
 	if _, err := h.apiSrv.usableAIAccount(auth.Identity{User: bob}, store.BoxAIAccountID); err != nil {
 		t.Fatalf("member cannot use the box account: %v", err)
+	}
+}
+
+// A request's picks for a model list are all kept on the binding, and a single
+// model keeps its first.
+func TestBoxSlotKeepsEverySelectedModelOfAList(t *testing.T) {
+	man := parseAIAppManifest(t)
+	fields := fillableSlots(man)["ai.openai_compatible"]
+	acct := store.AIAccount{ID: store.BoxAIAccountID, ProviderID: "moose", Label: "moose"}
+	got, err := resolveBoxSlot(man, "ai.openai_compatible", fields, map[string][]string{"models.chat": {" moose-large ", "moose-medium", "moose-large", ""}}, acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"moose-large", "moose-medium"}; !slices.Equal(got.models["models.chat"], want) {
+		t.Fatalf("models.chat = %v, want %v", got.models["models.chat"], want)
+	}
+	// An app with a single chat model keeps the first one.
+	one, err := manifest.Parse([]byte(strings.Replace(aiAppManifestYML, "role: ai.openai_compatible.models.chat\n    separator: \";\"", "role: ai.openai_compatible.model.chat", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = resolveBoxSlot(one, "ai.openai_compatible", fillableSlots(one)["ai.openai_compatible"], map[string][]string{"model.chat": {"moose-large", "moose-medium"}}, acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"moose-large"}; !slices.Equal(got.models["model.chat"], want) {
+		t.Fatalf("model.chat = %v, want %v", got.models["model.chat"], want)
+	}
+}
+
+// A normal config save that re-sends the app's Antler binding applies the model
+// rule: a recorded model the Antler entry no longer lists is dropped, the ones it
+// lists stay, and an app left with none gets the entry's default. It works on a
+// box that is not billed, where the re-sent binding is not checked.
+func TestSaveWithTheExistingAntlerBindingDropsWithdrawnModels(t *testing.T) {
+	h, f := mooseAntlerHarness(t, `{"id":"moose","name":"Antler","defaults":{"chat":"moose-medium"},
+		"models":[{"id":"moose-medium","name":"M","types":["chat"]}]}`)
+	admin := h.setupAdmin("alice", "pass1")
+	f.mu.Lock()
+	f.sub = inference.SubscriptionState{ReadAt: time.Now(), Answer: &inference.Subscription{Billed: false}}
+	f.mu.Unlock()
+	keep := []map[string]any{{"slot": "ai.openai_compatible", "account_id": store.BoxAIAccountID}}
+
+	for i, tc := range []struct {
+		recorded []string
+		want     string
+	}{
+		{[]string{"moose-large", "moose-medium"}, "moose-medium"},
+		{[]string{"moose-medium"}, "moose-medium"},
+		{[]string{"moose-gone", "moose-large"}, "moose-medium"},
+	} {
+		id := fmt.Sprintf("i_ai%d", i)
+		h.seedMooseApp(id, admin.ID)
+		b := store.AIBinding{Slot: "ai.openai_compatible", AccountID: store.BoxAIAccountID,
+			Models: map[string][]string{"models.chat": tc.recorded}, Envs: []string{"CUSTOM_API_KEY", "CUSTOM_BASE_URL", "CUSTOM_MODELS", "CUSTOM_EMBED"}}
+		if err := h.st.SetInstanceAIBindings(id, []store.AIBinding{b}); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _ := h.st.GetInstanceConfig(id)
+		for j := range cfg {
+			if cfg[j].AppEnv == "CUSTOM_MODELS" {
+				cfg[j].Value = strings.Join(tc.recorded, ";")
+			}
+		}
+		if err := h.st.SetInstanceConfig(id, cfg); err != nil {
+			t.Fatal(err)
+		}
+		code, raw := h.doRaw("PUT", "/api/v1/apps/"+id+"/config", map[string]any{
+			"fields":      map[string]string{"SEARCH_KEY": "changed"},
+			"ai_bindings": keep,
+		})
+		if code != http.StatusOK {
+			t.Fatalf("save = %d %s", code, raw)
+		}
+		if job := awaitJob(t, h.apiSrv, decodeRaw[Job](t, raw).ID); job.Status != "completed" {
+			t.Fatalf("job = %s %+v", job.Status, job.Error)
+		}
+		v := h.storedValues(id)
+		if v["SEARCH_KEY"] != "changed" || v["CUSTOM_MODELS"] != tc.want || v["CUSTOM_API_KEY"] != "msk_live" {
+			t.Fatalf("case %d: values = %v, want models %q and the key kept", i, v, tc.want)
+		}
+		bs, _ := h.st.ListInstanceAIBindings(id)
+		if len(bs) != 1 || !slices.Equal(bs[0].Models["models.chat"], []string{tc.want}) || bs[0].AccountID != store.BoxAIAccountID {
+			t.Fatalf("case %d: bindings = %+v", i, bs)
+		}
 	}
 }
 
