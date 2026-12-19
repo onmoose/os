@@ -100,8 +100,18 @@ func mooseEnv(t *testing.T) (*testEnv, *fakeManaged) {
 // moose account, with placeholder values.
 func mooseInstall(t *testing.T, e *testEnv) (store.Instance, error) {
 	t.Helper()
+	return mooseInstallPicking(t, e, "")
+}
+
+// mooseInstallPicking is mooseInstall with the user's pick of the chat model
+// recorded on the binding, as the API does; empty is no pick.
+func mooseInstallPicking(t *testing.T, e *testEnv, pick string) (store.Instance, error) {
+	t.Helper()
 	man := mustLoadApp(t, e.m, "mooseapp")
 	values, models := PlaceholderSlotValues(man.Manifest, "ai.openai_compatible")
+	if pick != "" {
+		models["model.chat"] = []string{pick}
+	}
 	cfg := []store.InstanceConfig{{AppEnv: "PLAIN", Value: "keep"}}
 	for _, f := range man.Manifest.Config {
 		if v := values[f.AppEnv]; v != "" {

@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-19 — An app on Antler keeps the model it was set up with (#710)
+
+**Previously:** The box wrote the model that came with an app's key into the app, and ignored the model the request named, so the model an app was set up with was replaced whenever a key was issued.
+**Now:** The AI picker always sends the `defaults` model of the catalog's `moose` entry, so the entry's default is what a new app gets. An app keeps the model it was set up with, recorded on its binding, while the entry lists it with the needed type. The key answer's `models` is the fallback: it is written when nothing is recorded, or when the entry is available and lists none of the recorded model. An unavailable entry (read error, catalog not yet synced, no `moose` entry) changes nothing and the recorded model is written back unchanged. The rule runs at install, at a config save and wherever a key is issued again. Moving apps off a model is done by removing it from the entry. The wire and the control plane's answer are unchanged.
+**Why:** A model written over on every key made the app's setup meaningless. Checking against the entry the box reads now means a withdrawn model falls back instead of leaving an app calling a model the service no longer serves, while an entry the box cannot read must not erase what was set up.
+**Affected docs:** `SERVICE_PROVISIONING.md` # The box-level moose account (hosted), `docs/progress/antler-picked-tier.md`.
+
 ## 2026-12-18 — No box-wide switch for Antler (#708)
 
 **Previously:** An admin could cancel Antler for the whole box in Settings (`PUT /api/v1/ai-services/moose`, behind the password re-prompt): every app's key was revoked, the apps lost their AI settings and restarted, and a cancelled flag kept new binds out until an admin turned it on again.
