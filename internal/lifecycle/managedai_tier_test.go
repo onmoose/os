@@ -316,3 +316,27 @@ func TestManagedValuesKeepEverySelectedModelOfAList(t *testing.T) {
 		t.Fatalf("none listed: values = %v models = %v", values, models)
 	}
 }
+
+// TestEntryModelForWithoutADefault: a save that finds a recorded model withdrawn
+// falls back to the entry's default for the type, else to the first model it
+// lists with the type, else to nothing.
+func TestEntryModelForWithoutADefault(t *testing.T) {
+	prov := &catalog.AIProvider{
+		ID: "moose",
+		Models: []catalog.AIModel{
+			{ID: "moose-embed", Types: []string{"embedding"}},
+			{ID: "moose-small", Types: []string{"chat"}},
+			{ID: "moose-large", Types: []string{"chat"}},
+		},
+	}
+	if got := entryModelFor(prov, "chat"); got != "moose-small" {
+		t.Fatalf("no default: got %q, want the first chat model", got)
+	}
+	prov.Defaults = map[string]string{"chat": "moose-large"}
+	if got := entryModelFor(prov, "chat"); got != "moose-large" {
+		t.Fatalf("with a default: got %q", got)
+	}
+	if got := entryModelFor(prov, "image"); got != "" {
+		t.Fatalf("no model of the type: got %q", got)
+	}
+}

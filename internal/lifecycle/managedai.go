@@ -188,6 +188,22 @@ func managedModelValues(man *manifest.Manifest, slot string, fallback map[string
 	return values, models
 }
 
+// entryModelFor is the model the Antler entry offers for a type when a recorded
+// one is withdrawn at a save: its default for the type, else the first model it
+// lists with the type, else "" (the entry has none of that type, and the slot is
+// left as it is: the box keeps no copy of the key's models to fall back to).
+func entryModelFor(prov *catalog.AIProvider, typ string) string {
+	if id := prov.Defaults[typ]; id != "" {
+		return id
+	}
+	for _, m := range prov.Models {
+		if slices.Contains(m.Types, typ) {
+			return m.ID
+		}
+	}
+	return ""
+}
+
 // slotEnvs are the app_env names of every fillable field of a slot.
 func slotEnvs(man *manifest.Manifest, slot string) []string {
 	var envs []string
@@ -317,7 +333,7 @@ func (m *Manager) recheckKeptModels(man *manifest.Manifest, bound []store.AIBind
 		fallback := map[string]string{}
 		for key := range b.Models {
 			if _, typ, ok := strings.Cut(key, "."); ok {
-				fallback[typ] = prov.Defaults[typ]
+				fallback[typ] = entryModelFor(prov, typ)
 			}
 		}
 		values, models := managedModelValues(man, b.Slot, fallback, b.Models, prov)
