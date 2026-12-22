@@ -42,6 +42,8 @@ components:
           type: string
         base_url:
           type: string
+        box_account:
+          type: boolean
         created_at:
           format: int64
           type: integer
@@ -80,6 +82,7 @@ components:
         - created_at
         - updated_at
         - used_by
+        - box_account
       type: object
     AIAccountSavedDTO:
       additionalProperties: false
@@ -93,6 +96,8 @@ components:
           type: string
         base_url:
           type: string
+        box_account:
+          type: boolean
         created_at:
           format: int64
           type: integer
@@ -133,6 +138,7 @@ components:
         - created_at
         - updated_at
         - used_by
+        - box_account
       type: object
     AIBindingBody:
       additionalProperties: false
@@ -267,6 +273,12 @@ components:
           type: string
         account_label:
           type: string
+        box_account:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
         mine:
           type: boolean
         models:
@@ -277,6 +289,8 @@ components:
               - array
               - "null"
           type: object
+        opens_at:
+          type: string
         provider_id:
           type: string
         slot:
@@ -760,6 +774,119 @@ components:
           type: string
         url:
           type: string
+      type: object
+    BillingAntlerDTO:
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        level:
+          format: int64
+          type: integer
+        name:
+          type: string
+        price:
+          $ref: "#/components/schemas/PriceDTO"
+        usage:
+          $ref: "#/components/schemas/BillingUsageDTO"
+      required:
+        - level
+        - name
+        - price
+      type: object
+    BillingBoxDTO:
+      additionalProperties: false
+      properties:
+        cpus:
+          format: int64
+          type: integer
+        disk_gb:
+          format: int64
+          type: integer
+        memory_gb:
+          format: int64
+          type: integer
+        name:
+          type: string
+        price:
+          $ref: "#/components/schemas/PriceDTO"
+      required:
+        - name
+        - cpus
+        - memory_gb
+        - disk_gb
+        - price
+      type: object
+    BillingDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/BillingDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        antler:
+          $ref: "#/components/schemas/BillingAntlerDTO"
+        billed:
+          type: boolean
+        box:
+          $ref: "#/components/schemas/BillingBoxDTO"
+        extras:
+          items:
+            $ref: "#/components/schemas/BillingExtraDTO"
+          type:
+            - array
+            - "null"
+        links:
+          $ref: "#/components/schemas/BillingLinksDTO"
+        read_at:
+          format: int64
+          type: integer
+        stale:
+          type: boolean
+        unreachable:
+          type: boolean
+      required:
+        - billed
+        - read_at
+        - stale
+        - unreachable
+        - extras
+        - links
+      type: object
+    BillingExtraDTO:
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        price:
+          $ref: "#/components/schemas/PriceDTO"
+      required:
+        - kind
+        - name
+        - price
+      type: object
+    BillingLinksDTO:
+      additionalProperties: false
+      properties:
+        change_antler:
+          type: string
+        change_size:
+          type: string
+      type: object
+    BillingUsageDTO:
+      additionalProperties: false
+      properties:
+        five_hours:
+          $ref: "#/components/schemas/UsageWindowDTO"
+        period:
+          $ref: "#/components/schemas/UsageWindowDTO"
+        week:
+          $ref: "#/components/schemas/UsageWindowDTO"
       type: object
     Category:
       additionalProperties: false
@@ -2432,6 +2559,39 @@ components:
         - created_at
         - used_by
       type: object
+    MooseAIDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MooseAIDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        change_plan_url:
+          type: string
+        get_antler_url:
+          type: string
+        needs_plan:
+          type: boolean
+        offered:
+          type: boolean
+        plan_description:
+          type: string
+        plan_name:
+          type: string
+        used_by:
+          items:
+            $ref: "#/components/schemas/AppUseDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - offered
+        - needs_plan
+        - used_by
+      type: object
     NotificationDTO:
       additionalProperties: false
       properties:
@@ -2597,6 +2757,21 @@ components:
           $ref: "#/components/schemas/CustomPermsOutput"
       required:
         - permissions
+      type: object
+    PriceDTO:
+      additionalProperties: false
+      properties:
+        amount:
+          format: int64
+          type: integer
+        currency:
+          type: string
+        interval:
+          type: string
+      required:
+        - amount
+        - currency
+        - interval
       type: object
     RecoverRequest:
       additionalProperties: false
@@ -3271,6 +3446,17 @@ components:
       required:
         - version
       type: object
+    UsageWindowDTO:
+      additionalProperties: false
+      properties:
+        opens_at:
+          type: string
+        used_percent:
+          format: double
+          type: number
+      required:
+        - used_percent
+      type: object
     UserDTO:
       additionalProperties: false
       properties:
@@ -3448,6 +3634,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: AI providers and their models, in display order
+  /api/v1/ai-services/moose:
+    get:
+      operationId: get-moose-ai
+      parameters:
+        - description: Read the subscription from the control plane first (rate limited).
+          explode: false
+          in: query
+          name: refresh
+          schema:
+            description: Read the subscription from the control plane first (rate limited).
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MooseAIDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Whether Antler can be used on this box, whether the box needs a plan first, and which apps use it
   /api/v1/apps:
     get:
       operationId: list-apps
@@ -4137,6 +4348,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: List users for the login picker (public; appliance only)
+  /api/v1/billing:
+    get:
+      operationId: get-billing
+      parameters:
+        - description: Read the subscription from the control plane first (rate limited).
+          explode: false
+          in: query
+          name: refresh
+          schema:
+            description: Read the subscription from the control plane first (rate limited).
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: What a hosted box is paying for, as the control plane last answered (owner only)
   /api/v1/catalog:
     get:
       operationId: list-catalog

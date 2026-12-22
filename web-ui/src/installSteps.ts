@@ -353,9 +353,11 @@ export function missingModelTypes(slot: AISlot, account: AIAccount): string[] {
   return types.filter((t) => (account.models?.[t] ?? []).length === 0);
 }
 
-// usableAccounts are the user's accounts that can fill a need, newest first.
-// A My own server account that fits is always listed: when it lacks a model
-// name the slot needs, picking it opens its form to add the name.
+// usableAccounts are the user's accounts that can fill a need, newest first,
+// with the box-level moose account ahead of them: it is the one picked unless
+// the user picks another. A My own server account that fits is always listed:
+// when it lacks a model name the slot needs, picking it opens its form to add
+// the name.
 export function usableAccounts(
   need: AINeed,
   fields: InstallPlanConfigField[],
@@ -363,7 +365,7 @@ export function usableAccounts(
   accounts: AIAccount[],
 ): AIAccount[] {
   return [...accounts]
-    .sort((a, b) => b.created_at - a.created_at)
+    .sort((a, b) => Number(b.box_account) - Number(a.box_account) || b.created_at - a.created_at)
     .filter((a) => !!choiceFor(need, fields, providers, a) || !!serverSlot(need, fields, a));
 }
 

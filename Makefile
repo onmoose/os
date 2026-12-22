@@ -76,6 +76,7 @@ help:
 	@echo "make dev         - all three foreground procs in one terminal (recommended); Go edits rebuild + restart the brain"
 	@echo "make dev APP=<id> [APPS=\"<id> ...\"] [STORE=../store] - make dev with the named store apps seeded from a store checkout instead of the live catalog (make dev-app is the same)"
 	@echo "make dev HOSTED=1 [APP=<id>] [BOX=devbox] - make dev as a hosted box at http://<box>.onmoose.io (needs /etc/hosts lines; it prints them)"
+	@echo "                  with $(HOSTED_CLOUD) present it also registers with a local control plane and checks moose AI at startup"
 	@echo "make dev-login   - print a fresh one-time sign-in URL for the hosted dev box"
 	@echo "make seed-catalog APPS=\"<id> <id> ...\" [HOMEFILE=<path/to/home.yml>] - seed several store apps (+ optionally the curated landing) into a local snapshot file, without starting dev"
 	@echo "make fmt         - rewrite Go sources into gofmt-canonical form (autofix)"
@@ -450,6 +451,10 @@ dev: check-state-owner build caddy
 	    export MOOSE_DASHBOARD_BRAIN_UPSTREAM=$$gw:8080 MOOSE_DASHBOARD_UI_UPSTREAM=$$gw:5173; \
 	  fi; \
 	  (GO="$(GO)" DEV_DIR="$(DEV_DIR)" LDFLAGS="$(LDFLAGS)" BRAIN_LDFLAGS="$(BRAIN_LDFLAGS)" ./dev/dev-go.sh) & \
+	  if [ "$(HOSTED)" = 1 ] && [ -f "$(HOSTED_CLOUD)" ]; then \
+	    ( $(GO) run ./dev/cloud/devhosted check -db $(STATE_DIR)/moose.db -seed $(HOSTED_DIR)/seed.json 2>&1 | sed -u 's/^/[hosted] /'; \
+	      $(MAKE) --no-print-directory dev-login HOSTED=1 2>&1 | sed -u 's/^/[hosted] sign in: /' ) & \
+	  fi; \
 	  (cd web-ui && npm run dev 2>&1 | sed -u 's/^/[ui]    /') & \
 	  wait
 
@@ -569,6 +574,16 @@ dev-app: seed-catalog dev
 # the box id on first boot: to use another BOX, run `make clean HOSTED=1` first.
 BOX ?= devbox
 HOSTED_DIR := $(STATE_DIR)/hosted
+#
+# A local control plane (docs/dev/running-locally.md, "A local control plane"):
+# when $(HOSTED_CLOUD) exists, `make dev HOSTED=1` writes its URL and the box's
+# enrollment credentials into the seed, so the brain registers for moose AI the
+# way a box does. The seed follows the file on every start, and the brain's note
+# that it registered is cleared, so either side can restart in any order. The dev
+# Caddy never orders a certificate, and the fake host-agent never asks the URL
+# for an update. The file has the seed's field names: {"box_id", "update_target_url",
+# "enrollment": {"subdomain", "username", "password"}}, mode 0600.
+HOSTED_CLOUD ?= $(DEV_DIR)/hosted-cloud.json
 
 ifeq ($(HOSTED),1)
 export MOOSE_PROFILE_PATH := $(abspath $(HOSTED_DIR))/profile
@@ -576,16 +591,32 @@ export MOOSE_SEED_PATH := $(abspath $(HOSTED_DIR))/seed.json
 export MOOSE_DEV_HOME := $(abspath $(STATE_DIR))/home
 export MOOSE_UI_HOST := 0.0.0.0
 export MOOSE_DEV_PLAIN_HTTP := 1
+ifneq ($(wildcard $(HOSTED_CLOUD)),)
+# moose is not in the published catalog's provider list yet: put a dev entry in front of it.
+export MOOSE_DEV_AI_PROVIDERS ?= $(abspath dev/moose-ai-provider.json)
+endif
 dev: dev-hosted-setup
 endif
 
 dev-hosted-setup:
 	@mkdir -p $(HOSTED_DIR) $(STATE_DIR)/home
 	@[ -f $(HOSTED_DIR)/profile ] || printf 'hosted\n' > $(HOSTED_DIR)/profile
-	@if [ ! -f $(HOSTED_DIR)/seed.json ]; then \
+	@if [ -f $(HOSTED_DIR)/seed.json ]; then \
+	  box=$$(sed -n 's/.*"box_id":"\([^"]*\)".*/\1/p' $(HOSTED_DIR)/seed.json); \
+	  [ "$$box" = "$(BOX)" ] || { echo "error: $(STATE_DIR) is box $$box, not $(BOX). Run make clean HOSTED=1 to start a new box." >&2; exit 2; }; \
+	fi
+	@if [ -f "$(HOSTED_CLOUD)" ]; then \
+	  key=$$($(GO) run ./dev/cloud/mkassertion -box $(BOX) -key $(HOSTED_DIR)/portal.key -tokens 0) || exit 1; \
+	  $(GO) run ./dev/cloud/devhosted seed -box $(BOX) -verification-key "$$key" -connection "$(HOSTED_CLOUD)" -out $(HOSTED_DIR)/seed.json || exit 1; \
+	  $(GO) run ./dev/cloud/devhosted sync-state -db $(STATE_DIR)/moose.db -seed $(HOSTED_DIR)/seed.json || exit 1; \
+	elif [ ! -f $(HOSTED_DIR)/seed.json ]; then \
 	  key=$$($(GO) run ./dev/cloud/mkassertion -box $(BOX) -key $(HOSTED_DIR)/portal.key -tokens 0) || exit 1; \
 	  printf '{"box_id":"%s","assertion_verification_key":"%s"}\n' "$(BOX)" "$$key" > $(HOSTED_DIR)/seed.json; \
 	  echo "hosted dev box $(BOX): seed written to $(HOSTED_DIR)/seed.json"; \
+	else \
+	  key=$$($(GO) run ./dev/cloud/mkassertion -box $(BOX) -key $(HOSTED_DIR)/portal.key -tokens 0) || exit 1; \
+	  $(GO) run ./dev/cloud/devhosted plain-seed -box $(BOX) -verification-key "$$key" -out $(HOSTED_DIR)/seed.json || exit 1; \
+	  $(GO) run ./dev/cloud/devhosted sync-state -db $(STATE_DIR)/moose.db -seed $(HOSTED_DIR)/seed.json || exit 1; \
 	fi
 	@box=$$(sed -n 's/.*"box_id":"\([^"]*\)".*/\1/p' $(HOSTED_DIR)/seed.json); \
 	  [ "$$box" = "$(BOX)" ] || { echo "error: $(STATE_DIR) is box $$box, not $(BOX). Run make clean HOSTED=1 to start a new box." >&2; exit 2; }; \

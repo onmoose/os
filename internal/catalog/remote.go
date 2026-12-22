@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -111,9 +112,15 @@ type RemoteOptions struct {
 	// and compose (wireApp.Manifest / Compose), because there is no catalog service
 	// behind it to serve the document routes. Production leaves it empty — a real
 	// box gets its catalog from BaseURL and nowhere else.
-	SnapshotFile    string
-	RefreshInterval time.Duration
-	HTTPClient      *http.Client
+	SnapshotFile string
+	// ExtraAIProviders is a JSON list of AI providers, in the published
+	// ai_providers shape, put in front of the providers every snapshot carries
+	// (an entry replaces one with the same id). It is for the dev loop, where
+	// a provider the published catalog does not list yet has to be pickable.
+	// Production leaves it empty.
+	ExtraAIProviders json.RawMessage
+	RefreshInterval  time.Duration
+	HTTPClient       *http.Client
 }
 
 // remoteSource implements source against the catalog service's API. Reads
@@ -127,6 +134,8 @@ type remoteSource struct {
 	cacheDir string // assets only
 	interval time.Duration
 	http     *http.Client
+	// extraProviders is RemoteOptions.ExtraAIProviders.
+	extraProviders json.RawMessage
 
 	mu   sync.RWMutex
 	snap *snapshot // nil until the first successful sync or seed load
@@ -174,6 +183,15 @@ type snapshot struct {
 	// a slide or pack illustration, so the brain's illustration route can only
 	// fetch art this payload names.
 	art map[string]string
+}
+
+// newSnapshot indexes a payload with this source's extra AI providers in front
+// of the payload's own.
+func (r *remoteSource) newSnapshot(f catalogFile) *snapshot {
+	if len(r.extraProviders) > 0 {
+		f.AIProviders = mergeAIProviders(f.AIProviders, r.extraProviders)
+	}
+	return newSnapshot(f)
 }
 
 // newSnapshot indexes one verified payload. It is also where the AI provider
@@ -235,12 +253,13 @@ func NewRemote(opts RemoteOptions) *Catalog {
 		client = &http.Client{Timeout: httpTimeout}
 	}
 	rs := &remoteSource{
-		baseURL:    strings.TrimRight(opts.BaseURL, "/"),
-		env:        opts.Environment,
-		cacheDir:   opts.AssetCacheDir,
-		interval:   interval,
-		http:       client,
-		assetLocks: map[string]*sync.Mutex{},
+		baseURL:        strings.TrimRight(opts.BaseURL, "/"),
+		env:            opts.Environment,
+		cacheDir:       opts.AssetCacheDir,
+		interval:       interval,
+		http:           client,
+		extraProviders: opts.ExtraAIProviders,
+		assetLocks:     map[string]*sync.Mutex{},
 	}
 	if err := os.MkdirAll(opts.AssetCacheDir, 0o755); err != nil {
 		slog.Error("catalog: create asset cache dir; icons will be fetched per request", "src", opts.AssetCacheDir, "err", err)
@@ -269,7 +288,7 @@ func (r *remoteSource) loadSnapshotFile(path string) {
 		return
 	}
 	r.mu.Lock()
-	r.snap = newSnapshot(f)
+	r.snap = r.newSnapshot(f)
 	r.etag = quoteETag(f.Version)
 	r.mu.Unlock()
 	slog.Info("catalog: loaded local snapshot file", "src", path, "apps", len(f.Apps), "version", f.Version)
@@ -355,7 +374,7 @@ func (r *remoteSource) syncOnce(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	prev := r.etag
-	r.snap = newSnapshot(f)
+	r.snap = r.newSnapshot(f)
 	r.etag = newETag
 	r.mu.Unlock()
 	if newETag != prev {

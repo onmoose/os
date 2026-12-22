@@ -102,7 +102,12 @@ func resolveAIBindings(man *manifest.Manifest, bindings []AIBindingBody, account
 		if err != nil {
 			return aiResolution{}, huma.Error500InternalServerError("ai account lookup failed", err)
 		}
-		bound, err := resolveSlot(slot, fields, b.Models, acct, providers)
+		var bound boundSlot
+		if acct.ID == store.BoxAIAccountID {
+			bound, err = resolveBoxSlot(man, slot, fields, b.Models, acct)
+		} else {
+			bound, err = resolveSlot(slot, fields, b.Models, acct, providers)
+		}
 		if err != nil {
 			return aiResolution{}, err
 		}
@@ -119,6 +124,38 @@ func resolveAIBindings(man *manifest.Manifest, bindings []AIBindingBody, account
 		res.bindings = append(res.bindings, store.AIBinding{Slot: slot, AccountID: acct.ID, Models: bound.models, Envs: envs})
 	}
 	return res, nil
+}
+
+// resolveBoxSlot fills one slot from the box-level moose account. The account
+// has no key: each app gets its own from the inference service, which the
+// lifecycle asks for once the app has an id and writes over these values
+// (lifecycle/managedai.go). What is resolved here only has to be non-empty, so
+// `required` and `requires` see the slot filled. Only the OpenAI-compatible
+// slot fits. A model a request names is the user's pick: it is recorded on the
+// binding, and the lifecycle writes it when the Antler provider entry still
+// lists it, else the model the key came with.
+func resolveBoxSlot(man *manifest.Manifest, slot string, fields []slotField, chosen map[string][]string, acct store.AIAccount) (boundSlot, error) {
+	if fields[0].role.Protocol != manifest.ProtocolOpenAICompatible {
+		return boundSlot{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: the account %q does not work with this app's %s slot", acct.Label, slot))
+	}
+	values, models := lifecycle.PlaceholderSlotValues(man, slot)
+	for key := range models {
+		var ids []string
+		for _, id := range chosen[key] {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		// A list (models.<type>) keeps every id picked; a single model the first.
+		if !strings.HasPrefix(key, manifest.AttrModels+".") {
+			ids = ids[:1]
+		}
+		models[key] = ids
+	}
+	return boundSlot{values: values, models: models}, nil
 }
 
 // boundSlot is one slot's resolved values and model ids.
@@ -323,7 +360,7 @@ func (s *Server) resolveInstallAnswers(ctx context.Context, man *manifest.Manife
 	if err != nil {
 		return nil, nil, huma.Error500InternalServerError("catalog read failed", err)
 	}
-	account := func(id string) (store.AIAccount, error) { return s.ownAIAccount(caller, id) }
+	account := func(id string) (store.AIAccount, error) { return s.usableAIAccount(caller, id) }
 	return resolveInstallWithAI(man, fields, bindings, account, providers)
 }
 
@@ -353,15 +390,29 @@ type putAIResolution struct {
 func resolvePutWithAI(man *manifest.Manifest, current []store.InstanceConfig, currentBindings []store.AIBinding, fields map[string]string, bindings []AIBindingBody, account func(id string) (store.AIAccount, error), providers []catalog.AIProvider) (putAIResolution, error) {
 	slots := fillableSlots(man)
 	listed := map[string]bool{}
+	boundToBox := map[string]bool{}
+	for _, cb := range currentBindings {
+		if cb.AccountID == store.BoxAIAccountID {
+			boundToBox[cb.Slot] = true
+		}
+	}
 	var order []string
 	var sets []AIBindingBody
+	seen := map[string]bool{} // every slot given, kept ones included, so a duplicate is refused in any order
 	for _, b := range bindings {
 		slot := strings.TrimSpace(b.Slot)
 		if _, ok := slots[slot]; !ok {
 			return putAIResolution{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: this app has no AI slot %q", slot))
 		}
-		if listed[slot] {
+		if seen[slot] {
 			return putAIResolution{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: slot %s is given more than once", slot))
+		}
+		seen[slot] = true
+		if strings.TrimSpace(b.AccountID) == store.BoxAIAccountID && boundToBox[slot] {
+			// The app is already on Antler in this slot and the save keeps it:
+			// nothing changes, so it is not checked again. A box the control
+			// plane does not bill refuses a new binding only (boxAIAccount).
+			continue
 		}
 		listed[slot] = true
 		order = append(order, slot)

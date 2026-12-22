@@ -8,7 +8,7 @@
 // and GET /catalog/{manifest_id} for the logo + description. The catalog lookup
 // is best-effort: a Door-2 (custom) app has no catalog entry, so it falls back
 // to the generic glyph and no description.
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
 import { AppWindow, Check, ChevronDown, ChevronsUpDown, ExternalLink, TriangleAlert } from "lucide-vue-next";
@@ -27,7 +27,7 @@ import {
 import { api, waitForJob, type Instance, type CatalogDetail, type Job, type MailProviderOption, type AppSecrets, type AppSecret, type AppConfig, type AppConfigField, type AppConfigUpdate, type AIBinding, type AppAIBinding, type AIProvider, type Exposure } from "@/api";
 import { COMPATIBLE, aiSlots, bindingOf, choiceFromBinding, claimedEnvs, fillableSlots, sameBinding, type AIChoice, type AISlot } from "@/aiProviders";
 import AISlotPicker from "@/components/AISlotPicker.vue";
-import { useAuth, isHosted } from "@/auth";
+import { useAuth, isHosted, isBoxOwner } from "@/auth";
 import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import AppFolders from "@/components/AppFolders.vue";
 import AppLogs from "@/components/AppLogs.vue";
@@ -361,6 +361,42 @@ const providersQuery = useQuery({
 });
 const providers = computed(() => providersQuery.data.value?.providers ?? []);
 const aiBindings = computed(() => configQuery.data.value?.ai_bindings ?? []);
+
+// What Antler last said about an app's key, beyond the sentence the box sends. A
+// used-up window says when it opens again; a box with no Antler plan gets a link
+// to Billing, which only the owner is given.
+function aiOpensAt(b: AppAIBinding): string {
+  return b.code === "usage_window_reached" && b.opens_at ? new Date(b.opens_at).toLocaleString() : "";
+}
+function aiAccountLink(b: AppAIBinding): string {
+  return b.code === "antler_required" && isHosted() && isBoxOwner() ? "/settings/billing" : "";
+}
+
+// A used-up window's refusal holds only until the window opens. At that time the
+// page stops showing it and asks the box again, so a page left open does not
+// keep a refusal that no longer applies.
+const nowMs = ref(Date.now());
+let windowTimer: ReturnType<typeof setTimeout> | undefined;
+function windowOpensMs(b: AppAIBinding): number {
+  return b.code === "usage_window_reached" && b.opens_at ? Date.parse(b.opens_at) : NaN;
+}
+function armWindowTimer() {
+  clearTimeout(windowTimer);
+  nowMs.value = Date.now();
+  const next = Math.min(...aiBindings.value.map(windowOpensMs).filter((t) => t > nowMs.value));
+  if (!Number.isFinite(next)) return;
+  // setTimeout holds at most 2^31-1 ms; a later time is reached in steps.
+  windowTimer = setTimeout(
+    () => {
+      armWindowTimer();
+      if (Date.now() >= next) void configQuery.refetch();
+    },
+    Math.min(next - nowMs.value + 1000, 2 ** 31 - 1),
+  );
+}
+watch(aiBindings, armWindowTimer, { immediate: true });
+onBeforeUnmount(() => clearTimeout(windowTimer));
+const aiMessages = computed(() => aiBindings.value.filter((b) => b.message && !(windowOpensMs(b) <= nowMs.value)));
 const candidateSlots = computed(() => aiSlots(configFields.value));
 const slots = computed(() =>
   providers.value.length > 0 ? fillableSlots(candidateSlots.value, providers.value) : [],
@@ -1008,6 +1044,22 @@ const saveConfig = useMutation({
           <Button type="button" variant="secondary" size="sm" @click="toggleClear(b.slot)">
             {{ clearing.has(b.slot) ? "Keep" : "Remove" }}
           </Button>
+        </div>
+
+        <!-- What Antler last said about this app's key, in plain words. -->
+        <div
+          v-for="b in aiMessages"
+          :key="`ai-message-${b.slot}`"
+          class="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+        >
+          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            {{ b.message }}
+            <template v-if="aiOpensAt(b)"> It opens again {{ aiOpensAt(b) }}.</template>
+            <RouterLink v-if="aiAccountLink(b)" :to="aiAccountLink(b)" class="underline" data-testid="ai-account-link">
+              Open Billing
+            </RouterLink>
+          </p>
         </div>
 
         <div v-if="pickerSlots.length" class="space-y-2 rounded-xl border border-border bg-card px-4 py-3">

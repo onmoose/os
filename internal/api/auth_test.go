@@ -101,6 +101,13 @@ func (h *harness) srvServer() *Server { return h.apiSrv }
 // without racing the request goroutines.
 func newHarness(t *testing.T, opts ...func(*Server)) *harness {
 	t.Helper()
+	return newHarnessCatalog(t, catalog.New, opts...)
+}
+
+// newHarnessCatalog is newHarness with the catalog made by mk from the
+// harness's catalog directory, shared by the server and the lifecycle manager.
+func newHarnessCatalog(t *testing.T, mk func(root string) *catalog.Catalog, opts ...func(*Server)) *harness {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "api.db"))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
@@ -269,7 +276,7 @@ func newHarness(t *testing.T, opts ...func(*Server)) *harness {
 
 	host := hostclient.New(sock)
 	catDir := t.TempDir()
-	cat := catalog.New(catDir)
+	cat := mk(catDir)
 	bus := events.NewBus()
 	authMgr := auth.NewManager(st)
 

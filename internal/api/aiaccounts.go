@@ -96,6 +96,10 @@ type AIAccountDTO struct {
 	// name. An edit of the key or base URL restarts them, and a delete clears
 	// the account from them, so the UI names them before the user confirms.
 	UsedBy []AppUseDTO `json:"used_by"`
+	// BoxAccount is true for the box-level moose account: it belongs to the
+	// box, every user can bind apps to it, it has no key of its own, and it
+	// cannot be edited or deleted here.
+	BoxAccount bool `json:"box_account"`
 }
 
 // AppUseDTO names one app that uses an account.
@@ -349,6 +353,23 @@ func (s *Server) ownAIAccount(id auth.Identity, accountID string) (store.AIAccou
 	return a, nil
 }
 
+// usableAIAccount loads an account the caller may bind an app to: one of their
+// own, or the box-level moose account while its access is on. Anything else,
+// including another user's account, is store.ErrNotFound.
+func (s *Server) usableAIAccount(id auth.Identity, accountID string) (store.AIAccount, error) {
+	if accountID == store.BoxAIAccountID {
+		a, ok, err := s.boxAIAccount()
+		if err != nil {
+			return store.AIAccount{}, err
+		}
+		if !ok {
+			return store.AIAccount{}, store.ErrNotFound
+		}
+		return a, nil
+	}
+	return s.ownAIAccount(id, accountID)
+}
+
 func (s *Server) listAIAccounts(ctx context.Context, _ *struct{}) (*struct {
 	Body struct {
 		Accounts []AIAccountDTO `json:"accounts"`
@@ -372,6 +393,15 @@ func (s *Server) listAIAccounts(ctx context.Context, _ *struct{}) (*struct {
 		}
 	}{}
 	out.Body.Accounts = []AIAccountDTO{}
+	// The box-level account comes first, for every user, while moose's access
+	// is on.
+	if box, ok, err := s.boxAIAccount(); err != nil {
+		return nil, huma.Error500InternalServerError("read the Antler account failed", err)
+	} else if ok {
+		dto := aiAccountDTO(box, nil)
+		dto.BoxAccount = true
+		out.Body.Accounts = append(out.Body.Accounts, dto)
+	}
 	for _, a := range accounts {
 		out.Body.Accounts = append(out.Body.Accounts, aiAccountDTO(a, usage[a.ID]))
 	}

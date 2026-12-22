@@ -73,6 +73,12 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 	if err != nil {
 		return err
 	}
+	// An edit that binds a slot to the moose account gets its key here, under
+	// the lock, once the edit is known to be valid.
+	change, issued, err := m.bindManagedInChange(ctx, id, man, bound, change)
+	if err != nil {
+		return err
+	}
 	// The bindings the edit leaves alone must still be there when it commits:
 	// the values for their slots came from them, and an account delete does
 	// not take this lock.
@@ -87,12 +93,27 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 		}
 	}
 	if err := m.store.SetInstanceConfigAndAIBindings(id, change.Values, change.Slots, change.Bindings, keep); err != nil {
+		if issued != nil && m.managed != nil {
+			// The key was never written to the app. If the app held a moose key
+			// before, the service revoked it when it made this one: the app's
+			// own check finds that and asks for another.
+			m.managed.RevokeKey(ctx, issued.KeyID)
+		}
 		if errors.Is(err, store.ErrBindingGone) {
 			return errBindingGone
 		}
 		return fmt.Errorf("persist config: %w", err)
 	}
+	if err := m.settleManagedKey(ctx, id, issued); err != nil {
+		return err
+	}
 	if err := m.restampConfigEnv(id, man); err != nil {
+		if issued != nil && m.managed != nil {
+			// The row names the new key, the app's file does not. Revoking it
+			// makes the app's own check find a revoked key and ask again,
+			// which retries the write; left live it would pass the check.
+			m.managed.RevokeKey(ctx, issued.KeyID)
+		}
 		return fmt.Errorf("rewrite override: %w", err)
 	}
 	if inst.State != "running" {

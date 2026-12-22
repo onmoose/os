@@ -462,3 +462,53 @@ func TestResolveAIBindings_AccountModels(t *testing.T) {
 		t.Fatal("a server account with no models and none in the request resolved")
 	}
 }
+
+func TestResolveBoxSlotRecordsThePickedModel(t *testing.T) {
+	man, err := manifest.Parse([]byte(`
+id: mooseapp
+manifest_version: 1
+name: Moose App
+version: "1.0"
+compose_file: compose.yml
+main_service: app
+main_port: 8080
+preferred_slugs: [mooseapp]
+permissions:
+  internet: true
+  lan: false
+config:
+  - app_env: LLM_API_KEY
+    title: "Key"
+    description: "d"
+    secret: true
+    role: ai.openai_compatible.api_key
+  - app_env: LLM_BASE_URL
+    title: "URL"
+    description: "d"
+    role: ai.openai_compatible.base_url
+  - app_env: LLM_MODEL
+    title: "Model"
+    description: "d"
+    role: ai.openai_compatible.model.chat
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot := "ai.openai_compatible"
+	fields := fillableSlots(man)[slot]
+	acct := store.AIAccount{ID: store.BoxAIAccountID, ProviderID: "moose", Label: "moose"}
+	got, err := resolveBoxSlot(man, slot, fields, map[string][]string{"model.chat": {" moose-large "}}, acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := got.models["model.chat"]; len(m) != 1 || m[0] != "moose-large" {
+		t.Fatalf("models = %v, want the pick", got.models)
+	}
+	got, err = resolveBoxSlot(man, slot, fields, nil, acct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := got.models["model.chat"]; len(m) != 1 || m[0] == "moose-large" {
+		t.Fatalf("models = %v, want the placeholder", got.models)
+	}
+}
