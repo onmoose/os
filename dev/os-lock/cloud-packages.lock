@@ -184,7 +184,7 @@ readline-common 8.2-6 all
 runit-helper 2.16.4 all
 sed 4.9-2+deb13u1 amd64
 sensible-utils 0.0.25 all
-sudo 1.9.16p2-3+deb13u5 amd64
+sudo 1.9.16p2-3+deb13u8 amd64
 systemd-repart 257.13-1~deb13u1 amd64
 systemd-sysv 257.13-1~deb13u1 amd64
 systemd 257.13-1~deb13u1 amd64
