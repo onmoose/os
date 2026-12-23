@@ -7,6 +7,8 @@
 // PUT /api/v1/apps/{id}/folders, a job that restarts the app, so the section
 // says that first. A caller who may see the folders but not change them (an
 // admin on another person's personal app) gets the list only.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import {
@@ -127,14 +129,14 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
     Couldn't load folders: {{ (query.error.value as Error)?.message }}
   </p>
   <section v-if="shown && data" class="space-y-2">
-    <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Folders</h2>
+    <Heading :level="3" as="h2">Folders</Heading>
 
     <!-- Read-only: the caller may see the folders but not point them
          somewhere new (DASHBOARD.md # Changing folders after install, Who). -->
     <template v-if="!data.can_change">
       <p class="text-xs text-muted-foreground">Only the person who installed {{ appName }} can change its folders.</p>
-      <ul class="divide-y divide-border rounded-xl border border-border bg-card">
-        <li v-for="f in data.folders ?? []" :key="f.folder" class="px-4 py-3 text-sm">
+      <Card as="ul" class="divide-y divide-border">
+        <li v-for="f in data.folders ?? []" :key="f.folder" class="px-5 py-4 text-sm">
           <div class="font-medium">{{ folderName(f.folder) }}</div>
           <div class="text-muted-foreground">
             <template v-if="f.skipped">Not used</template>
@@ -144,16 +146,16 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
             {{ appName }} can {{ folderAccess(f.mode) }} in this folder.
           </div>
         </li>
-        <li v-for="x in data.extra_folders" :key="x.name" class="px-4 py-3 text-sm">
+        <li v-for="x in data.extra_folders" :key="x.name" class="px-5 py-4 text-sm">
           <div class="font-medium">{{ x.name }}</div>
           <div class="text-muted-foreground">{{ showPath(x.path) }} ({{ whose(x.source) }})</div>
         </li>
-      </ul>
+      </Card>
     </template>
 
     <template v-else>
       <p class="text-xs text-muted-foreground">Saving restarts {{ appName }}. Anything running in it stops.</p>
-      <fieldset :disabled="save.isPending.value" class="rounded-xl border border-border bg-card px-4 py-4 disabled:opacity-60">
+      <fieldset :disabled="save.isPending.value" class="rounded-xl bg-card px-5 py-4 disabled:opacity-60">
         <FolderChoices
           v-model:picks="picks"
           v-model:extras="extras"

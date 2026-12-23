@@ -5,26 +5,23 @@
 // the user installs a pack one app at a time. An app the caller already has
 // shows Open instead, and an app this box cannot install shows why, as on the
 // app page.
-import { computed, toRef } from "vue";
+import { toRef } from "vue";
 import { RouterLink } from "vue-router";
 import type { CatalogEntry } from "../api";
 import { useAppInstances, useStartInstall } from "../useInstall";
 import HealthGated from "./HealthGated.vue";
-import SplitButton from "./SplitButton.vue";
+import Spinner from "@/components/ui/Spinner.vue";
 import AppIcon from "@/components/ui/AppIcon.vue";
 import Button from "@/components/ui/Button.vue";
 
 const props = defineProps<{ app: CatalogEntry }>();
 const manifestId = toRef(() => props.app.id);
 
-const { householdInstance, ownPersonalInstance, installing, canInstallHousehold } = useAppInstances(manifestId);
+const { installing, openInstance } = useAppInstances(manifestId);
 // An app too big for this box keeps Install, disabled, as on the App page. Why
 // is said on the App page only, not in the store (#599).
-const { planQuery, unavailable, tooBig, householdAllowed, goInstall, pending } = useStartInstall(manifestId);
+const { planQuery, unavailable, tooBig, goInstall, pending } = useStartInstall(manifestId);
 
-const dropdownItems = computed(() =>
-  canInstallHousehold.value && householdAllowed.value ? [{ label: "Install for the whole household", action: () => goInstall(true) }] : [],
-);
 </script>
 
 <template>
@@ -39,35 +36,25 @@ const dropdownItems = computed(() =>
 
     <div class="flex shrink-0 items-center gap-2 sm:justify-end">
       <Button
-        v-if="householdInstance && householdInstance.state !== 'installing'"
+        v-if="openInstance"
         as="a"
-        variant="secondary"
-        :href="householdInstance.url"
-        target="_blank"
-        rel="noopener"
-      >
-        Open shared app
-      </Button>
-      <Button
-        v-else-if="ownPersonalInstance && ownPersonalInstance.state !== 'installing'"
-        as="a"
-        :href="ownPersonalInstance.url"
+        :href="openInstance.url"
         target="_blank"
         rel="noopener"
       >
         Open
       </Button>
       <HealthGated
-        v-if="(!unavailable || tooBig) && (!ownPersonalInstance || ownPersonalInstance.state === 'installing')"
+        v-else-if="!unavailable || tooBig"
         blocks="apps"
       >
-        <SplitButton
-          :label="installing ? 'Installing…' : pending ? 'Starting…' : 'Install'"
-          :loading="installing || pending || planQuery.isPending.value"
+        <Button
           :disabled="tooBig || installing || pending || planQuery.isPending.value"
-          :items="dropdownItems"
           @click="goInstall()"
-        />
+        >
+          <Spinner v-if="installing || pending || planQuery.isPending.value" />
+          {{ installing ? 'Installing…' : pending ? 'Starting…' : 'Install' }}
+        </Button>
       </HealthGated>
       <p v-if="unavailable && !tooBig" class="max-w-xs text-sm text-muted-foreground">{{ unavailable }}</p>
     </div>

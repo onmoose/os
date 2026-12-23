@@ -13,6 +13,9 @@ import { api, type ApiError } from "./api";
 import { login } from "./auth";
 import Button from "@/components/ui/Button.vue";
 import Heading from "@/components/ui/Heading.vue";
+import AuthScreen from "@/components/AuthScreen.vue";
+import AuthCard from "@/components/AuthCard.vue";
+import { ArrowLeft } from "lucide-vue-next";
 import Field from "@/components/ui/Field.vue";
 import Input from "@/components/ui/Input.vue";
 
@@ -75,67 +78,46 @@ function initial(name: string): string {
 </script>
 
 <template>
-  <main class="auth">
-    <Heading :level="1" class="mb-8 text-center">moose</Heading>
-
+  <AuthScreen>
     <!-- User picker -->
-    <div v-if="!selected" class="card">
-      <h2>Who are you?</h2>
-      <p v-if="users.isLoading.value" class="hint">Loading…</p>
-      <ul v-else class="user-list">
-        <li
-          v-for="u in (users.data.value?.users ?? [])"
-          :key="u.id"
-          class="user-item"
-          @click="pick(u)"
-        >
-          <span class="glyph" :style="{ background: glyphColor(u.username) }">
-            {{ initial(u.display_name) }}
-          </span>
-          <span class="name">{{ u.display_name }}</span>
+    <AuthCard v-if="!selected">
+      <Heading :level="3" as="h2">Who are you?</Heading>
+      <p v-if="users.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
+      <ul v-else class="-mx-3 space-y-1">
+        <li v-for="u in (users.data.value?.users ?? [])" :key="u.id">
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center gap-3 rounded-full px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-selection"
+            @click="pick(u)"
+          >
+            <span class="grid size-10 shrink-0 place-items-center rounded-full font-medium text-accent-foreground" :style="{ background: glyphColor(u.username) }" aria-hidden="true">
+              {{ initial(u.display_name) }}
+            </span>
+            <span class="min-w-0 truncate font-medium">{{ u.display_name }}</span>
+          </button>
         </li>
       </ul>
-    </div>
+    </AuthCard>
 
     <!-- Password entry -->
-    <form v-else class="card" @submit.prevent="submit">
-      <button type="button" class="back" @click="back">← Back</button>
-      <div class="selected-user">
-        <span class="glyph" :style="{ background: glyphColor(selected.username) }">
+    <AuthCard v-else as="form" @submit.prevent="submit">
+      <Button type="button" variant="ghost" size="sm" class="-ml-3 self-start text-muted-foreground" @click="back">
+        <ArrowLeft class="size-4" aria-hidden="true" /> Back
+      </Button>
+      <div class="flex items-center gap-3">
+        <span class="grid size-10 shrink-0 place-items-center rounded-full font-medium text-accent-foreground" :style="{ background: glyphColor(selected.username) }" aria-hidden="true">
           {{ initial(selected.display_name) }}
         </span>
-        <span class="name">{{ selected.display_name }}</span>
+        <span class="min-w-0 truncate font-medium">{{ selected.display_name }}</span>
       </div>
       <Field label="Password">
-        <Input
-          v-model="password"
-          type="password"
-          autocomplete="current-password"
-          required
-          autofocus
-        />
+        <Input v-model="password" type="password" autocomplete="current-password" required autofocus />
       </Field>
       <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
         {{ submitting ? "Signing in…" : "Sign in" }}
       </Button>
-      <p v-if="error" class="error">{{ error }}</p>
-      <RouterLink to="/recover" class="forgot">Forgot password?</RouterLink>
-    </form>
-  </main>
+      <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+      <Button :as="RouterLink" to="/recover" variant="ghost" size="sm" class="self-center text-muted-foreground">Forgot password?</Button>
+    </AuthCard>
+  </AuthScreen>
 </template>
-
-<style>
-/* Login-specific styles (auth base styles live in style.css). Colors come from
-   the semantic tokens; the per-user glyph hue is intentional identity
-   accent (AUTH.md user-list pattern), set inline from Login.vue. */
-.auth .user-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.auth .user-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.75rem; border-radius: 9999px; cursor: pointer; }
-.auth .user-item:hover { background: var(--color-muted); }
-.auth .glyph { width: 2rem; height: 2rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; font-weight: 500; color: var(--color-accent-foreground); flex-shrink: 0; }
-.auth .name { font-size: 0.95rem; color: var(--color-foreground); }
-.auth .selected-user { display: flex; align-items: center; gap: 0.75rem; padding: 0.25rem 0; }
-.auth .back { align-self: flex-start; background: none; border: none; color: var(--color-muted-foreground); font-size: 0.85rem; cursor: pointer; padding: 0; margin-bottom: 0.25rem; }
-.auth .back:hover { color: var(--color-foreground); }
-.auth .forgot { align-self: center; color: var(--color-muted-foreground); font-size: 0.85rem; text-decoration: none; margin-top: 0.25rem; }
-.auth .forgot:hover { color: var(--color-foreground); }
-</style>

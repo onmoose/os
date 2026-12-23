@@ -7,19 +7,19 @@
 // service dropdown + best-effort main-port prefill → author the permission block
 // (internet/LAN/GPU toggles + folder grants, or the Edit-as-YAML escape hatch) →
 // submit to POST /apps/custom. Admission runs on submit; its field-named 422 is
-// coached inline against the compose. Scope follows the store row's split-button
-// convention (silent personal on a single-user box).
+// coached inline against the compose. It installs a personal copy.
+import Card from "@/components/ui/Card.vue";
+import BackLink from "@/components/ui/BackLink.vue";
 import { ref, computed, watch } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { ArrowLeft, Upload, Plus, Trash2 } from "lucide-vue-next";
+import { Upload, Plus, Trash2 } from "lucide-vue-next";
 import { useAuth } from "../auth";
 import {
   api,
   waitForJob,
   ApiError,
   type Job,
-  type Scope,
   type CustomInspectResult,
   type CustomInstallRequest,
   type CustomPermissions,
@@ -27,7 +27,6 @@ import {
   type CustomOverlayRenderResult,
   type CustomOverlayParseResult,
 } from "../api";
-import SplitButton from "../components/SplitButton.vue";
 import Heading from "@/components/ui/Heading.vue";
 import Button from "@/components/ui/Button.vue";
 import Field from "@/components/ui/Field.vue";
@@ -39,7 +38,7 @@ import Textarea from "@/components/ui/Textarea.vue";
 
 const router = useRouter();
 const qc = useQueryClient();
-const { currentUser, singleUserMode } = useAuth();
+const { currentUser } = useAuth();
 
 // Door 2 is admin-only. The Store hides the affordance from members, but guard
 // the route directly too (deep-link, or a role change mid-session).
@@ -199,14 +198,14 @@ async function flipToForm() {
 
 // ── install ─────────────────────────────────────────────────────────────────────
 const install = useMutation({
-  mutationFn: async (scope: Scope) => {
+  mutationFn: async () => {
     submitError.value = null;
     const body: CustomInstallRequest = {
       name: name.value,
       compose: compose.value,
       main_service: mainService.value || undefined,
       main_port: Number(mainPort.value),
-      scope,
+      scope: "personal",
     };
     // YAML mode submits the raw overlay (the admin may have edited it past what
     // the form can express); form mode submits the structured election.
@@ -241,28 +240,14 @@ const canSubmit = computed(
     !install.isPending.value,
 );
 
-// Scope mirrors the store row's split-button convention: the primary action is
-// personal; an admin on a multi-user box gets a dropdown to install for the whole
-// household. Single-user boxes silently install personal (# Single-user).
-const scopeItems = computed(() =>
-  isAdmin.value && !singleUserMode.value
-    ? [{ label: "Install for the whole household", action: () => install.mutate("household") }]
-    : [],
-);
-
 const submitLabel = computed(() => (install.isPending.value ? "Installing…" : "Install"));
 </script>
 
 <template>
-  <div v-if="isAdmin" class="mx-auto w-full max-w-2xl space-y-6 pt-2">
+  <div v-if="isAdmin" class="mx-auto w-full max-w-2xl space-y-6">
     <!-- Page heading -->
-    <header class="space-y-2">
-      <RouterLink
-        to="/store"
-        class="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft class="size-4" aria-hidden="true" /> Store
-      </RouterLink>
+    <header class="flex flex-col gap-2">
+      <BackLink to="/store">Store</BackLink>
       <Heading :level="2">Install a custom app</Heading>
       <p class="text-sm text-muted-foreground">
         Paste a <code>docker-compose.yml</code> to run an app that isn't in the catalog. It installs into the same
@@ -271,9 +256,9 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
     </header>
 
     <!-- 1. Compose: paste or upload -->
-    <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <Card as="section" class="space-y-4 p-5 sm:p-6">
       <div>
-        <h3 class="text-sm font-bold text-foreground">Compose file</h3>
+        <Heading :level="3">Compose file</Heading>
         <p class="mt-1 text-xs text-muted-foreground">Paste your <code>docker-compose.yml</code>, or upload a file.</p>
       </div>
       <Textarea
@@ -291,11 +276,11 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
       </Button>
       <!-- 422 synthesize/admission coaching, inline against the offending compose -->
       <Notice v-if="submitError" tone="error">{{ submitError }}</Notice>
-    </section>
+    </Card>
 
     <!-- 2. Details: name + main service + port -->
-    <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-      <h3 class="text-sm font-bold text-foreground">Details</h3>
+    <Card as="section" class="space-y-4 p-5 sm:p-6">
+      <Heading :level="3">Details</Heading>
 
       <!-- App name + live URL preview -->
       <Field id="name" label="App name">
@@ -332,19 +317,15 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
           compose when we can; always double-check.
         </template>
       </Field>
-    </section>
+    </Card>
 
     <!-- 3. Permissions — form toggles/rows, or the Edit-as-YAML escape hatch -->
-    <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <Card as="section" class="space-y-4 p-5 sm:p-6">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-bold text-foreground">Permissions</h3>
-        <button
-          type="button"
-          class="text-xs text-muted-foreground transition-colors hover:text-foreground"
-          @click="editMode === 'form' ? flipToYaml() : flipToForm()"
-        >
+        <Heading :level="3">Permissions</Heading>
+        <Button type="button" variant="ghost" size="sm" @click="editMode === 'form' ? flipToYaml() : flipToForm()">
           {{ editMode === "form" ? "Edit as YAML" : "Back to form" }}
-        </button>
+        </Button>
       </div>
 
       <Notice v-if="overlayError" tone="error">{{ overlayError }}</Notice>
@@ -452,7 +433,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
           <code>devices</code>); the compose above is untouched. Admission still runs on install.
         </p>
       </template>
-    </section>
+    </Card>
 
     <!-- TOFU / no-auto-update honesty note -->
     <Notice tone="info">
@@ -460,17 +441,10 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
         <strong>does not auto-update</strong>. To move to a newer image, uninstall and paste again.
     </Notice>
 
-    <!-- 4. Scope + submit (store split-button convention) -->
+    <!-- 4. Submit -->
     <div class="flex items-center gap-3">
-      <SplitButton
-        :label="submitLabel"
-        :disabled="!canSubmit"
-        :items="scopeItems"
-        @click="install.mutate('personal')"
-      />
-      <RouterLink to="/store" class="text-sm text-muted-foreground transition-colors hover:text-foreground">
-        Cancel
-      </RouterLink>
+      <Button size="lg" :disabled="!canSubmit" @click="install.mutate()">{{ submitLabel }}</Button>
+      <Button :as="RouterLink" to="/store" variant="ghost" size="lg">Cancel</Button>
     </div>
   </div>
 </template>

@@ -14,6 +14,7 @@
 // settings show only for Custom server. The optional name is always shown
 // as a quiet underlined box. The field rules are shared with
 // Settings through mailProviderForm.ts.
+import Disclosure from "@/components/ui/Disclosure.vue";
 import { computed, ref, watch } from "vue";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { ExternalLink } from "lucide-vue-next";
@@ -211,22 +212,15 @@ defineExpose({ valid, save, pending: create.isPending, checking });
       <Input v-model="form.password" type="password" autocomplete="new-password" />
     </Field>
 
-    <!-- The name: always there, a quiet underlined box. Empty means the
-         default name ("Gmail", then "Gmail 2"). -->
-    <input
-      id="mail-add-label"
-      v-model="form.label"
-      placeholder="Name this account (optional)"
-      aria-label="Name this account (optional)"
-      autocomplete="off"
-      class="block w-full border-0 border-b border-border bg-transparent px-0 py-1.5 text-base text-foreground placeholder:text-muted-foreground focus:border-selection focus:outline-none sm:text-sm/6"
-    />
+    <!-- The name: empty means the default name ("Gmail", then "Gmail 2"). -->
+    <Field id="mail-add-label" label="Name this account (optional)">
+      <Input v-model="form.label" autocomplete="off" />
+    </Field>
 
     <!-- Server settings: open for a custom server, which has nothing filled
          in. In Settings a preset's settings are here too, closed. -->
-    <details v-if="custom || settings" :open="custom" class="rounded-md border border-border px-4 py-3">
-      <summary class="cursor-pointer text-sm font-medium text-muted-foreground">Server settings</summary>
-      <div class="mt-3 space-y-4">
+    <Disclosure v-if="custom || settings" title="Server settings" :open="custom">
+      <div class="space-y-4">
       <Field id="mail-add-host" label="SMTP server">
         <Input v-model="form.host" placeholder="smtp.example.com" autocomplete="off" />
       </Field>
@@ -242,12 +236,11 @@ defineExpose({ valid, save, pending: create.isPending, checking });
       </Field>
       <p v-if="portWarning(form)" class="text-sm text-destructive">{{ portWarning(form) }}</p>
       </div>
-    </details>
+    </Disclosure>
 
     <!-- Gmail and iCloud: the app-password steps, folded, at the bottom. -->
-    <details v-if="(preset.steps ?? []).length > 0" class="rounded-md border border-border px-4 py-3">
-      <summary class="cursor-pointer text-sm font-medium text-foreground">Where do I find my app password?</summary>
-      <ol class="mt-3 list-decimal space-y-3 pl-5 text-sm text-foreground marker:text-muted-foreground">
+    <Disclosure v-if="(preset.steps ?? []).length > 0" title="Where do I find my app password?">
+      <ol class="list-decimal space-y-3 pl-5 text-sm text-foreground marker:text-muted-foreground">
         <li v-for="(s, i) in preset.steps ?? []" :key="i">
           {{ s }}
           <div v-if="i === 1 && setupLink" class="mt-2">
@@ -258,7 +251,7 @@ defineExpose({ valid, save, pending: create.isPending, checking });
           </div>
         </li>
       </ol>
-    </details>
+    </Disclosure>
 
     <label class="flex cursor-pointer items-start gap-2.5">
       <Checkbox v-model="testOnAdd" class="mt-px" />

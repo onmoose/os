@@ -17,6 +17,8 @@ import { ref } from "vue";
 import { setup } from "../auth";
 import type { ApiError } from "../api";
 import Button from "@/components/ui/Button.vue";
+import Heading from "@/components/ui/Heading.vue";
+import AuthCard from "@/components/AuthCard.vue";
 import Checkbox from "@/components/ui/Checkbox.vue";
 import Field from "@/components/ui/Field.vue";
 import Input from "@/components/ui/Input.vue";
@@ -82,9 +84,9 @@ async function submit() {
 </script>
 
 <template>
-  <form v-if="!recoveryCode" @submit.prevent="submit">
-    <h2>Create your admin account</h2>
-    <p class="hint">This is the first account on the box — the administrator.</p>
+  <AuthCard v-if="!recoveryCode" as="form" @submit.prevent="submit">
+    <Heading :level="3" as="h2">Create your admin account</Heading>
+    <p class="text-sm text-muted-foreground">This is the first account on the box — the administrator.</p>
 
     <Field label="Your first name">
       <Input v-model="displayName" autocomplete="given-name" required autofocus />
@@ -93,11 +95,11 @@ async function submit() {
       <Input v-model="password" type="password" autocomplete="new-password" required />
     </Field>
 
-    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+    <label class="flex min-h-8 cursor-pointer items-start gap-2.5 text-sm font-medium text-foreground">
       <Checkbox v-model="recovery" class="mt-px" />
       Save a recovery code (recommended)
     </label>
-    <p v-if="!recovery" class="hint warn">
+    <p v-if="!recovery" class="text-sm text-destructive">
       You won't be able to recover your account if you forget your password.
       Continue without a recovery code?
     </p>
@@ -105,27 +107,27 @@ async function submit() {
     <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Creating…" : "Continue" }}
     </Button>
-    <p v-if="error" class="error">{{ error }}</p>
-  </form>
+    <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+  </AuthCard>
 
-  <form v-else @submit.prevent="emit('done')">
-    <h2>Save your recovery code</h2>
-    <p class="hint">
+  <AuthCard v-else as="form" @submit.prevent="emit('done')">
+    <Heading :level="3" as="h2">Save your recovery code</Heading>
+    <p class="text-sm text-muted-foreground">
       Write this down or take a photo. If you forget your password, this code is
       the only way back in — we store only a hash, never the code itself.
     </p>
-    <div class="recovery-row">
-      <div class="recovery">{{ recoveryCode }}</div>
+    <div class="flex items-center gap-2">
+      <div class="min-w-0 flex-1 rounded-xl bg-muted p-3 font-mono text-[0.9375rem] break-all">{{ recoveryCode }}</div>
       <Button type="button" variant="secondary" size="sm" @click="copyCode">
         {{ copied ? "Copied" : "Copy" }}
       </Button>
     </div>
 
-    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+    <label class="flex min-h-8 cursor-pointer items-start gap-2.5 text-sm font-medium text-foreground">
       <Checkbox v-model="acknowledged" class="mt-px" />
       I have saved this recovery code
     </label>
 
     <Button type="submit" :disabled="!acknowledged" size="lg" class="mt-2">Continue</Button>
-  </form>
+  </AuthCard>
 </template>

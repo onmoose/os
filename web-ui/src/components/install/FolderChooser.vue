@@ -136,7 +136,7 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
 </script>
 
 <template>
-  <div class="space-y-3 rounded-lg border border-border bg-card p-3">
+  <div class="space-y-3 rounded-xl bg-card p-3 ring-1 ring-border ring-inset">
     <div v-if="sources.length > 1 && atTop" class="flex gap-2" role="group" aria-label="Which folders">
       <Button
         v-for="src in sources"
@@ -161,11 +161,11 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
 
     <p v-if="loading" class="text-sm text-muted-foreground">Loading folders…</p>
     <p v-else-if="listError" class="text-sm text-destructive" role="alert">{{ listError }}</p>
-    <ul v-else-if="entries.length > 0" class="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border">
+    <ul v-else-if="entries.length > 0" class="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
       <li v-for="f in entries" :key="f.name">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted"
+          class="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-selection"
           @click="open(f.name)"
         >
           <Folder class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

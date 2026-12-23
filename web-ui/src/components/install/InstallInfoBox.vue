@@ -33,7 +33,7 @@ const tight = computed(() => spaceTight(props.footprint));
 </script>
 
 <template>
-  <div class="space-y-2 rounded-lg bg-muted px-4 py-3 text-sm text-muted-foreground">
+  <div class="space-y-2 rounded-xl bg-card px-5 py-4 text-sm text-muted-foreground">
     <p v-if="size > 0">Takes about {{ formatSize(size) }}.</p>
     <p v-if="tight && footprint" class="flex gap-2 text-destructive">
       <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />

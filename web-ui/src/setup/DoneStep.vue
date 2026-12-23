@@ -7,6 +7,8 @@ import { ref } from "vue";
 import { completeFirstRun } from "../auth";
 import type { ApiError } from "../api";
 import Button from "@/components/ui/Button.vue";
+import Heading from "@/components/ui/Heading.vue";
+import AuthCard from "@/components/AuthCard.vue";
 
 const submitting = ref(false);
 const error = ref("");
@@ -24,15 +26,15 @@ async function finish() {
 </script>
 
 <template>
-  <form @submit.prevent="finish">
-    <h2>You're all set</h2>
-    <p class="hint">
+  <AuthCard as="form" @submit.prevent="finish">
+    <Heading :level="3" as="h2">You're all set</Heading>
+    <p class="text-sm text-muted-foreground">
       Your box is ready. Next you'll land on the dashboard, where you can
       install apps and invite the people you share the box with.
     </p>
     <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Finishing…" : "Go to dashboard" }}
     </Button>
-    <p v-if="error" class="error">{{ error }}</p>
-  </form>
+    <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+  </AuthCard>
 </template>

@@ -7,6 +7,8 @@ import { ref } from "vue";
 import { setTelemetryConsent } from "../auth";
 import type { ApiError } from "../api";
 import Button from "@/components/ui/Button.vue";
+import Heading from "@/components/ui/Heading.vue";
+import AuthCard from "@/components/AuthCard.vue";
 import Checkbox from "@/components/ui/Checkbox.vue";
 
 const emit = defineEmits<{ done: [] }>();
@@ -31,22 +33,22 @@ async function submit() {
 </script>
 
 <template>
-  <form @submit.prevent="submit">
-    <h2>Help improve moose</h2>
-    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+  <AuthCard as="form" @submit.prevent="submit">
+    <Heading :level="3" as="h2">Help improve moose</Heading>
+    <label class="flex min-h-8 cursor-pointer items-start gap-2.5 text-sm font-medium text-foreground">
       <Checkbox v-model="enabled" class="mt-px" />
       Send anonymous usage statistics and crash reports to help improve moose.
     </label>
-    <button type="button" class="link" @click="showDetails = !showDetails">
+    <Button type="button" variant="ghost" size="sm" class="-ml-3 self-start text-link" @click="showDetails = !showDetails">
       {{ showDetails ? "Hide details" : "What does this collect?" }}
-    </button>
-    <div v-if="showDetails" class="hint details">
+    </Button>
+    <div v-if="showDetails" class="space-y-2 text-sm text-muted-foreground">
       <p>
         Anonymous usage data and crash reports are sent to moose, processed via
         PostHog (a third-party analytics provider). No identifying information
         is included:
       </p>
-      <ul>
+      <ul class="list-disc pl-5">
         <li>moose version and basic hardware class (CPU, memory and disk size ranges)</li>
         <li>App installs and updates for store apps, and health issues</li>
         <li>Crash reports (with file paths and personal data scrubbed)</li>
@@ -60,6 +62,6 @@ async function submit() {
     <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Saving…" : "Continue" }}
     </Button>
-    <p v-if="error" class="error">{{ error }}</p>
-  </form>
+    <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+  </AuthCard>
 </template>

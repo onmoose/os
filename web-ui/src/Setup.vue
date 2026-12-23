@@ -14,7 +14,7 @@ import { useAuth } from "./auth";
 import AdminStep from "./setup/AdminStep.vue";
 import TimezoneStep from "./setup/TimezoneStep.vue";
 import DoneStep from "./setup/DoneStep.vue";
-import Heading from "@/components/ui/Heading.vue";
+import AuthScreen from "@/components/AuthScreen.vue";
 
 const { hasUsers } = useAuth();
 
@@ -36,8 +36,7 @@ function next() {
 </script>
 
 <template>
-  <main class="auth">
-    <Heading :level="1" class="mb-8 text-center">moose</Heading>
+  <AuthScreen>
     <component :is="step" @done="next" />
-  </main>
+  </AuthScreen>
 </template>

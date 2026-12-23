@@ -15,6 +15,8 @@
 // confirms (DECISIONS.md 2026-09-26). A name change restarts nothing. The
 // provider of an account cannot be changed here: the user adds a new account
 // instead, because the apps' slots may not fit the other provider.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed, ref } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ArrowLeft, ExternalLink, Plus } from "lucide-vue-next";
@@ -239,7 +241,7 @@ function fid(name: string, id = ""): string {
 <template>
   <div class="space-y-6">
     <section class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">AI services</h2>
+      <Heading>AI services</Heading>
       <p class="text-sm text-muted-foreground">
         Your accounts with AI services, such as OpenAI or Anthropic, or a server on your network. Apps you install use
         them to answer questions, write and search. Only you can see and use the accounts you add here.
@@ -251,7 +253,7 @@ function fid(name: string, id = ""): string {
 
     <!-- Antler: the box's own account, drawn like the others. An app picks it
          in its own settings. -->
-    <section v-if="moose?.offered" class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <Card v-if="moose?.offered" as="section" class="space-y-3 p-5">
       <div class="flex flex-wrap items-center gap-3">
         <AIProviderLogo :provider="findProvider(providers, ANTLER_ID)" />
         <div class="min-w-0 flex-1">
@@ -271,12 +273,12 @@ function fid(name: string, id = ""): string {
         </Button>
       </div>
       <AIAccountUsage :used-by="moose.used_by" />
-    </section>
+    </Card>
 
     <!-- Add: the service grid, then the key form, as in the install flow. -->
-    <section v-if="adding" class="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <Card v-if="adding" as="section" class="space-y-5 p-5 sm:p-6">
       <template v-if="!addProvider">
-        <h3 id="add-ai-service" class="text-sm font-bold text-foreground">Which AI service?</h3>
+        <Heading :level="3" id="add-ai-service">Which AI service?</Heading>
         <p v-if="providersQuery.isPending.value" class="text-sm text-muted-foreground">Loading…</p>
         <template v-else>
           <ServiceGrid v-model="addService" :services="services" label="AI service" />
@@ -284,38 +286,35 @@ function fid(name: string, id = ""): string {
             The list of AI services did not load, so only a server of your own can be added now.
           </p>
         </template>
-        <div class="flex gap-2">
-          <Button variant="ghost" @click="cancelAdd"><ArrowLeft class="size-4" /> Back</Button>
-          <Button :disabled="!addService" @click="openForm">Continue</Button>
+        <div class="flex justify-end gap-2">
+          <Button variant="ghost" size="lg" @click="cancelAdd"><ArrowLeft class="size-4" /> Back</Button>
+          <Button size="lg" :disabled="!addService" @click="openForm">Continue</Button>
         </div>
       </template>
 
       <template v-else>
         <div class="flex items-center gap-2.5">
           <AIProviderLogo :provider="addProvider" />
-          <h3 class="text-sm font-bold text-foreground">
+          <Heading :level="3">
             {{ isOther(addProvider) ? "Your own server" : `Your ${addProvider.name} key` }}
-          </h3>
+          </Heading>
         </div>
         <AIKeyForm ref="keyForm" :service="addProvider" :labels="accounts.map((a) => a.label)" />
         <!-- Back and Continue only, as in the install flow: Back goes to the
              grid, Continue saves and goes back to the list. -->
-        <div class="flex gap-2">
-          <Button variant="ghost" @click="addProvider = null"><ArrowLeft class="size-4" /> Back</Button>
-          <Button :disabled="!keyForm?.valid || keyForm?.pending" @click="submitAdd">
+        <div class="flex justify-end gap-2">
+          <Button variant="ghost" size="lg" @click="addProvider = null"><ArrowLeft class="size-4" /> Back</Button>
+          <Button size="lg" :disabled="!keyForm?.valid || keyForm?.pending" @click="submitAdd">
             {{ keyForm?.pending ? "Adding…" : "Continue" }}
           </Button>
         </div>
       </template>
-    </section>
+    </Card>
 
     <!-- Empty state -->
-    <section
-      v-if="isEmpty && !adding"
-      class="flex min-h-[20rem] items-center justify-center rounded-2xl border border-border bg-card px-6 py-12"
-    >
+    <Card v-if="isEmpty && !adding" as="section" class="flex min-h-[20rem] items-center justify-center px-6 py-12">
       <div class="text-center">
-        <h3 class="text-sm font-bold text-foreground">No AI service accounts</h3>
+        <Heading :level="3">No AI service accounts</Heading>
         <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
           Add an account, and the apps that need an AI service can use it. You can also add one while you install an
           app.
@@ -324,18 +323,18 @@ function fid(name: string, id = ""): string {
           <Button @click="startAdd"><Plus class="size-4" /> Add account</Button>
         </div>
       </div>
-    </section>
+    </Card>
 
     <!-- Account list -->
     <section v-else-if="!isEmpty" class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Your accounts</h2>
+      <Heading :level="3" as="h2">Your accounts</Heading>
       <p v-if="accountsQuery.isPending.value" class="text-sm text-muted-foreground">Loading…</p>
       <div v-else-if="accountsQuery.isError.value" class="flex items-center gap-2">
         <p class="text-sm text-destructive">Could not load your accounts.</p>
         <Button size="sm" variant="secondary" @click="accountsQuery.refetch()">Try again</Button>
       </div>
-      <ul v-else class="space-y-2">
-        <li v-for="a in accounts" :key="a.id" class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <Card v-else as="ul" class="divide-y divide-border">
+        <li v-for="a in accounts" :key="a.id" class="space-y-3 p-5">
           <div class="flex flex-wrap items-center gap-3">
             <AIProviderLogo :provider="providerOf(a)" :other="a.provider_id === COMPATIBLE" />
             <div class="min-w-0 flex-1">
@@ -357,7 +356,7 @@ function fid(name: string, id = ""): string {
           <!-- Delete confirmation: names the apps that lose the account. -->
           <div
             v-if="confirmDeleteFor === a.id"
-            class="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
+            class="flex flex-wrap items-center gap-2 rounded-xl bg-destructive/10 px-4 py-3"
           >
             <span v-if="a.used_by?.length" class="text-sm">
               Delete <strong>{{ a.label }}</strong>? {{ appNames(a.used_by) }} will lose this key and restart. Until you
@@ -426,7 +425,7 @@ function fid(name: string, id = ""): string {
           <p v-if="rowNotice[a.id]" class="text-xs text-muted-foreground">{{ rowNotice[a.id] }}</p>
           <p v-if="rowError[a.id]" class="text-xs text-destructive">{{ rowError[a.id] }}</p>
         </li>
-      </ul>
+      </Card>
     </section>
   </div>
 </template>

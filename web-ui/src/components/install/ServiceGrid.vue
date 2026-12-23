@@ -9,6 +9,8 @@
 // first), and the arrow keys move the choice between tiles.
 import { computed, nextTick, ref } from "vue";
 import { Check } from "lucide-vue-next";
+import { choiceClass, choiceSelectedClass } from "@/components/ui/choice";
+import { cn } from "@/lib/utils";
 import type { AIProvider } from "../../api";
 import AIProviderLogo from "../AIProviderLogo.vue";
 
@@ -51,10 +53,7 @@ function onKey(e: KeyboardEvent, i: number) {
       role="radio"
       :aria-checked="selected === s.id"
       :tabindex="i === focusIndex ? 0 : -1"
-      :class="[
-        'relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-left transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection',
-        selected === s.id ? 'border-selection outline-1 -outline-offset-2 outline-selection' : 'border-border',
-      ]"
+      :class="cn(choiceClass, selected === s.id && choiceSelectedClass)"
       @click="selected = s.id"
       @keydown="onKey($event, i)"
     >

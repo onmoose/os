@@ -4,6 +4,8 @@
 // and "Set up email" (or "Set up an AI service"), which opens the service
 // grid on Continue. Under them, one quiet line. When the manifest gains a
 // `recommends.without` sentence (step 4), it goes here.
+import Radio from "@/components/ui/Radio.vue";
+import { choiceLabelClass } from "@/components/ui/choice";
 import { ArrowRight } from "lucide-vue-next";
 
 defineProps<{ label: string; setupLabel: string }>();
@@ -16,9 +18,9 @@ const choice = defineModel<"later" | "setup">({ required: true });
       <label
         v-for="opt in (['later', 'setup'] as const)"
         :key="opt"
-        class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm hover:border-foreground/30 has-checked:border-selection has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-selection"
+        :class="[choiceLabelClass, 'text-sm']"
       >
-        <input v-model="choice" type="radio" name="optional-offer" :value="opt" class="accent-accent" />
+        <Radio name="optional-offer" :value="opt" :checked="choice === opt" @change="choice = opt" />
         <span v-if="opt === 'later'">Not now</span>
         <span v-else class="inline-flex items-center gap-1.5">{{ setupLabel }} <ArrowRight class="size-4" aria-hidden="true" /></span>
       </label>

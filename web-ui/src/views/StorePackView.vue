@@ -8,10 +8,10 @@
 // pack this box cannot show: the catalog does not carry it, or one of its apps
 // cannot run here (APP_STORE.md # Landing page).
 import { computed } from "vue";
-import { useRoute, RouterLink } from "vue-router";
+import { useRoute } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
-import { ArrowLeft } from "lucide-vue-next";
 import { api, ApiError, type CatalogPack } from "../api";
+import BackLink from "@/components/ui/BackLink.vue";
 import Heading from "@/components/ui/Heading.vue";
 import StoreArt from "../components/StoreArt.vue";
 import StorePackApp from "../components/StorePackApp.vue";
@@ -33,14 +33,8 @@ const notFound = computed(() => packQuery.error.value instanceof ApiError && pac
 </script>
 
 <template>
-  <div class="flex flex-col gap-8 pt-2">
-    <RouterLink
-      to="/store"
-      class="inline-flex w-fit items-center gap-1.5 rounded-full text-sm font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
-    >
-      <ArrowLeft class="size-4" aria-hidden="true" />
-      Store
-    </RouterLink>
+  <div class="flex flex-col gap-8">
+    <BackLink to="/store">Store</BackLink>
 
     <p v-if="packQuery.isLoading.value" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
       <Spinner /> Loading…

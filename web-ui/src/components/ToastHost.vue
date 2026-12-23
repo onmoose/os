@@ -2,86 +2,37 @@
 // ToastHost renders the app-wide ephemeral toast stack (WEB_UI.md's toast
 // model). Mounted once in AppShell; reads the singleton list from toasts.ts and
 // renders it bottom-right. Toasts carry a variant
-// (error / success) that colors the accent; the region stays assertive so
+// (error / success) that sets its tone (the Notice look on a white ground); the region stays assertive so
 // screen readers announce failures promptly.
 import { RouterLink } from "vue-router";
+import { X } from "lucide-vue-next";
+import Notice from "@/components/ui/Notice.vue";
 import { useToasts, dismissToast } from "../toasts";
 
 const { toasts } = useToasts();
 </script>
 
 <template>
-  <div class="toast-host" role="alert" aria-live="assertive">
-    <div v-for="t in toasts" :key="t.id" class="toast" :data-variant="t.variant">
-      <span class="toast-msg">
-        {{ t.message }}
-        <RouterLink v-if="t.link" :to="t.link.to" class="toast-link" @click="dismissToast(t.id)">{{ t.link.label }}</RouterLink>
-      </span>
-      <button class="toast-close" aria-label="Dismiss" @click="dismissToast(t.id)">×</button>
+  <!-- The empty region ignores the pointer, so it never blocks what is behind
+       it; each toast takes it back. -->
+  <div class="pointer-events-none fixed right-4 bottom-4 z-[100] flex w-max max-w-[min(92vw,22rem)] flex-col gap-2" role="alert" aria-live="assertive">
+    <div v-for="t in toasts" :key="t.id" class="pointer-events-auto rounded-xl bg-card shadow-pop">
+      <Notice :tone="t.variant" class="items-start py-2 pr-2">
+        <div class="flex items-start gap-2">
+          <p class="min-w-0 flex-1 py-1">
+            {{ t.message }}
+            <RouterLink v-if="t.link" :to="t.link.to" class="ml-1 underline underline-offset-2" @click="dismissToast(t.id)">{{ t.link.label }}</RouterLink>
+          </p>
+          <button
+            type="button"
+            class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-selection"
+            aria-label="Dismiss"
+            @click="dismissToast(t.id)"
+          >
+            <X class="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      </Notice>
     </div>
   </div>
 </template>
-
-<style scoped>
-/* Empty region ignores pointer events so it never blocks the UI behind it;
-   each toast re-enables them so its dismiss button stays clickable. */
-.toast-host {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  width: max-content;
-  max-width: min(92vw, 22rem);
-  pointer-events: none;
-}
-.toast {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-pop);
-  pointer-events: auto;
-}
-/* Tinted panels: the status token mixed into the card surface for the fill
-   and border, the solid token for the accent stripe and text, so error and
-   success stay legible signals. */
-.toast[data-variant="error"] {
-  background: color-mix(in oklch, var(--color-destructive) 12%, var(--color-card));
-  border: 1px solid color-mix(in oklch, var(--color-destructive) 35%, var(--color-card));
-  border-left: 3px solid var(--color-destructive);
-}
-.toast[data-variant="success"] {
-  background: color-mix(in oklch, var(--color-success) 12%, var(--color-card));
-  border: 1px solid color-mix(in oklch, var(--color-success) 35%, var(--color-card));
-  border-left: 3px solid var(--color-success);
-}
-.toast-msg {
-  flex: 1;
-  font-size: 0.82rem;
-  line-height: 1.3;
-}
-.toast-link {
-  margin-left: 0.35rem;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.toast[data-variant="error"] .toast-msg { color: var(--color-destructive); }
-.toast[data-variant="success"] .toast-msg { color: var(--color-success); }
-.toast-close {
-  flex: 0 0 auto;
-  padding: 0 0.1rem;
-  border: none;
-  background: none;
-  font-size: 1.1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.toast[data-variant="error"] .toast-close { color: color-mix(in oklch, var(--color-destructive) 55%, var(--color-card)); }
-.toast[data-variant="error"] .toast-close:hover { color: var(--color-destructive); }
-.toast[data-variant="success"] .toast-close { color: color-mix(in oklch, var(--color-success) 55%, var(--color-card)); }
-.toast[data-variant="success"] .toast-close:hover { color: var(--color-success); }
-</style>

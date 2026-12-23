@@ -438,7 +438,7 @@ function problemOf(m: ModelSetting): string {
     </OptionCards>
 
     <!-- Editor for the picked provider. -->
-    <div v-if="editing" class="space-y-5 rounded-lg border border-border bg-card p-4">
+    <div v-if="editing" class="space-y-5 rounded-xl bg-card p-4 ring-1 ring-border ring-inset">
       <div class="flex items-center gap-2.5">
         <span class="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
           <img
@@ -493,7 +493,7 @@ function problemOf(m: ModelSetting): string {
           <template v-if="!adding && editing.provider.id !== ANTLER_ID" #extra>
             <button
               type="button"
-              class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-4 py-3.5 text-left hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection"
+              class="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-foreground/30 px-4 py-3.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection"
               @click="startAdd(editing.provider, true)"
             >
               <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -505,7 +505,7 @@ function problemOf(m: ModelSetting): string {
         </OptionCards>
 
         <!-- Inline add: the account is saved for the user, then picked. -->
-        <div v-if="adding" class="space-y-4 rounded-md border border-border p-4">
+        <div v-if="adding" class="space-y-4 rounded-xl p-4 ring-1 ring-border ring-inset">
           <p class="text-sm text-muted-foreground">
             <template v-if="isOther(editing.provider)">
               Add a server that speaks the OpenAI API. It is saved as your account, so other apps can use it too.
@@ -557,7 +557,7 @@ function problemOf(m: ModelSetting): string {
                     :href="editing.provider.key_url"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1 underline hover:text-foreground"
+                    class="inline-flex items-center gap-1 py-1.5 underline hover:text-foreground"
                   >Get a key from {{ editing.provider.name }} <ExternalLink class="size-3.5" aria-hidden="true" /></a>
                 </template>
               </p>

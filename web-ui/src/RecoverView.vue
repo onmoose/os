@@ -14,6 +14,8 @@ import { redeemRecoveryCode } from "./auth";
 import type { ApiError } from "./api";
 import Button from "@/components/ui/Button.vue";
 import Heading from "@/components/ui/Heading.vue";
+import AuthScreen from "@/components/AuthScreen.vue";
+import AuthCard from "@/components/AuthCard.vue";
 import Checkbox from "@/components/ui/Checkbox.vue";
 import Field from "@/components/ui/Field.vue";
 import Input from "@/components/ui/Input.vue";
@@ -66,13 +68,11 @@ function done() {
 </script>
 
 <template>
-  <main class="auth">
-    <Heading :level="1" class="mb-8 text-center">moose</Heading>
-
+  <AuthScreen>
     <!-- Phase 1: redeem the recovery code -->
-    <form v-if="!newCode" class="card" @submit.prevent="submit">
-      <h2>Recover your account</h2>
-      <p class="hint">Enter your recovery code to set a new password.</p>
+    <AuthCard v-if="!newCode" as="form" @submit.prevent="submit">
+      <Heading :level="3" as="h2">Recover your account</Heading>
+      <p class="text-sm text-muted-foreground">Enter your recovery code to set a new password.</p>
       <Field label="Username">
         <Input v-model="username" autocomplete="username" required autofocus />
       </Field>
@@ -85,33 +85,26 @@ function done() {
       <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
         {{ submitting ? "Resetting…" : "Reset password" }}
       </Button>
-      <p v-if="error" class="error">{{ error }}</p>
-      <RouterLink to="/" class="back-link">← Back to sign in</RouterLink>
-    </form>
+      <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+      <Button :as="RouterLink" to="/" variant="ghost" size="sm" class="self-center text-muted-foreground">← Back to sign in</Button>
+    </AuthCard>
 
     <!-- Phase 2: show the fresh recovery code exactly once -->
-    <form v-else class="card" @submit.prevent="done">
-      <h2>Save your new recovery code</h2>
-      <p class="hint">
+    <AuthCard v-else as="form" @submit.prevent="done">
+      <Heading :level="3" as="h2">Save your new recovery code</Heading>
+      <p class="text-sm text-muted-foreground">
         Your password is reset. Write this new code down — your old one no longer works, and we
         don't store the code itself, just a hash.
       </p>
-      <div class="recovery">{{ newCode }}</div>
+      <div class="rounded-xl bg-muted p-3 font-mono text-[0.9375rem] break-all">{{ newCode }}</div>
       <Button type="button" variant="secondary" size="sm" class="self-start" @click="copyCode">
         {{ copied ? "Copied" : "Copy" }}
       </Button>
-      <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
-      <Checkbox v-model="saved" class="mt-px" />
-      I've saved this recovery code
-    </label>
+      <label class="flex min-h-8 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">
+        <Checkbox v-model="saved" />
+        I've saved this recovery code
+      </label>
       <Button type="submit" :disabled="!saved" size="lg" class="mt-2">Continue to sign in</Button>
-    </form>
-  </main>
+    </AuthCard>
+  </AuthScreen>
 </template>
-
-<style>
-/* Recovery-specific styles (auth base styles live in style.css). Colors on
-   .back-link come from the semantic tokens. */
-.auth .back-link { align-self: center; color: var(--color-muted-foreground); font-size: 0.85rem; text-decoration: none; margin-top: 0.25rem; }
-.auth .back-link:hover { color: var(--color-foreground); }
-</style>

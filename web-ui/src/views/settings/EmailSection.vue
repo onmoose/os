@@ -19,6 +19,9 @@
 // changes what those apps are given, and a delete, restart them in a job the
 // brain starts (DECISIONS.md 2026-09-26). The edit form and the delete
 // confirmation name the apps first, and the row shows how the job went.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
+import Disclosure from "@/components/ui/Disclosure.vue";
 import { ref, computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
@@ -203,7 +206,7 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
   <div class="space-y-6">
     <!-- Header: the account list is the section; adding lives on its own route. -->
     <section class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Email</h2>
+      <Heading>Email</Heading>
       <p class="text-sm text-muted-foreground">
         Your email accounts. The apps you install can send from them: password resets, reminders, invites. Only you can see and use the accounts you add here.
       </p>
@@ -219,7 +222,7 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
     <!-- Empty state: the whole main area, with the airplane sitting in the
          bottom-right corner behind it. A positioned <img> rather than a CSS
          background so its opacity can drop without fading the text on top. -->
-    <section v-if="isEmpty" class="relative flex min-h-[24rem] items-center justify-center overflow-hidden rounded-2xl border border-border bg-card px-6 py-12">
+    <Card v-if="isEmpty" as="section" class="relative flex min-h-[24rem] items-center justify-center overflow-hidden px-6 py-12">
       <img
         :src="paperAirplane"
         alt=""
@@ -227,7 +230,7 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
         class="pointer-events-none absolute bottom-0 right-0 w-[30%] opacity-30"
       />
       <div class="relative text-center">
-        <h3 class="text-sm font-bold text-foreground">No email accounts</h3>
+        <Heading :level="3">No email accounts</Heading>
         <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
           Add the account your apps will send from, and they can start sending password resets, reminders and invites.
         </p>
@@ -237,22 +240,22 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
           </Button>
         </div>
       </div>
-    </section>
+    </Card>
 
     <!-- Provider list -->
     <section v-else class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Your accounts</h2>
+      <Heading :level="3" as="h2">Your accounts</Heading>
       <p v-if="providers.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
-      <ul v-else class="space-y-2">
+      <Card v-else as="ul" class="divide-y divide-border">
         <li
           v-for="p in providerList"
           :key="p.id"
-          class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6"
+          class="space-y-3 p-5"
         >
           <!-- Main row -->
           <div class="flex flex-wrap items-center gap-3">
             <MailProviderLogo :id="p.provider_type" :label="p.provider_label" size="inline" />
-            <div class="min-w-0 flex-1">
+            <div class="min-w-48 flex-1">
               <div class="text-sm font-medium">{{ p.label }}</div>
               <!-- The provider name reads better than the raw host; a hand-typed
                    account has no name to show, so it falls back to the host. -->
@@ -280,7 +283,7 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
           <!-- Delete confirmation -->
           <div
             v-if="confirmDeleteFor === p.id"
-            class="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2"
+            class="flex flex-wrap items-center gap-2 rounded-xl bg-destructive/10 px-4 py-3"
           >
             <span v-if="p.used_by?.length" class="text-sm">
               Delete <strong>{{ p.label }}</strong>? {{ appNames(p.used_by) }} will stop sending email and restart.
@@ -375,9 +378,8 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
               </template>
             </Field>
 
-            <details class="rounded-xl border border-border px-3 py-2" :open="editAdvancedOpen">
-              <summary class="cursor-pointer text-sm font-medium text-muted-foreground">Server settings</summary>
-              <div class="mt-3 space-y-4">
+            <Disclosure title="Server settings" :open="editAdvancedOpen">
+              <div class="space-y-4">
                 <Field :id="fid('edit', 'host', p.id)" label="SMTP server">
                   <Input
                     v-model="editForm.host"
@@ -417,16 +419,17 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
                     {{ presets.isError.value
                       ? "The provider list did not load, so the username stays locked."
                       : "Loading the provider settings…" }}
-                    <button
+                    <Button
                       v-if="presets.isError.value"
                       type="button"
-                      class="underline"
+                      variant="ghost"
+                      size="sm"
                       @click="presets.refetch()"
-                    >Try again</button>
+                    >Try again</Button>
                   </template>
                 </Field>
               </div>
-            </details>
+            </Disclosure>
 
             <p v-if="portWarning(editForm)" class="text-xs text-destructive">{{ portWarning(editForm) }}</p>
             <Notice v-if="p.used_by?.length && changesApps(p)" tone="warning">
@@ -447,7 +450,7 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
           <p v-if="rowNotice[p.id]" class="text-xs text-muted-foreground">{{ rowNotice[p.id] }}</p>
           <p v-if="rowError[p.id]" class="text-xs text-destructive">{{ rowError[p.id] }}</p>
         </li>
-      </ul>
+      </Card>
     </section>
   </div>
 </template>

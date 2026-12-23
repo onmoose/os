@@ -8,6 +8,8 @@
 // server-side via PAM. On success the brain revokes our session, so
 // changeMyPassword forces a local logout and App.vue drops to the login screen.
 // This component unmounts, so we only ever reset submitting on the error path.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { ref } from "vue";
 import { api, type ApiError } from "@/api";
 import Button from "@/components/ui/Button.vue";
@@ -44,19 +46,19 @@ function cancelPwChange() {
 </script>
 
 <template>
-  <section class="space-y-3">
-    <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Account</h2>
-    <div class="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
-      <div class="flex items-center justify-between gap-4">
+  <section class="space-y-4">
+    <Heading>Account</Heading>
+    <Card class="space-y-4 p-5">
+      <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="min-w-0">
-          <div class="text-sm font-medium">{{ currentUser?.display_name }}</div>
-          <div class="text-xs capitalize text-muted-foreground">{{ currentUser?.role }}</div>
+          <div class="font-medium">{{ currentUser?.display_name }}</div>
+          <div class="text-[0.8125rem] capitalize text-muted-foreground">{{ currentUser?.role }}</div>
         </div>
         <Button v-if="!showPwForm" variant="secondary" size="sm" @click="showPwForm = true">
           Change password
         </Button>
       </div>
-      <form v-if="showPwForm" class="space-y-3 border-t border-border pt-3" @submit.prevent="submitPasswordChange">
+      <form v-if="showPwForm" class="space-y-3 border-t border-border pt-4" @submit.prevent="submitPasswordChange">
         <Field label="Current password">
           <Input v-model="currentPw" type="password" autocomplete="current-password" required />
         </Field>
@@ -71,6 +73,6 @@ function cancelPwChange() {
           </Button>
         </div>
       </form>
-    </div>
+    </Card>
   </section>
 </template>

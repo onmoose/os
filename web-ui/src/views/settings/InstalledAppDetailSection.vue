@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
+import BackLink from "@/components/ui/BackLink.vue";
 import { cn } from "@/lib/utils";
 import { controlClass, sizeClass } from "@/components/ui/field";
 import { menuContentClass, menuItemClass } from "@/components/ui/menu";
@@ -607,10 +610,8 @@ const saveConfig = useMutation({
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col gap-8 pt-2">
-    <RouterLink to="/settings/apps" class="inline-block text-sm text-muted-foreground hover:text-foreground">
-      ← Installed apps
-    </RouterLink>
+  <div class="flex flex-1 flex-col gap-8">
+    <BackLink to="/settings/apps">Installed apps</BackLink>
 
     <p v-if="appQuery.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
     <p v-else-if="appQuery.isError.value" class="text-sm text-destructive">
@@ -620,10 +621,10 @@ const saveConfig = useMutation({
     <template v-else-if="app">
       <!-- Header: logo · name/description · state -->
       <header class="flex flex-col gap-5 sm:flex-row sm:items-center">
-        <AppIcon :url="detail?.icon_url" :glyph="app.icon_glyph" :name="app.name" class="size-20" />
+        <AppIcon :url="detail?.icon_url" :glyph="app.icon_glyph" :name="app.name" class="size-24" />
 
         <div class="min-w-0 flex-1">
-          <h1 class="text-xl font-bold">{{ app.name }}</h1>
+          <Heading as="h1" class="wrap-anywhere">{{ app.name }}</Heading>
           <p v-if="detail?.short_description" class="mt-0.5 text-sm text-muted-foreground">
             {{ detail.short_description }}
           </p>
@@ -638,12 +639,12 @@ const saveConfig = useMutation({
             :href="app.url"
             target="_blank"
             rel="noopener"
-            class="mt-1 inline-flex max-w-full items-center gap-1.5 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            class="flex w-fit max-w-full items-center gap-1.5 py-1.5 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
           >
             <span class="truncate">{{ app.url }}</span>
             <ExternalLink class="size-3.5 shrink-0" />
           </a>
-          <p class="mt-1 text-xs uppercase tracking-wide text-muted-foreground">{{ app.state }}</p>
+          <p class="mt-1 text-[0.8125rem] font-medium text-muted-foreground capitalize">{{ app.state }}</p>
         </div>
       </header>
 
@@ -651,17 +652,17 @@ const saveConfig = useMutation({
       <section class="flex flex-wrap items-center gap-2">
         <!-- A real anchor, so it opens a new tab, but the same pill at the same
              size as the buttons beside it. -->
-        <Button v-if="running" as="a" size="sm" :href="app.url" target="_blank" rel="noopener">
+        <Button v-if="running" as="a" :href="app.url" target="_blank" rel="noopener">
           Open
         </Button>
 
-        <Button v-if="canControl && running" variant="secondary" size="sm" :disabled="busy" @click="stop.mutate()">
+        <Button v-if="canControl && running" variant="secondary" :disabled="busy" @click="stop.mutate()">
           {{ stop.isPending.value ? "Stopping…" : "Stop service" }}
         </Button>
         <Button
           v-else-if="canControl && (stopped || failed)"
           variant="secondary"
-          size="sm"
+         
           :disabled="busy"
           @click="start.mutate()"
         >
@@ -674,18 +675,18 @@ const saveConfig = useMutation({
             <span class="text-sm text-muted-foreground">Uninstall {{ app.name }}? This deletes its data.</span>
             <Button
               variant="danger"
-              size="sm"
+             
               :disabled="busy"
               @click="uninstall.mutate()"
             >
               {{ uninstall.isPending.value ? "Uninstalling…" : "Confirm uninstall" }}
             </Button>
-            <Button variant="ghost" size="sm" :disabled="busy" @click="confirmingUninstall = false">Cancel</Button>
+            <Button variant="ghost" :disabled="busy" @click="confirmingUninstall = false">Cancel</Button>
           </template>
           <Button
             v-else
             variant="ghost"
-            size="sm"
+           
             class="text-destructive hover:bg-destructive/10"
             :disabled="busy"
             @click="confirmingUninstall = true"
@@ -710,18 +711,18 @@ const saveConfig = useMutation({
            appliance (no public app subdomains) and for viewers who can't control
            the app. Switching re-writes the app's Caddy route via the brain. -->
       <section v-if="isHosted() && canControl" class="space-y-2">
-        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Access</h2>
-        <div class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+        <Heading :level="3" as="h2">Access</Heading>
+        <Card class="flex flex-wrap items-center gap-3 px-5 py-4">
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium">Who can open this app</div>
             <div class="text-xs text-muted-foreground">{{ accessSummary }}</div>
           </div>
-          <div v-if="!exposureLocked" role="group" aria-label="Access mode" class="inline-flex shrink-0 rounded-lg border border-border p-0.5 text-sm">
+          <div v-if="!exposureLocked" role="group" aria-label="Access mode" class="inline-flex shrink-0 rounded-full bg-muted p-1 text-sm">
             <button
               v-for="opt in exposureOptions"
               :key="opt.value"
               type="button"
-              class="cursor-pointer rounded-md px-3 py-1 transition-colors disabled:cursor-default"
+              class="h-8 cursor-pointer rounded-full px-4 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-selection disabled:cursor-default"
               :class="exposure === opt.value ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
               :aria-pressed="exposure === opt.value"
               :disabled="setExposure.isPending.value || busy || opt.value === exposure"
@@ -752,7 +753,7 @@ const saveConfig = useMutation({
               </li>
             </ul>
           </div>
-        </div>
+        </Card>
         <p v-if="setExposure.isError.value" class="text-sm text-destructive">
           Couldn't change access: {{ (setExposure.error.value as Error)?.message }}
         </p>
@@ -760,8 +761,8 @@ const saveConfig = useMutation({
 
       <!-- Automatic restart (#598): on by default; off while debugging by hand. -->
       <section v-if="canControl" class="space-y-2">
-        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Automatic restart</h2>
-        <div class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3">
+        <Heading :level="3" as="h2">Automatic restart</Heading>
+        <Card class="flex items-center justify-between gap-4 px-5 py-4">
           <div class="min-w-0">
             <div class="text-sm font-medium">Restart it when it stops responding</div>
             <div class="text-xs text-muted-foreground">
@@ -774,7 +775,7 @@ const saveConfig = useMutation({
             :disabled="setAutoRestart.isPending.value"
             @update:model-value="(on: boolean) => setAutoRestart.mutate(on)"
           />
-        </div>
+        </Card>
         <p v-if="setAutoRestart.isError.value" class="text-sm text-destructive">
           Couldn't change automatic restart: {{ (setAutoRestart.error.value as Error)?.message }}
         </p>
@@ -786,8 +787,9 @@ const saveConfig = useMutation({
            and the automatic update switch. An update that asks for more
            access (#633) shows what it wants and Allow & update. -->
       <section v-if="canControl" class="space-y-2">
-        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Updates</h2>
-        <div class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+        <Heading :level="3" as="h2">Updates</Heading>
+        <Card class="divide-y divide-border">
+        <div class="flex flex-wrap items-center gap-3 px-5 py-4">
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium">Version {{ app.version }}</div>
             <div class="text-xs text-muted-foreground">{{ updateSummary }}</div>
@@ -835,7 +837,7 @@ const saveConfig = useMutation({
         </div>
         <div
           v-if="appUpdate?.updated_from && !updating"
-          class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3"
+          class="flex flex-wrap items-center gap-3 px-5 py-4"
         >
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium">Updated from {{ appUpdate.updated_from }}</div>
@@ -852,7 +854,7 @@ const saveConfig = useMutation({
         <p v-if="approveUpdate.isError.value" class="text-sm text-destructive">
           Couldn't update: {{ (approveUpdate.error.value as Error)?.message }}
         </p>
-        <div v-if="!customApp" class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3">
+        <div v-if="!customApp" class="flex items-center justify-between gap-4 px-5 py-4">
           <div class="min-w-0">
             <div class="text-sm font-medium">Update it automatically</div>
             <div class="text-xs text-muted-foreground">
@@ -866,6 +868,7 @@ const saveConfig = useMutation({
             @update:model-value="(on: boolean) => setAutoUpdate.mutate(on)"
           />
         </div>
+        </Card>
         <p v-if="setAutoUpdate.isError.value" class="text-sm text-destructive">
           Couldn't change automatic update: {{ (setAutoUpdate.error.value as Error)?.message }}
         </p>
@@ -873,8 +876,8 @@ const saveConfig = useMutation({
 
       <!-- Outgoing email: provider binding for mail-capable apps. -->
       <section v-if="app.mail_supported && canControl" class="space-y-2">
-        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Outgoing email</h2>
-        <div class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+        <Heading :level="3" as="h2">Outgoing email</Heading>
+        <Card class="flex flex-wrap items-center gap-3 px-5 py-4">
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium">Send email as</div>
             <div class="text-xs text-muted-foreground">
@@ -940,7 +943,7 @@ const saveConfig = useMutation({
               </SelectContent>
             </SelectPortal>
           </SelectRoot>
-        </div>
+        </Card>
         <p v-if="rebindMail.isError.value" class="text-sm text-destructive">
           Couldn't change the email account: {{ (rebindMail.error.value as Error)?.message }}
         </p>
@@ -953,15 +956,15 @@ const saveConfig = useMutation({
         Couldn't load secrets: {{ (secretsQuery.error.value as Error)?.message }}
       </p>
       <section v-if="canControl && secrets.length" class="space-y-2">
-        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Setup secrets</h2>
+        <Heading :level="3" as="h2">Setup secrets</Heading>
         <p class="text-xs text-muted-foreground">
           Use these to finish signing in to {{ app.name }} the first time. Keep them private.
         </p>
-        <ul class="space-y-2">
+        <Card as="ul" class="divide-y divide-border">
           <li
             v-for="s in secrets"
             :key="s.name"
-            class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3"
+            class="flex flex-wrap items-center gap-3 px-5 py-4"
           >
             <div class="min-w-0 flex-1">
               <div class="text-xs font-medium text-muted-foreground">{{ s.name }}</div>
@@ -976,7 +979,7 @@ const saveConfig = useMutation({
               {{ copied === s.name ? "Copied" : "Copy" }}
             </Button>
           </li>
-        </ul>
+        </Card>
       </section>
 
       <!-- Settings: user-supplied config (APP_MANIFEST.md # D4). Hidden when the
@@ -987,7 +990,7 @@ const saveConfig = useMutation({
         Couldn't load settings: {{ (configQuery.error.value as Error)?.message }}
       </p>
       <section v-if="canControl && configFields.length" class="space-y-2">
-        <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Settings</h2>
+        <Heading :level="3" as="h2">Settings</Heading>
         <p class="text-xs text-muted-foreground">Changing these restarts {{ app.name }} briefly.</p>
 
         <!-- Needs setup: what the brain says is missing, next to the pickers. -->
@@ -1004,7 +1007,7 @@ const saveConfig = useMutation({
         <div
           v-for="b in orphans"
           :key="`orphan-${b.slot}`"
-          class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3"
+          class="flex flex-wrap items-center gap-3 rounded-xl bg-card px-5 py-4"
         >
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium">{{ orphanAccount(b) }}</div>
@@ -1036,15 +1039,15 @@ const saveConfig = useMutation({
           </p>
         </Notice>
 
-        <div v-if="pickerSlots.length" class="space-y-2 rounded-xl border border-border bg-card px-4 py-3">
+        <Card v-if="pickerSlots.length" class="space-y-2 px-5 py-4">
           <div class="text-sm font-medium">AI services</div>
           <AISlotPicker v-model="aiChoices" :slots="pickerSlots" :providers="providers" :app-name="app.name" />
-        </div>
+        </Card>
 
         <template v-for="(block, bi) in fieldBlocks" :key="block.slot?.id ?? `plain-${bi}`">
           <div
             v-if="block.slot"
-            class="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border px-4 py-3"
+            class="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-foreground/30 px-5 py-4"
           >
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium">AI service, set by hand</div>
@@ -1056,11 +1059,11 @@ const saveConfig = useMutation({
               Pick an account instead
             </Button>
           </div>
-          <div class="space-y-2">
+          <Card v-if="block.fields.length" class="divide-y divide-border">
             <div
               v-for="f in block.fields"
               :key="f.app_env"
-              class="space-y-2 rounded-xl border border-border bg-card px-4 py-3"
+              class="space-y-2 px-5 py-4"
             >
               <div>
                 <div class="text-sm font-medium">
@@ -1105,6 +1108,7 @@ const saveConfig = useMutation({
               <Switch
                 v-else-if="f.type === 'bool'"
                 :model-value="edits[f.app_env] === 'true'"
+                :aria-label="f.title"
                 @update:model-value="(on: boolean) => (edits[f.app_env] = on ? 'true' : 'false')"
               />
 
@@ -1116,7 +1120,7 @@ const saveConfig = useMutation({
                 :aria-label="f.title"
               />
             </div>
-          </div>
+          </Card>
         </template>
 
         <div class="flex items-center gap-3">
@@ -1147,7 +1151,7 @@ const saveConfig = useMutation({
       <section v-if="canControl" id="logs" class="flex flex-col gap-2">
         <button
           type="button"
-          class="flex w-full shrink-0 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm hover:bg-muted"
+          class="flex w-full shrink-0 cursor-pointer items-center justify-between gap-3 rounded-xl bg-card px-5 py-4 text-sm hover:bg-panel focus-visible:outline-2 focus-visible:outline-selection"
           :aria-expanded="logsOpen"
           @click="logsOpen = !logsOpen"
         >

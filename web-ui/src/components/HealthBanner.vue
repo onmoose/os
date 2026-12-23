@@ -95,10 +95,8 @@ watch(
   flex: 0 0 auto;
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--color-accent-foreground);
 }
 .banner[data-sev="error"] .sev { background: var(--color-warning); }

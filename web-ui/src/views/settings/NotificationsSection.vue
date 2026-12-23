@@ -3,6 +3,8 @@
 // Configuration). Extracted from the old single-page SettingsView when Settings
 // became a left-nav shell (SettingsLayout.vue). The toggle shows "receiving" (on)
 // = not muted, so an empty mute set reads as everything-on.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed } from "vue";
 import { useNotificationMutes } from "@/useNotificationMutes";
 import Switch from "@/components/ui/Switch.vue";
@@ -25,19 +27,19 @@ const notificationCategories = [
 </script>
 
 <template>
-  <section class="space-y-3">
-    <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Notifications</h2>
+  <section class="space-y-4">
+    <Heading>Notifications</Heading>
     <p class="text-sm text-muted-foreground">Choose which kinds of notifications reach you. Turn a kind off to stop it from showing in your bell.</p>
     <p v-if="mutes.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
-    <ul v-else class="space-y-2">
+    <Card v-else as="ul" class="divide-y divide-border">
       <li
         v-for="c in notificationCategories"
         :key="c.id"
-        class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3"
+        class="flex items-center justify-between gap-4 px-5 py-3.5"
       >
         <div class="min-w-0">
-          <div class="text-sm font-medium">{{ c.label }}</div>
-          <div class="text-xs text-muted-foreground">{{ c.description }}</div>
+          <div class="font-medium">{{ c.label }}</div>
+          <div class="text-[0.8125rem] text-muted-foreground">{{ c.description }}</div>
         </div>
         <Switch
           :model-value="!mutedSet.has(c.id)"
@@ -45,6 +47,6 @@ const notificationCategories = [
           @update:model-value="(on: boolean) => setMuted.mutate({ category: c.id, muted: !on })"
         />
       </li>
-    </ul>
+    </Card>
   </section>
 </template>

@@ -24,7 +24,7 @@ const routes: RouteRecordRaw[] = [
   { path: "/store/:id", name: "store-app", component: () => import("@/views/AppDetailView.vue") },
   // Installing a catalog app is two pages (INSTALL_SETUP.md # 6): the setup form,
   // then the progress of the job it starts. ?scope=household on the setup page
-  // is the split-button's household install. The job id is in the progress URL,
+  // installs a household copy (no button offers it). The job id is in the progress URL,
   // so a reload picks the job up again.
   { path: "/store/:id/install", name: "store-install", component: () => import("@/views/InstallSetupView.vue") },
   {

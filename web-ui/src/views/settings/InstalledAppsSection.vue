@@ -11,6 +11,8 @@
 // One card, stacked-list rows (DASHBOARD.md # Settings), built on the Tailwind
 // Plus "In card with links" component. Each row: logo, name + short
 // description, a readable status, and a second line with owner/version/access.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { RouterLink } from "vue-router";
@@ -83,9 +85,7 @@ function access(app: Instance): string | null {
 
 function detailParts(app: Instance): string[] {
   const parts: string[] = [];
-  if (!singleUserMode.value) {
-    parts.push(app.scope === "household" ? "Shared" : app.owner_username);
-  }
+  if (!singleUserMode.value && app.scope !== "household") parts.push(app.owner_username);
   if (app.version) parts.push(`v${app.version}`);
   const a = access(app);
   if (a) parts.push(a);
@@ -94,8 +94,8 @@ function detailParts(app: Instance): string[] {
 </script>
 
 <template>
-  <section class="space-y-3">
-    <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Installed apps</h2>
+  <section class="space-y-4">
+    <Heading>Installed apps</Heading>
     <p v-if="apps.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
     <p
       v-else-if="(apps.data.value?.apps.length ?? 0) === 0"
@@ -103,10 +103,10 @@ function detailParts(app: Instance): string[] {
     >
       Nothing installed yet.
     </p>
-    <ul v-else role="list" class="divide-y divide-border overflow-hidden bg-card sm:rounded-xl sm:border sm:border-border">
-      <li v-for="a in apps.data.value!.apps" :key="a.id" class="relative flex items-center justify-between gap-3 px-4 py-4 hover:bg-muted sm:px-6">
+    <Card v-else as="ul" role="list" class="divide-y divide-border overflow-hidden">
+      <li v-for="a in apps.data.value!.apps" :key="a.id" class="relative flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-panel sm:px-5">
         <div class="flex min-w-0 items-center gap-3">
-          <AppIcon :url="a.icon_url" :glyph="a.icon_glyph" :name="a.name" class="size-10" />
+          <AppIcon :url="a.icon_url" :glyph="a.icon_glyph" :name="a.name" class="size-11" />
           <div class="min-w-0">
             <p class="text-sm font-medium text-foreground">
               <RouterLink :to="`/settings/apps/${a.id}`">
@@ -130,6 +130,6 @@ function detailParts(app: Instance): string[] {
           <ChevronRight class="size-4 shrink-0 text-muted-foreground" />
         </div>
       </li>
-    </ul>
+    </Card>
   </section>
 </template>

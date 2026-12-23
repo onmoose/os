@@ -5,15 +5,16 @@
 // brain has no /api/v1/files/* handlers, and host-agent has no /v1/files/* ops.
 // So this is a deliberate stub until that slice lands.
 import { FolderOpen } from "lucide-vue-next";
+import Card from "@/components/ui/Card.vue";
 </script>
 
 <template>
-  <div class="mt-16 flex flex-col items-center gap-3 text-center text-muted-foreground">
-    <FolderOpen class="size-8" />
-    <p>Files is coming soon.</p>
-    <p class="max-w-sm text-xs">
+  <Card class="mx-auto mt-8 flex w-full max-w-md flex-col items-center gap-3 px-6 py-12 text-center">
+    <FolderOpen class="size-10" aria-hidden="true" />
+    <p class="text-lg font-bold">Files is coming soon.</p>
+    <p class="max-w-sm text-sm text-muted-foreground">
       Your Photos, Documents, and shared folders will live here once the file
       browser ships.
     </p>
-  </div>
+  </Card>
 </template>

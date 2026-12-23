@@ -15,6 +15,7 @@
 // the address, an optional key, and a model name box for each model type the
 // app's slot needs, saved on the account, since such a server has no model
 // list.
+import Disclosure from "@/components/ui/Disclosure.vue";
 import { computed, ref, watch } from "vue";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { ExternalLink } from "lucide-vue-next";
@@ -217,25 +218,18 @@ defineExpose({ valid, save, pending: create.isPending });
       </Field>
     </template>
 
-    <!-- The name: always there, a quiet underlined box. Empty means the
-         default name ("Anthropic key"). -->
-    <input
-      id="ai-key-name"
-      v-model="name"
-      :placeholder="other ? 'Name this server (optional)' : 'Name this key (optional)'"
-      :aria-label="other ? 'Name this server (optional)' : 'Name this key (optional)'"
-      autocomplete="off"
-      class="block w-full border-0 border-b border-border bg-transparent px-0 py-1.5 text-base text-foreground placeholder:text-muted-foreground focus:border-selection focus:outline-none sm:text-sm/6"
-    />
+    <!-- The name: empty means the default name ("Anthropic key"). -->
+    <Field id="ai-key-name" :label="other ? 'Name this server (optional)' : 'Name this key (optional)'">
+      <Input v-model="name" autocomplete="off" />
+    </Field>
 
     <p v-if="household && appName" class="text-sm text-muted-foreground">
       Your key pays for everyone at home who uses {{ appName }}.
     </p>
 
     <!-- The steps, folded, at the bottom: most users only need the box. -->
-    <details v-if="!other" class="rounded-md border border-border px-4 py-3">
-      <summary class="cursor-pointer text-sm font-medium text-foreground">Where do I find my API key?</summary>
-      <ol class="mt-3 list-decimal space-y-3 pl-5 text-sm text-foreground marker:text-muted-foreground">
+    <Disclosure v-if="!other" title="Where do I find my API key?">
+      <ol class="list-decimal space-y-3 pl-5 text-sm text-foreground marker:text-muted-foreground">
         <li>
           <span>Open {{ service.name }} and sign in, or make an account.</span>
           <div v-if="keyLink" class="mt-2">
@@ -247,7 +241,7 @@ defineExpose({ valid, save, pending: create.isPending });
         <li v-if="service.help">{{ service.help }}</li>
         <li>Copy the key, and paste it into the {{ service.name }} key box.</li>
       </ol>
-    </details>
+    </Disclosure>
 
     <Notice v-if="error" tone="error" role="alert">{{ error }}</Notice>
   </div>

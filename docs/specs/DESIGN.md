@@ -113,7 +113,7 @@ They live in `web-ui/src/components/ui/`. A screen uses these and does not resty
 - **Home** shows the wallpaper. Every other page has the plain `background`.
 - **Width:** content is at most 1248px wide, with 24px at the sides, 16px on a phone.
 - **Phones:** the left pill shrinks to its icon.
-- **Pages** open with a page title. Groups under it have a section title, and rows that belong together share one card, split by thin lines.
+- **Page titles** use the page title style. Groups under them have a section title, and rows that belong together share one card, split by thin lines.
 - **Settings** has plain grouped rows on the left, with a filled pill for the current one. They stay in view while the page scrolls. On a phone they are a strip of chips.
 - **Screens before sign-in** (login, recovery, first setup) show the wallpaper, the wordmark and one white card with `4xl` corners.
 

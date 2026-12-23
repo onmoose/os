@@ -21,7 +21,7 @@ import { api, ApiError, type Instance, type Job, type InstallRequest, type Insta
 import { defaultFieldValues, installWarnings, needsNoPages, unavailableText } from "./installSteps";
 
 export function useAppInstances(manifestId: Ref<string>) {
-  const { currentUser, singleUserMode } = useAuth();
+  const { currentUser } = useAuth();
 
   const apps = useQuery({
     queryKey: ["apps"],
@@ -51,16 +51,18 @@ export function useAppInstances(manifestId: Ref<string>) {
     () => householdInstance.value?.state === "installing" || ownPersonalInstance.value?.state === "installing",
   );
 
-  // Admins outside single-user mode may install for the whole household; the
-  // brain enforces the same rule on POST /apps.
-  const canInstallHousehold = computed(() => currentUser.value?.role === "admin" && !singleUserMode.value);
+  // The copy the Open button opens, once it is past "installing": the caller's
+  // own, else the shared one. The button does not say which.
+  const openInstance = computed(() =>
+    installing.value ? undefined : (ownPersonalInstance.value ?? householdInstance.value),
+  );
 
-  return { householdInstance, ownPersonalInstance, installing, canInstallHousehold };
+  return { householdInstance, ownPersonalInstance, installing, openInstance };
 }
 
 // useStartInstall is what an Install button does, on the app detail page and
 // on the pack page. It reads the install plan, the same query the install
-// pages read. goInstall starts the install at once for an app that asks
+// pages read. goInstall installs a personal copy: it starts the install at once for an app that asks
 // nothing and has nothing to warn about (INSTALL_STEPS.md # Build rules, rule
 // 8): the 202 goes straight to the progress page. Anything else opens the
 // install pages. The button waits for the plan. If the plan fails, it opens
@@ -81,43 +83,32 @@ export function useStartInstall(manifestId: Ref<string>) {
   const plan = computed(() => planQuery.data.value ?? null);
   const unavailable = computed(() => unavailableText(plan.value));
   const tooBig = computed(() => plan.value?.unavailable === "too-big");
-  // The plan's scope menu says whether a household copy is possible at all: an
-  // app whose manifest sets personal_only offers "personal" alone, to an admin
-  // too (#660).
-  const householdAllowed = computed(() => (plan.value?.scope_options ?? []).includes("household"));
-
   const { submit, submitError, submitLocation, duplicateInfo, pending } = useInstallSubmit(manifestId);
-  const directScope = ref<"personal" | "household">("personal");
 
-  function pagesPath(household: boolean) {
-    return {
-      path: `/store/${encodeURIComponent(manifestId.value)}/install`,
-      query: household ? { scope: "household" } : undefined,
-    };
+  function pagesPath() {
+    return { path: `/store/${encodeURIComponent(manifestId.value)}/install` };
   }
 
-  function goInstall(household = false) {
+  function goInstall() {
     const p = plan.value;
     if (pending.value) return;
     if (!p) {
-      if (planQuery.isError.value) router.push(pagesPath(household));
+      if (planQuery.isError.value) router.push(pagesPath());
       return;
     }
     // A box that cannot install the app at all starts nothing. The App page
     // also disables its button then; this covers any other caller.
     if (p.unavailable) return;
-    const scope = household ? "household" : "personal";
     if (!needsNoPages(p) || installWarnings(p)) {
-      router.push(pagesPath(household));
+      router.push(pagesPath());
       return;
     }
-    directScope.value = scope;
     // Optional plain fields have no step, so they go with their defaults, as
     // they would from the install pages.
     const fields = defaultFieldValues(p);
     submit({
       manifest_id: p.manifest_id,
-      scope,
+      scope: "personal",
       config: { folders: [], ...(Object.keys(fields).length > 0 ? { fields } : {}) },
     });
   }
@@ -128,12 +119,12 @@ export function useStartInstall(manifestId: Ref<string>) {
   watch([submitError, duplicateInfo], ([err, dup]) => {
     if (!err && !dup) return;
     router.push({
-      ...pagesPath(directScope.value === "household"),
+      ...pagesPath(),
       state: { installError: err ?? undefined, installErrorLocation: submitLocation.value, installDuplicate: dup ?? undefined },
     });
   });
 
-  return { planQuery, plan, unavailable, tooBig, householdAllowed, goInstall, pending };
+  return { planQuery, plan, unavailable, tooBig, goInstall, pending };
 }
 
 // onStarted runs when the brain accepted the install (202), before the page
