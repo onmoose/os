@@ -25,7 +25,7 @@ defineProps<{ app: CatalogEntry }>();
       <span class="mt-4 flex items-center gap-3">
         <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" />
         <!-- The words make room for the button while it shows. -->
-        <span class="block min-w-0 flex-1 group-focus-within:pr-18 group-hover:pr-18 group-has-data-busy:pr-28!">
+        <span class="block min-w-0 flex-1 group-has-focus-visible:pr-18 group-hover:pr-18 group-has-data-busy:pr-28!">
           <span class="block truncate text-base/5 font-bold text-foreground">{{ app.name }}</span>
           <span v-if="app.short_description" class="mt-0.5 block truncate text-xs/4 font-medium text-muted-foreground">
             {{ app.short_description }}

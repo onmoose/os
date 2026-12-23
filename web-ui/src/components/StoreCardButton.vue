@@ -9,7 +9,7 @@
 // sits beside the card's link, not in it, because a link cannot hold another
 // control. While hidden it takes no taps, so on a touch screen a tap opens the
 // app page, which has the same buttons.
-import { computed, ref, toRef, watch } from "vue";
+import { computed, onUnmounted, ref, toRef } from "vue";
 import { useRouter } from "vue-router";
 import type { CatalogEntry } from "../api";
 import { useAppInstances, useStartInstall } from "../useInstall";
@@ -23,17 +23,25 @@ const manifestId = toRef(() => props.app.id);
 const { installing, openInstance } = useAppInstances(manifestId);
 
 // The Store lists every app, so the install plan is read on the press, not for
-// each card. pressed stays true until the plan, or its error, is here.
-const pressed = ref(false);
-const { planQuery, plan, goInstall, pending } = useStartInstall(manifestId, pressed);
-watch([pressed, plan, planQuery.isError], ([on, p, failed]) => {
-  if (!on || (!p && !failed)) return;
-  pressed.value = false;
-  if (p?.unavailable) router.push(`/store/${encodeURIComponent(props.app.id)}`);
-  else goInstall();
-});
+// each card. It is read again on every press: an old one can miss a warning.
+const { planQuery, goInstall, pending } = useStartInstall(manifestId, { fromList: true });
+const reading = ref(false);
+let gone = false;
+onUnmounted(() => (gone = true));
+async function get() {
+  if (busy.value) return;
+  reading.value = true;
+  const { data, isError } = await planQuery.refetch();
+  reading.value = false;
+  if (gone) return;
+  const page = `/store/${encodeURIComponent(props.app.id)}`;
+  // The install pages show a failed plan, with a retry.
+  if (isError || !data) router.push(`${page}/install`);
+  else if (data.unavailable) router.push(page);
+  else goInstall(data);
+}
 
-const busy = computed(() => installing.value || pressed.value || pending.value);
+const busy = computed(() => installing.value || reading.value || pending.value);
 const look = "min-w-16 bg-card font-bold hover:bg-tag";
 </script>
 
@@ -44,7 +52,7 @@ const look = "min-w-16 bg-card font-bold hover:bg-tag";
     :class="
       busy
         ? ''
-        : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100'
+        : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100'
     "
   >
     <Button
@@ -67,7 +75,7 @@ const look = "min-w-16 bg-card font-bold hover:bg-tag";
         :disabled="busy"
         :aria-label="busy ? undefined : `Get ${app.name}`"
         :class="look"
-        @click="pressed = true"
+        @click="get"
       >
         {{ installing ? "Installing…" : busy ? "Starting…" : "Get" }}
       </Button>

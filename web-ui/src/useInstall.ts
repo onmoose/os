@@ -74,28 +74,28 @@ export function useAppInstances(manifestId: Ref<string>) {
 // that keeps the button, disabled: the app does not fit this box's memory or
 // CPU, and the App page says why in its fit notice (#599).
 //
-// wanted holds the plan query back until it is true, for a page that shows many
-// apps (StoreCardButton). Left out, the plan is read at once.
-export function useStartInstall(manifestId: Ref<string>, wanted?: Ref<boolean>) {
+// fromList is for a page that lists many apps (StoreCardButton). The plan is
+// then not read until the caller asks (planQuery.refetch) and gives it to
+// goInstall, and Back from the progress page returns to the list.
+export function useStartInstall(manifestId: Ref<string>, { fromList = false } = {}) {
   const router = useRouter();
 
   const planQuery = useQuery({
     queryKey: computed(() => ["install-plan", manifestId.value]),
     queryFn: () => api.get<InstallPlan>(`/catalog/${encodeURIComponent(manifestId.value)}/install-plan`),
-    enabled: computed(() => wanted?.value ?? true),
+    enabled: !fromList,
     refetchOnWindowFocus: false,
   });
   const plan = computed(() => planQuery.data.value ?? null);
   const unavailable = computed(() => unavailableText(plan.value));
   const tooBig = computed(() => plan.value?.unavailable === "too-big");
-  const { submit, submitError, submitLocation, duplicateInfo, pending } = useInstallSubmit(manifestId);
+  const { submit, submitError, submitLocation, duplicateInfo, pending } = useInstallSubmit(manifestId, undefined, fromList);
 
   function pagesPath() {
     return { path: `/store/${encodeURIComponent(manifestId.value)}/install` };
   }
 
-  function goInstall() {
-    const p = plan.value;
+  function goInstall(p: InstallPlan | null = plan.value) {
     if (pending.value) return;
     if (!p) {
       if (planQuery.isError.value) router.push(pagesPath());
@@ -133,8 +133,9 @@ export function useStartInstall(manifestId: Ref<string>, wanted?: Ref<boolean>) 
 }
 
 // onStarted runs when the brain accepted the install (202), before the page
-// moves on. The setup flow clears its draft there.
-export function useInstallSubmit(manifestId: Ref<string>, onStarted?: () => void) {
+// moves on. The setup flow clears its draft there. keepPage leaves this page in
+// the history, so Back returns to it.
+export function useInstallSubmit(manifestId: Ref<string>, onStarted?: () => void, keepPage = false) {
   const qc = useQueryClient();
   const router = useRouter();
 
@@ -158,7 +159,7 @@ export function useInstallSubmit(manifestId: Ref<string>, onStarted?: () => void
       // The scope rides along in the URL. The job does not say which scope it
       // had, and the progress page's "Try again" must go back to the same
       // setup page, household or personal.
-      router.replace({
+      router[keepPage ? "push" : "replace"]({
         path: `/store/${encodeURIComponent(manifestId.value)}/install/${encodeURIComponent(job.job_id)}`,
         query: req.scope === "household" ? { scope: "household" } : {},
       });
