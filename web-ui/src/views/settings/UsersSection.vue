@@ -280,7 +280,7 @@ const doResetPassword = useMutation({
               aria-label="Role"
               class="w-32"
               :disabled="changeRole.isPending.value"
-              @change="(e: Event) => changeRole.mutate({ id: u.id, role: (e.target as HTMLSelectElement).value })"
+              @update:model-value="(role) => changeRole.mutate({ id: u.id, role: String(role) })"
             >
               <option value="member">Member</option>
               <option value="admin">Admin</option>

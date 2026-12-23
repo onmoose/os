@@ -43,7 +43,7 @@ function tagOf(a: CatalogEntry) {
 <template>
   <section class="flex flex-col gap-6">
     <!-- tabindex: "Show all" moves focus here. -->
-    <Heading :level="2" class="break-words outline-none" tabindex="-1" data-results-title>
+    <Heading :level="2" :class="mode === 'category' ? 'break-words outline-none' : 'sr-only'" tabindex="-1" data-results-title>
       {{ mode === "category" ? label : "Search results" }}
     </Heading>
 

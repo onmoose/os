@@ -115,6 +115,18 @@ const menuItems = computed<MenuItem[]>(() => {
   return items;
 });
 
+// A stopped or failed tile is not a link, so it takes the focus itself and Enter
+// opens its menu, as a right-click does.
+const menuByKey = computed(() => !running.value && canControl.value);
+function openMenu(e: KeyboardEvent) {
+  if (!menuByKey.value) return;
+  e.preventDefault();
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  e.currentTarget?.dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }),
+  );
+}
+
 const badge = "absolute grid size-[26%] place-items-center rounded-full shadow-tile";
 
 // The warning mark links to the app's settings for failed and needs setup, so
@@ -145,7 +157,12 @@ const markLabel = computed(() => {
             rel="noopener"
             class="block size-full rounded-[26.19%] focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-selection"
             :title="running ? `Open ${instance.name}` : `${instance.name} is ${instance.state}`"
-            :aria-label="running ? `Open ${instance.name}` : undefined"
+            :aria-label="running ? `Open ${instance.name}` : menuByKey ? `${instance.name}, ${caption || instance.state}` : undefined"
+            :role="menuByKey ? 'button' : undefined"
+            :aria-haspopup="menuByKey ? 'menu' : undefined"
+            :tabindex="menuByKey ? 0 : undefined"
+            @keydown.enter="openMenu"
+            @keydown.space="openMenu"
           >
             <AppIcon
               :url="instance.icon_url"

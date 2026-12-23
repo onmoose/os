@@ -79,6 +79,8 @@ function onFocusOut(e: FocusEvent) {
 // --- input -------------------------------------------------------------------
 
 function onKey(e: KeyboardEvent) {
+  // Only on the banner itself: a move from inside a slide would drop the focus.
+  if (e.target !== e.currentTarget) return;
   if (e.key === "ArrowRight") step(1);
   else if (e.key === "ArrowLeft") step(-1);
   else return;

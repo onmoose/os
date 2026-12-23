@@ -27,7 +27,7 @@ The dashboard leaves the Oatmeal style ([oatmeal-theme.md](oatmeal-theme.md), [o
 - **Checked with made-up data**, in headless Chrome at computer and phone sizes, and five pages in Firefox at computer size. Not run against a real box, and not in Safari.
 - **The unread count** is white on the designer's green, under the 4.5:1 text contrast. The button's spoken label also says the number.
 - **Community and Automation** have no icon from the designer, so they use Lucide icons.
-- **An admin can no longer install a new app for everyone from the dashboard.**
+- **An admin can no longer install a new app for everyone from the dashboard.** When a shared copy of an app exists, the Store shows only Open, so a person cannot install their own copy from there.
 - **Cloud still has the Oatmeal style**, so the two do not match for now.
 
 ## What's next

@@ -53,6 +53,7 @@ import {
   type AISlot,
   type ModelSetting,
 } from "../aiProviders";
+import Field from "@/components/ui/Field.vue";
 import Input from "@/components/ui/Input.vue";
 import Notice from "@/components/ui/Notice.vue";
 
