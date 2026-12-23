@@ -15,6 +15,8 @@ The dashboard leaves the Oatmeal style ([oatmeal-theme.md](oatmeal-theme.md), [o
 - **Store.** A banner, category chips, pack cards, and a shelf of cover cards per category. Search is in the top bar. A cover is drawn from the app's icon, because the catalog has no covers yet.
 - **One Install and one Open button.** The household install option and the "shared" wording for apps are gone from the UI. The API did not change.
 - **All other pages** have the new look: Settings, the app page, the install steps, custom apps, login, recovery and first setup.
+- **One type scale.** Tailwind's own size names have our values in `style.css` (13, 15, 16, 18, 22 and 32px), and pages use the names instead of arbitrary sizes.
+- **A lasting style guide.** `DESIGN.md` has page recipes and a table of which button to use. `AGENTS.md`, `docs/dev/web-ui.md` and `docs/dev/code-review.md` point to it.
 
 ## How it maps to the specs
 
@@ -36,3 +38,4 @@ The dashboard leaves the Oatmeal style ([oatmeal-theme.md](oatmeal-theme.md), [o
 2. Real covers and banner art.
 3. Search on the dashboard (`NEXT.md`).
 4. Dark mode (`DESIGN.md` # Dark mode), folders and drag and drop on Home.
+5. A pass over the phone layout, and a way to show household and personal apps again (`NEXT.md`).

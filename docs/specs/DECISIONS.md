@@ -26,6 +26,7 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 **Previously:** On a box with several users, an admin could pick "Install for the whole household" next to Install, on the app page, the pack page and the custom app form. An app installed that way showed "Open shared app", and "Shared" in the installed apps list.
 **Now:** There is one Install button, and it always installs a personal copy. An app that is installed shows one Open button: the person's own copy, else the shared one. So when a shared copy exists, the Store no longer offers a second, personal one. The "Shared" label is gone. The API still takes `scope: household`, and shared apps that exist keep working and stay on Home for everyone.
 **Why:** The maintainer's decision: shared apps are not a focus now, and the difference confused the page.
+**Later:** People can have their own copy of an app. The split between household and personal apps comes back later (`NEXT.md`). For now the UI does not show it.
 **Affected docs:** `DASHBOARD.md` # Install authorization, `INSTALL_STEPS.md`.
 
 ## 2026-12-23 — Home shows one block of apps
