@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // StoreDiscover: the banner at the top of the Store: one slide per authored
 // slide, in order. The current slide fills the content column and its
-// neighbours peek in at the sides when there is room. A slide's art is its
-// illustration_url, or a ground drawn from the app's icon.
+// neighbours peek in at the sides when there is room. The slides are flat and
+// move together as one strip, so the gap between them never changes. A slide's
+// art is its illustration_url, or a ground drawn from the app's icon.
 //
 // It moves on every 7 seconds. The timer is the progress bar's own animation,
 // so it pauses with the bar: on hover, on focus inside, in a hidden tab and
@@ -22,17 +23,24 @@ const props = defineProps<{
 }>();
 
 const count = computed(() => props.slides.length);
-// Two slides are drawn twice, so there is one on each side and a move always
-// goes the way the user asked.
-const items = computed(() => (count.value === 2 ? [...props.slides, ...props.slides] : props.slides));
+// The slides are drawn two or three times over, so a slide always waits outside
+// the view on both sides. With each slide drawn once, the one that leaves on the
+// left would have to take the place on the right while another is still in it.
+const items = computed(() => {
+  const copies = count.value < 2 ? 1 : count.value === 2 ? 3 : 2;
+  return Array.from({ length: copies }, () => props.slides).flat();
+});
 
 const index = ref(0);
 const previous = ref(0);
+// moved is how many places the last move went, and its direction.
+const moved = ref(0);
 // round restarts the progress bar when the same bar becomes active again.
 const round = ref(0);
 watch(count, () => {
   index.value = 0;
   previous.value = 0;
+  moved.value = 0;
 });
 const active = computed(() => index.value % Math.max(1, count.value));
 
@@ -43,19 +51,24 @@ function position(i: number, current: number) {
   const d = (((i - current) % n) + n) % n;
   return d > n / 2 ? d - n : d;
 }
-// A slide that jumps to the other side does so with no transition.
-function jumps(i: number) {
-  return Math.abs(position(i, index.value) - position(i, previous.value)) > 1;
+// A slide moves with the strip, or it goes round to the other end of it, outside
+// the view and with no transition.
+function goesRound(i: number) {
+  return position(i, index.value) !== position(i, previous.value) - moved.value;
 }
 function step(by: number) {
   const n = items.value.length;
   if (count.value < 2) return;
   previous.value = index.value;
+  moved.value = by;
   index.value = (((index.value + by) % n) + n) % n;
   round.value++;
 }
+// show goes to a slide the short way round.
 function show(slide: number) {
-  if (slide !== active.value) step(slide - active.value);
+  const n = count.value;
+  const by = (((slide - active.value) % n) + n) % n;
+  if (by) step(by > n / 2 ? by - n : by);
 }
 
 function appHref(s: CatalogSlide) {
@@ -114,18 +127,18 @@ function onClick(e: MouseEvent) {
 // A sideways trackpad swipe moves one slide.
 let travelled = 0;
 let quiet: ReturnType<typeof setTimeout> | undefined;
-let moved = false;
+let wheelDone = false;
 function onWheel(e: WheelEvent) {
   if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || count.value < 2) return;
   e.preventDefault();
   clearTimeout(quiet);
   quiet = setTimeout(() => {
     travelled = 0;
-    moved = false;
+    wheelDone = false;
   }, 200);
   travelled += e.deltaX;
-  if (moved || Math.abs(travelled) < 60) return;
-  moved = true;
+  if (wheelDone || Math.abs(travelled) < 60) return;
+  wheelDone = true;
   step(travelled > 0 ? 1 : -1);
 }
 
@@ -170,7 +183,7 @@ const outsideArrows = computed(() => side.value >= 80);
          the page scroll sideways. -->
     <div class="-my-4 overflow-hidden py-4" :style="{ marginInline: `${-side}px`, paddingInline: `${side}px` }">
       <div
-        class="@container relative h-[27rem] touch-pan-y outline-offset-4 [perspective:3000px] focus-visible:outline-2 focus-visible:outline-selection sm:h-[21.25rem] min-[56.3125rem]:aspect-[1248/464] min-[56.3125rem]:h-auto min-[56.3125rem]:min-h-80"
+        class="@container relative h-[27rem] touch-pan-y outline-offset-4 focus-visible:outline-2 focus-visible:outline-selection sm:h-[21.25rem] min-[56.3125rem]:aspect-[1248/464] min-[56.3125rem]:h-auto min-[56.3125rem]:min-h-80"
         :tabindex="count > 1 ? 0 : undefined"
         @keydown="onKey"
         @pointerenter="hovered = $event.pointerType === 'mouse'"
@@ -192,16 +205,13 @@ const outsideArrows = computed(() => side.value >= 80);
             aria-roledescription="slide"
             :aria-label="`${(i % count) + 1} of ${count}`"
             :aria-hidden="i === index ? undefined : 'true'"
-            class="absolute inset-0 overflow-hidden rounded-4xl bg-[#101014] text-accent-foreground [backface-visibility:hidden] motion-reduce:transition-none"
+            class="absolute inset-0 overflow-hidden rounded-4xl bg-[#101014] text-accent-foreground motion-reduce:transition-none"
             :class="[
-              jumps(i) ? '' : 'transition-[translate,rotate,opacity] duration-700 ease-soft',
-              position(i, index) === 0 ? 'z-[1]' : '',
-              position(i, index) === -1 ? 'origin-right -translate-x-[calc(100%+1rem)] cursor-pointer [rotate:y_-10deg]' : '',
-              position(i, index) === 1 ? 'origin-left translate-x-[calc(100%+1rem)] cursor-pointer [rotate:y_10deg]' : '',
-              position(i, index) < -1 ? '-translate-x-[calc(200%+2rem)]' : '',
-              position(i, index) > 1 ? 'translate-x-[calc(200%+2rem)]' : '',
-              position(i, index) === 0 || (peeks && Math.abs(position(i, index)) === 1) ? 'opacity-100' : 'pointer-events-none opacity-0',
+              goesRound(i) ? '' : 'transition-[translate,opacity] duration-700 ease-soft',
+              position(i, index) === 0 ? 'z-[1]' : 'cursor-pointer',
+              position(i, index) === 0 || peeks ? 'opacity-100' : 'pointer-events-none opacity-0',
             ]"
+            :style="{ translate: `calc(${position(i, index)} * (100% + 1rem))` }"
             @click="position(i, index) !== 0 && step(position(i, index))"
           >
             <!-- Art. -->
