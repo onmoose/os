@@ -15,6 +15,9 @@ import { api, ApiError, type CatalogPack } from "../api";
 import Heading from "@/components/ui/Heading.vue";
 import StoreArt from "../components/StoreArt.vue";
 import StorePackApp from "../components/StorePackApp.vue";
+import Card from "@/components/ui/Card.vue";
+import Notice from "@/components/ui/Notice.vue";
+import Spinner from "@/components/ui/Spinner.vue";
 
 const route = useRoute();
 const packId = computed(() => String(route.params.id));
@@ -33,35 +36,39 @@ const notFound = computed(() => packQuery.error.value instanceof ApiError && pac
   <div class="flex flex-col gap-8 pt-2">
     <RouterLink
       to="/store"
-      class="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+      class="inline-flex w-fit items-center gap-1.5 rounded-full text-sm font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
     >
       <ArrowLeft class="size-4" aria-hidden="true" />
       Store
     </RouterLink>
 
-    <p v-if="packQuery.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
-    <p v-else-if="notFound" class="text-sm text-muted-foreground">This pack is not available on this box.</p>
-    <p v-else-if="packQuery.isError.value" class="text-sm text-destructive">
-      Couldn't load this pack. {{ (packQuery.error.value as Error)?.message }}
+    <p v-if="packQuery.isLoading.value" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+      <Spinner /> Loading…
     </p>
+    <Card v-else-if="notFound" class="rounded-4xl px-6 py-16 text-center text-sm text-muted-foreground">
+      This pack is not available on this box.
+    </Card>
+    <Notice v-else-if="packQuery.isError.value" tone="error" role="alert">
+      Couldn't load this pack. {{ (packQuery.error.value as Error)?.message }}
+    </Notice>
 
     <template v-else-if="pack">
-      <header class="grid gap-8 lg:grid-cols-[1fr_20rem] lg:items-center">
-        <div class="flex min-w-0 flex-col gap-4">
-          <Heading :level="1" class="font-sans text-[2rem]/10 font-medium tracking-normal text-balance">{{ pack.title }}</Heading>
-          <p v-if="pack.description" class="text-lg/8 text-muted-foreground">{{ pack.description }}</p>
+      <header class="grid gap-6 lg:grid-cols-[1fr_30rem] lg:items-center">
+        <div class="flex min-w-0 flex-col gap-3">
+          <h1 class="text-[2rem]/10 font-medium text-balance break-words">{{ pack.title }}</h1>
+          <p v-if="pack.description" class="text-base/snug break-words text-muted-foreground">{{ pack.description }}</p>
         </div>
-        <div class="grid aspect-[4/3] place-items-center overflow-hidden rounded-3xl border border-border bg-card">
-          <StoreArt :url="pack.illustration_url" :apps="apps" size="lg" />
+        <div class="relative aspect-[488/300] overflow-hidden rounded-4xl">
+          <StoreArt :id="pack.id" :url="pack.illustration_url" :apps="apps" centered />
         </div>
       </header>
 
-      <section class="flex flex-col gap-4">
-        <h2 class="text-base font-bold text-foreground">In this pack</h2>
+      <section class="flex flex-col gap-3">
+        <Heading :level="3">In this pack</Heading>
         <p class="text-sm text-muted-foreground">Install the apps one at a time. Each one asks only what it needs.</p>
-        <ul class="flex flex-col divide-y divide-border rounded-3xl border border-border bg-card">
+        <Card as="ul" class="flex flex-col divide-y divide-border rounded-4xl px-2">
           <StorePackApp v-for="a in apps" :key="a.id" :app="a" />
-        </ul>
+        </Card>
       </section>
     </template>
   </div>

@@ -188,7 +188,7 @@ This is a **curation control, not access control**: it's box-wide, not per-user 
 
 Some apps need a feature of the box itself, not only of the catalog. Today the one case is the daemon-wide Docker userns-remap: an app whose manifest sets `root_setup` or `image_user` (`APP_MANIFEST.md` # B) runs only on a remapped daemon (`APP_ISOLATION.md` # User-namespace tiers). A box built before #530, and the native dev loop, run no remap, and the brain refuses such an install there. The environment filter cannot help: it is per surface, and two boxes on the same surface can differ, because a box's remap is fixed when its image is built. So the box itself leaves these apps out, like this:
 
-- **The store lists leave them out.** On a box with no remap the browse list (`GET /api/v1/catalog`), search, the landing page (its sections, and the spotlight, groups and featured row) and the category pages omit an app that needs the remap. A category left with no app loses its pill, and a group, slide list or section left empty is dropped, the same way the environment filter empties them. A pack holding such an app drops whole, and its page returns 404 (# Landing page). The box reads the two fields from the browse record, as optional booleans `root_setup` and `image_user` copied from the manifest (`internal/catalog/wire.go`). The box models them from #544; they take effect once the catalog service publishes them on each record. A catalog that does not send them reads as false, so the app shows in the lists, and the direct-link rule below still holds.
+- **The store lists leave them out.** On a box with no remap the browse list (`GET /api/v1/catalog`), search, the landing page (its sections, and the spotlight, groups and featured row) and the category pages omit an app that needs the remap. A category left with no app loses its chip, and a group, slide list or section left empty is dropped, the same way the environment filter empties them. A pack holding such an app drops whole, and its page returns 404 (# Landing page). The box reads the two fields from the browse record, as optional booleans `root_setup` and `image_user` copied from the manifest (`internal/catalog/wire.go`). The box models them from #544; they take effect once the catalog service publishes them on each record. A catalog that does not send them reads as false, so the app shows in the lists, and the direct-link rule below still holds.
 - **A direct link still loads.** The detail page (`GET /api/v1/catalog/:id`) is not filtered, so a link someone kept still works. Its install plan reads the manifest itself and carries `unavailable: "needs-remap"` (`BRAIN_UI_PROTOCOL.md` # install-plan). The page then shows one plain sentence in place of Install, and so do the install pages. The sentence names no mechanism: it says the app needs a safety feature that only boxes set up with a newer version of moose have.
 - **The install path refuses on its own**, as before (`ErrRootSetupNeedsRemap`, `ErrImageUserNeedsRemap`). The store view is a convenience; the install check is the gate.
 - **The box never hides an app on a guess.** It reads the remap the same way the install does: host-agent's `remap_base` and Docker's `name=userns` must agree. Only a known "no remap" hides anything. When host-agent or Docker cannot be read, or they disagree, every app shows, because hiding apps on a box that might be remapped would take them away for no reason, and the install path refuses every install in that state anyway, with its own plain message. The answer is cached (ten minutes when known, thirty seconds when not), so a store request does not call host-agent and `docker info` each time (`lifecycle.Manager.RemapState`).
@@ -262,7 +262,7 @@ The browse payload (`GET /catalog?env=`) carries the page as **sections**, in th
 
 | Type | Fields | What it is |
 |---|---|---|
-| `search` | `suggestions` | The search box, with suggested searches under it. |
+| `search` | `suggestions` | The search field and its suggested searches. |
 | `discover` | `title`, `slides` | A carousel. Each slide names an `app` and a `size` (`hero` or `side`), with an optional `headline`, `blurb` and `illustration_url` that replace the app's own name, tagline and icon on the slide. |
 | `intents` | `title`, `packs` | Pack cards for a described need ("I want to..."). |
 | `packs` | `title`, `packs` | Pack cards for starter packs. |
@@ -278,7 +278,7 @@ The older shape is still on the snapshot: one `spotlight` app id and a list of c
 
 - **An id that is not there drops out of its slot.** A slide whose app is missing goes. An app missing from a group goes. A pack id that names no pack goes.
 - **A pack is a promise of all its apps.** A pack with any app missing drops whole, never just that app.
-- **Empty things drop whole.** A slide list, a group or a section left empty is dropped rather than drawn empty. A search section has nothing to resolve and always stays: it is the search box.
+- **Empty things drop whole.** A slide list, a group or a section left empty is dropped rather than drawn empty. A search section has nothing to resolve and always stays: it is the search field.
 - **A section type the box does not know is dropped,** so the store can publish a new type before the box can draw it.
 - **An app this box cannot run** (# Apps this box cannot run) drops from slides and groups, and a pack holding one drops whole: from the pack list, from the pack page, from search, and from every section that names it.
 
@@ -288,22 +288,31 @@ The older shape is still on the snapshot: one `spotlight` app id and a list of c
 
 ### How the box store draws it
 
+The look follows `DESIGN.md` # Store page. There is no page title.
+
+**The search field** sits in the middle of the top bar while the Store is open. Cmd+K or Ctrl+K focuses it. The search section's suggestions show as small chips under the field while it has focus and is empty. A chip fills the field and searches at once, and so does Enter.
+
 The store draws the sections in the order the catalog sends them:
 
-- **search:** a large search box, and the suggestions as chips. A chip fills the search box and searches at once. While a search or a category is showing, its results show right under the search box and every other section hides, so the box never moves while the user types.
-- **discover:** pages of one hero slide and up to two side slides, scrolled sideways with dots and the arrow keys. A side slide joins the hero before it; a page with no hero promotes its first side slide. Each slide has one button, **Install**, which opens the app page (`/store/<id>`), where the install starts. The hero's headline and its art link to the app page too; the art repeats the headline's link, so it is out of the tab order and hidden from screen readers.
-- **intents and packs:** pack cards (art, title, description, the apps' icons, and one **View pack** button). The art, the title and the button open the pack page.
-- **categories:** one tab per group. The active tab shows at least four apps: the group's picked apps first, then the category's other apps in listing order. "Show more" appears only when the category has five apps or more, and shows every app in the category.
+- **discover:** a banner with one slide per authored slide, in order. A slide's `size` does not change how it looks. The art is the `illustration_url`. A slide without one gets a ground drawn from the app's icon. The words are the headline (or the app's name), the blurb (or the tagline) and an **Install** button with the app's name, which opens the app page (`/store/<id>`), where the install starts. The headline and the art link there too. Neighbour slides peek in at the sides when the window has room. The banner moves on every 7 seconds. It stops on hover, on focus inside, when the tab is hidden and during a search, and it does not move by itself when reduced motion is set. Arrows, progress bars, the arrow keys and a swipe move it too.
+- **intents and packs:** a row of large pack cards that scrolls sideways, with previous and next buttons beside the heading when the cards do not fit (not on a touch-only screen). A card shows the pack's art (or a ground drawn from its apps' icons), its title and a line of app names. The whole card opens the pack page.
+- **categories:** one shelf per group, headed by the group's label, with cover cards and **Show all**, which opens that category. A shelf shows at least four apps when the category has them: the group's picked apps first, then the category's other apps in listing order. The section's own title is read out by screen readers only.
 
-There are no badges anywhere on the page, and slide headlines and pack titles are not underlined on hover.
+**Category chips** sit under the banner, or first when there is none: "All", then the categories with apps on this box, in authored order. They wrap onto more lines, and on a phone they scroll sideways. A chip shows that category's apps in place of everything below the chips, so the banner and the chips stay put. "All", or the selected chip again, goes back. Each known category has an icon and a colour in one small map in the UI (`web-ui/src/lib/storeLayout.ts`), and any other category gets a neutral icon. The catalog will send icons and colours later, and the map is the fallback.
+
+**Covers.** The catalog sends no app covers yet, so a card's cover is drawn from the app's icon, on a colour picked from the app's id.
+
+There are no badges anywhere on the page.
 
 **A pack never installs in one step.** "View pack" opens the pack page at `/store/packs/<id>`. That page lists the pack's apps, and each app has its own Install button, which runs that app's normal install flow, the same as Install on the app page. The user installs a pack one app at a time and answers each app's own install steps. `GET /api/v1/catalog/pack?id=<id>` serves the page and returns 404 for a pack this box cannot show.
 
 **Search shows apps first, then packs.** A pack matches when the query starts a word of its title or of one of its keywords, or when the query holds a whole keyword ("back up my photos" holds the keyword "photos"). Case and punctuation do not count, and a query shorter than two characters matches no pack. The apps of a matching pack come first among the apps, then the apps whose name, tagline or categories hold the query, each once. The "Apps" and "Packs" headings show only when both have results.
 
-The page has the same structure as the website's store: the search box at the top and the categories at the bottom. So the sectioned landing has no category pills at the top. The older landing below keeps them, with their category view.
+A search hides the banner and every section, and shows its results under the chips. Apps show as rows: a large icon, the name, the tagline and the first category as a tag. Packs show as pack cards.
 
-**When the catalog sends no sections** (an older catalog service), the box draws the older landing: the spotlight banner and the packed category groups, then the flat curated Featured row if there is neither, then a plain "pick a category or search" line. The landing is never blank, but an empty page is not the same as "nothing curated."
+**When the catalog sends no sections** (an older catalog service), the box draws the older landing with the same parts: the spotlight app as a one-slide banner, the chips, and one shelf per category group. With neither, it shows the chips and the flat curated Featured list, then a plain "pick a category or search" line. The landing is never blank, but an empty page is not the same as "nothing curated."
+
+The admin-only "Custom app" link is at the bottom of the page.
 
 ## Category labels
 
@@ -321,12 +330,12 @@ The fix is that the label is **authored once and carried**, never derived. The s
 
 `AI` is the case that shows why deriving cannot work: no rule over the id produces it.
 
-The box renders that label everywhere it names a category — the pills, the landing row headings, the category page heading, and the app detail page's info panel. Two consequences worth stating:
+The box renders that label everywhere it names a category: the chips, the landing shelf headings, the category view heading, and the app detail page's info panel. Two consequences worth stating:
 
-- **The pills follow authored order, not alphabetical.** The vocabulary is a curation artifact, like `home.yml`, so its order is a decision rather than an accident. The box shows only the categories its own surface actually has apps for, in that order.
+- **The chips follow authored order, not alphabetical.** The vocabulary is a curation artifact, like `home.yml`, so its order is a decision rather than an accident. The box shows only the categories its own surface actually has apps for, in that order.
 - **The box never applies text transforms to a label.** No `capitalize`, no title-casing. "Developer tools" is what was authored, and "Developer Tools" is not.
 
-Two fallbacks remain, and neither is the normal path. A category id the vocabulary does not carry still gets a pill — dropping it would hide a browsable app behind no entry point — labelled with a readable form of the id (`developer-tools` → "Developer tools"), appended after the authored entries in sorted order so the result is deterministic. A box that has never synced, or one reading a disk catalog, has no vocabulary at all and labels everything that way. The other store surfaces hold the same fallback, so even the degraded modes agree.
+Two fallbacks remain, and neither is the normal path. A category id the vocabulary does not carry still gets a chip (dropping it would hide a browsable app behind no entry point), labelled with a readable form of the id (`developer-tools` → "Developer tools"), appended after the authored entries in sorted order so the result is deterministic. A box that has never synced, or one reading a disk catalog, has no vocabulary at all and labels everything that way. The other store surfaces hold the same fallback, so even the degraded modes agree.
 
 The vocabulary is carried on the browse payload alongside the app records and the home block; nothing about it is derived on the box.
 
@@ -382,7 +391,7 @@ _(Updated for the shipped design — `DECISIONS.md` 2026-07-02, #62. The earlier
 - **v1 catalog is hand-curated by moose.** Every manifest is moose-authored. Third-party authorship (PRs against the store) lands later.
 - **No baked catalog in the box image.** Every box — appliance and hosted — is a thin client of the catalog service (`DECISIONS.md` 2026-07-02).
 - **Promotion is a PR against the store repo.** CI validates schema, admission rules, image reachability, and digests; merge is the publish action: the publisher rebuilds the published tree and the catalog service serves it. The published tree is never committed, because its source sits beside it in the same repo.
-- **Category display text is authored, never derived.** The snapshot carries a `categories` vocabulary (id + `label`, in authored order); the box renders the label on pills, group headings, the category page, and the app detail panel (# Category labels). Deriving display text from the id is what made two store surfaces disagree about the same category.
+- **Category display text is authored, never derived.** The snapshot carries a `categories` vocabulary (id + `label`, in authored order); the box renders the label on chips, group headings, the category page, and the app detail panel (# Category labels). Deriving display text from the id is what made two store surfaces disagree about the same category.
 - **The landing page is authored whole in the store's curation source, carried on the snapshot as typed sections with apps and packs named by id, and filtered by environment at serve time.** It is never derived from an app's own `categories:` or computed by either consumer (# Landing page). Both the box and the website's store pages render the same authored sections. A pack never installs in one step: its page lists its apps, each with its own Install.
 
 ## Open questions

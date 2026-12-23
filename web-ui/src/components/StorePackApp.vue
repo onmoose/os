@@ -11,7 +11,7 @@ import type { CatalogEntry } from "../api";
 import { useAppInstances, useStartInstall } from "../useInstall";
 import HealthGated from "./HealthGated.vue";
 import SplitButton from "./SplitButton.vue";
-import StoreAppChip from "./StoreAppChip.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
 import Button from "@/components/ui/Button.vue";
 
 const props = defineProps<{ app: CatalogEntry }>();
@@ -30,10 +30,10 @@ const dropdownItems = computed(() =>
 <template>
   <li class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
     <RouterLink :to="`/store/${encodeURIComponent(app.id)}`" class="group flex min-w-0 flex-1 items-center gap-4">
-      <StoreAppChip :app="app" class="size-12" />
+      <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" class="size-16" />
       <div class="min-w-0 flex-1">
-        <div class="truncate text-base/6 font-medium text-foreground">{{ app.name }}</div>
-        <div v-if="app.short_description" class="mt-0.5 text-sm/6 text-muted-foreground">{{ app.short_description }}</div>
+        <div class="truncate text-lg/[1.4375rem] font-bold text-foreground">{{ app.name }}</div>
+        <div v-if="app.short_description" class="mt-1 text-[0.8125rem]/4 font-medium break-words text-muted-foreground">{{ app.short_description }}</div>
       </div>
     </RouterLink>
 
