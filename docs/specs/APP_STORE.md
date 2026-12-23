@@ -311,7 +311,7 @@ The store draws the sections in the order the catalog sends them:
 
 **Covers.** A card shows the app's cover. An app without one, or whose cover fails to load, gets a cover drawn from its icon, on a colour picked from the app's id.
 
-**Open on a card.** A cover card or an app row of an app the user has installed shows a small **Open** button on hover and on keyboard focus. It opens the app in a new tab, the same copy as Open on the app page. The rest of the card still opens the app page. A touch screen has no hover, so a tap goes to the app page.
+**Get and Open on a card.** A cover card and an app row show one small button on hover and on keyboard focus. It says **Open** for an app the user can open, and opens it in a new tab, the same copy as Open on the app page. For any other app it says **Get**, and runs the same install flow as Install on the app page: an app that asks nothing starts to install at once, and any other app opens its install steps. When the box cannot install the app, Get opens the app page, which says why. During an install the button stays in view and says "Installing…". The rest of the card opens the app page. A touch screen has no hover, so a tap goes to the app page.
 
 There are no badges or dates on the page, and the updated and popular sections have no **Show all**.
 

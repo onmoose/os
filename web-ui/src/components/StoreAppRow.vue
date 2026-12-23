@@ -1,21 +1,18 @@
 <script setup lang="ts">
 // One app as a row: a large icon, the name, one line of the description and one
-// category tag. The whole row is a link to the app page (/store/:id). An app the
-// user already has shows an Open button on hover.
-import { toRef } from "vue";
+// category tag. The whole row is a link to the app page (/store/:id), with a
+// small Get or Open button beside it (StoreCardButton).
 import { RouterLink } from "vue-router";
 import type { CatalogEntry } from "../api";
-import { useAppInstances } from "../useInstall";
 import AppIcon from "@/components/ui/AppIcon.vue";
 import Tag from "@/components/ui/Tag.vue";
-import StoreOpenButton from "./StoreOpenButton.vue";
+import StoreCardButton from "./StoreCardButton.vue";
 
-const props = defineProps<{
+defineProps<{
   app: CatalogEntry;
   // category is the label of the app's first category.
   category?: string;
 }>();
-const { openInstance } = useAppInstances(toRef(() => props.app.id));
 </script>
 
 <template>
@@ -38,6 +35,6 @@ const { openInstance } = useAppInstances(toRef(() => props.app.id));
         <Tag v-if="category" class="mt-3 max-w-full truncate">{{ category }}</Tag>
       </span>
     </RouterLink>
-    <StoreOpenButton v-if="openInstance" :name="app.name" :url="openInstance.url" class="right-2 bottom-0" />
+    <StoreCardButton :app="app" class="right-2 bottom-0" />
   </div>
 </template>

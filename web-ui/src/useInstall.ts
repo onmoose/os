@@ -1,6 +1,7 @@
 // The catalog-app install flow (DASHBOARD.md # Install authorization), shared by
 // the pages it spans: the app detail page and the pack page (Install
-// buttons), the setup page (/store/:id/install), and the progress page
+// buttons), the Store's cards and rows (Get), the setup page
+// (/store/:id/install), and the progress page
 // (/store/:id/install/:jobId).
 //
 // Three parts:
@@ -72,12 +73,16 @@ export function useAppInstances(manifestId: Ref<string>) {
 // sentence; the page shows it in place of the button. tooBig is the one case
 // that keeps the button, disabled: the app does not fit this box's memory or
 // CPU, and the App page says why in its fit notice (#599).
-export function useStartInstall(manifestId: Ref<string>) {
+//
+// wanted holds the plan query back until it is true, for a page that shows many
+// apps (StoreCardButton). Left out, the plan is read at once.
+export function useStartInstall(manifestId: Ref<string>, wanted?: Ref<boolean>) {
   const router = useRouter();
 
   const planQuery = useQuery({
     queryKey: computed(() => ["install-plan", manifestId.value]),
     queryFn: () => api.get<InstallPlan>(`/catalog/${encodeURIComponent(manifestId.value)}/install-plan`),
+    enabled: computed(() => wanted?.value ?? true),
     refetchOnWindowFocus: false,
   });
   const plan = computed(() => planQuery.data.value ?? null);
