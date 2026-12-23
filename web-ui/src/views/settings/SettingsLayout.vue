@@ -13,8 +13,7 @@
 //
 // Responsive: the nav is a bordered panel with grouped sections on md+ and
 // collapses to a flat, horizontally scrollable tab strip above the content on
-// narrow screens. Mobile keeps its own off-canvas nav via the Dock
-// (components/Dock.vue), so this doesn't duplicate that with a second slide-over.
+// narrow screens, so it needs no slide-over.
 import { computed } from "vue";
 import { RouterLink, RouterView } from "vue-router";
 import { CreditCard, User, Bell, LayoutGrid, Mail, ScrollText, Server, Sparkles, Terminal, Users, Info, type LucideIcon } from "lucide-vue-next";
@@ -97,9 +96,9 @@ const flatItems = computed(() => visibleGroups.value.flatMap((g) => g.items));
 <template>
   <!-- flex-1 (not h-full) so the shell fills the AppShell content wrapper on
        short pages. Because there is no min-h-0, it grows past the viewport on
-       tall ones so the page scrolls (the AppShell spacer then clears the dock).
+       tall ones so the page scrolls.
        min-h-0 is deliberately absent: it would let a tall section collapse the
-       column and overflow its content behind the fixed dock instead of scrolling. -->
+       column and overflow its content instead of scrolling. -->
   <div class="flex flex-1 flex-col gap-6 pt-2 md:flex-row md:gap-8">
     <!-- Mobile: flat, horizontally scrollable tab strip. -->
     <nav class="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 md:hidden">
@@ -136,7 +135,7 @@ const flatItems = computed(() => visibleGroups.value.flatMap((g) => g.items));
 
     <!-- Content pane: the active section. min-w-0 so long content (e.g. log
          lines) can shrink rather than force horizontal overflow; no min-h-0, so a
-         tall section grows the page (scrolls) instead of overflowing the dock. -->
+         tall section grows the page (scrolls) instead of overflowing the screen. -->
     <div class="flex min-w-0 flex-1 flex-col">
       <RouterView />
     </div>

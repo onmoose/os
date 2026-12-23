@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-23 — The dock goes away
+
+**Previously:** A floating bottom dock held four destinations (Home, Files, Store, Settings), and a small top bar held the bell, live resources and the avatar.
+**Now:** There is no dock. The top bar is the whole navigation: one pill on the left (App Store on Home, Home everywhere else), and the avatar menu holds Files and Settings. The four destinations stay the same.
+**Why:** The designer's layout gives the page to the apps, and four places do not need a second bar.
+**Affected docs:** `DASHBOARD.md` # global navigation, # the top bar and # Tile, `DESIGN.md` # Layout, `SETTINGS.md`, `FILES.md`, `docs/dev/web-ui.md`.
+
 ## 2026-12-23 — The dashboard moves from Oatmeal / olive to its own style
 
 **Previously:** The dashboard and cloud shared one design system, Oatmeal (olive palette, Inter and Instrument Serif), so the two surfaces matched exactly (2026-07-01).

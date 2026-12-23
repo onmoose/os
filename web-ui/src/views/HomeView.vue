@@ -16,6 +16,9 @@ import { useAuth } from "../auth";
 import { useHealth } from "../useHealth";
 import { relativeTime } from "../utils";
 import AppTile from "../components/AppTile.vue";
+import Button from "../components/ui/Button.vue";
+import Card from "../components/ui/Card.vue";
+import Tag from "../components/ui/Tag.vue";
 
 const { currentUser, singleUserMode } = useAuth();
 
@@ -35,98 +38,70 @@ const yours = computed(() =>
   all.value.filter((a) => a.scope === "personal" && a.owner_user_id === currentUser.value?.id),
 );
 const empty = computed(() => household.value.length === 0 && yours.value.length === 0);
+const groups = computed(() =>
+  [
+    { label: "Household", apps: household.value },
+    { label: "Yours", apps: yours.value },
+  ].filter((g) => g.apps.length > 0),
+);
+
+// error and critical both read as red; the tag's word tells them apart.
+const sevClass: Record<string, string> = {
+  warning: "bg-warning/10 text-warning",
+  error: "bg-destructive/10 text-destructive",
+  critical: "bg-destructive/10 text-destructive",
+};
 </script>
 
 <template>
-  <div class="space-y-8 pt-2">
+  <div class="space-y-10 pt-2 md:pt-8">
     <!-- Active health issues (HEALTH.md # Display, the inline issues list). The
          degraded-mode banner links here; shows the full active set, warnings
          included. Admin-only (the query is gated), so members never see it. -->
-    <section v-if="activeIssues.length" id="health-issues" class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">System health</h2>
+    <section v-if="activeIssues.length" id="health-issues" class="mx-auto w-full max-w-3xl scroll-mt-24 space-y-3">
+      <h2 class="text-lg font-bold">System health</h2>
       <ul class="space-y-2">
-        <li
+        <Card
           v-for="i in activeIssues"
           :key="`${i.id} ${i.instance_key ?? ''}`"
-          class="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3"
+          as="li"
+          class="flex items-start gap-3 px-4 py-3"
         >
-          <span class="health-dot" :data-sev="i.severity" aria-hidden="true"></span>
           <div class="min-w-0 flex-1">
-            <div class="text-sm">{{ i.summary }}</div>
-            <div v-if="i.details" class="mt-0.5 text-xs text-muted-foreground">{{ i.details }}</div>
+            <div class="font-medium">{{ i.summary }}</div>
+            <div v-if="i.details" class="mt-0.5 text-sm text-muted-foreground">{{ i.details }}</div>
             <div class="mt-1 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-              <span class="font-mono">{{ i.id }}<template v-if="i.instance_key">: {{ i.instance_key }}</template></span>
+              <span class="font-mono break-all">{{ i.id }}<template v-if="i.instance_key">: {{ i.instance_key }}</template></span>
               <span aria-hidden="true">·</span>
               <span>raised {{ relativeTime(Date.parse(i.raised_at)) }}</span>
             </div>
           </div>
-          <span class="health-sev" :data-sev="i.severity">{{ i.severity }}</span>
-        </li>
+          <Tag :class="['shrink-0 capitalize', sevClass[i.severity]]">{{ i.severity }}</Tag>
+        </Card>
       </ul>
     </section>
 
-    <p v-if="apps.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
+    <p v-if="apps.isLoading.value" class="text-center">Loading…</p>
 
     <!-- First arrival / empty state: invite, don't shove (DASHBOARD.md). -->
-    <div
-      v-else-if="empty"
-      class="mt-16 flex flex-col items-center gap-3 text-center text-muted-foreground"
-    >
-      <p>No apps yet.</p>
-      <RouterLink
-        to="/store"
-        class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground"
-      >
-        Browse the Store
-      </RouterLink>
-    </div>
+    <Card v-else-if="empty" class="mx-auto mt-10 flex w-full max-w-sm flex-col items-center gap-4 rounded-3xl p-8 text-center">
+      <p class="text-lg font-bold">No apps yet.</p>
+      <Button :as="RouterLink" to="/store" size="lg">Browse the Store</Button>
+    </Card>
 
     <template v-else>
-      <section v-if="household.length" class="space-y-3">
-        <h2 v-if="!singleUserMode" class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Household</h2>
-        <div class="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4 lg:grid-cols-6">
-          <AppTile v-for="a in household" :key="a.id" :instance="a" />
-        </div>
-      </section>
-
-      <section v-if="yours.length" class="space-y-3">
-        <h2 v-if="!singleUserMode" class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Yours</h2>
-        <div class="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4 lg:grid-cols-6">
-          <AppTile v-for="a in yours" :key="a.id" :instance="a" />
-        </div>
+      <!-- Text here sits on the wallpaper, so it uses the foreground colour.
+           The heading is inside the grid, so it lines up with the first column. -->
+      <section
+        v-for="g in groups"
+        :key="g.label"
+        class="grid justify-center gap-x-4 gap-y-6 [--cols:2] min-[360px]:[--cols:3] md:gap-x-8 md:[--cols:4] xl:gap-x-12 xl:[--cols:6]"
+        style="grid-template-columns: repeat(var(--cols), minmax(0, 10.5rem))"
+        :aria-label="singleUserMode ? 'Apps' : g.label"
+      >
+        <h2 v-if="!singleUserMode" class="col-span-full text-lg font-bold">{{ g.label }}</h2>
+        <AppTile v-for="a in g.apps" :key="a.id" :instance="a" />
       </section>
     </template>
   </div>
 </template>
-
-<style scoped>
-/* Severity palette shared with NotificationBell's dots (HEALTH.md severities):
-   the muted status tokens — warning stays amber, error/critical both map to
-   destructive (red reads as "bad" for both; the badge label distinguishes). */
-.health-dot {
-  flex: 0 0 8px;
-  width: 8px;
-  height: 8px;
-  margin-top: 0.4rem;
-  border-radius: 999px;
-  background: var(--color-muted-foreground);
-}
-.health-dot[data-sev="warning"] { background: var(--color-warning); }
-.health-dot[data-sev="error"] { background: var(--color-destructive); }
-.health-dot[data-sev="critical"] { background: var(--color-destructive); }
-.health-sev {
-  flex: 0 0 auto;
-  align-self: center;
-  padding: 0.05rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-accent-foreground);
-  background: var(--color-muted-foreground);
-}
-.health-sev[data-sev="warning"] { background: var(--color-warning); }
-.health-sev[data-sev="error"] { background: var(--color-destructive); }
-.health-sev[data-sev="critical"] { background: var(--color-destructive); }
-</style>

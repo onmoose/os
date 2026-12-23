@@ -64,6 +64,9 @@ watch(
 
 <style scoped>
 .banner {
+  /* Above the wallpaper on Home. */
+  position: relative;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 0.6rem;

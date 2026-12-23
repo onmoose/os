@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // ToastHost renders the app-wide ephemeral toast stack (WEB_UI.md's toast
 // model). Mounted once in AppShell; reads the singleton list from toasts.ts and
-// renders it bottom-right, clear of the centered dock. Toasts carry a variant
+// renders it bottom-right. Toasts carry a variant
 // (error / success) that colors the accent; the region stays assertive so
 // screen readers announce failures promptly.
 import { RouterLink } from "vue-router";

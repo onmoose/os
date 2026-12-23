@@ -14,13 +14,14 @@ export type MenuItem =
       href?: string;
       action?: () => void;
       danger?: boolean;
+      disabled?: boolean;
     };
 
 export const menuContentClass =
   "z-50 min-w-52 rounded-2xl border border-border bg-glass-strong p-1.5 text-foreground shadow-pop backdrop-blur-2xl motion-safe:animate-menu";
 
 export const menuItemClass =
-  "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.9375rem] font-medium outline-none select-none data-[highlighted]:bg-muted";
+  "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.9375rem] font-medium outline-none select-none data-[highlighted]:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
 
 export const menuDangerClass = "text-destructive data-[highlighted]:bg-destructive/10";
 

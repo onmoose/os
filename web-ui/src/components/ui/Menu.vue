@@ -9,9 +9,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "reka-ui";
-import { RouterLink } from "vue-router";
-import { cn } from "@/lib/utils";
-import { menuContentClass, menuDangerClass, menuItemClass, menuSeparatorClass, type MenuItem } from "./menu";
+import MenuItems from "./MenuItems.vue";
+import { menuContentClass, type MenuItem } from "./menu";
 
 withDefaults(defineProps<{ items: MenuItem[]; align?: "start" | "center" | "end"; disabled?: boolean }>(), {
   align: "end",
@@ -26,24 +25,7 @@ withDefaults(defineProps<{ items: MenuItem[]; align?: "start" | "center" | "end"
     <DropdownMenuPortal>
       <DropdownMenuContent :align="align" :side-offset="6" :class="menuContentClass">
         <slot name="header" />
-        <template v-for="(item, i) in items" :key="i">
-          <DropdownMenuSeparator v-if="item.separator" :class="menuSeparatorClass" />
-          <DropdownMenuItem
-            v-else
-            :as-child="!!(item.to || item.href)"
-            :class="cn(menuItemClass, item.danger && menuDangerClass)"
-            @select="item.action?.()"
-          >
-            <component :is="item.to ? RouterLink : 'a'" v-if="item.to || item.href" :to="item.to" :href="item.href">
-              <component :is="item.icon" v-if="item.icon" class="size-4 shrink-0" aria-hidden="true" />
-              {{ item.label }}
-            </component>
-            <template v-else>
-              <component :is="item.icon" v-if="item.icon" class="size-4 shrink-0" aria-hidden="true" />
-              {{ item.label }}
-            </template>
-          </DropdownMenuItem>
-        </template>
+        <MenuItems :items="items" :item-component="DropdownMenuItem" :separator-component="DropdownMenuSeparator" />
       </DropdownMenuContent>
     </DropdownMenuPortal>
   </DropdownMenuRoot>

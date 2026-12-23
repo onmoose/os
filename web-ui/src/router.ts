@@ -1,5 +1,5 @@
 // Vue Router 4, history mode (WEB_UI.md: Caddy serves index.html for unmatched
-// routes). The four destinations mirror the dock in DASHBOARD.md # global
+// routes). The four destinations are the ones in DASHBOARD.md # global
 // navigation. Settings is a left-nav shell (SettingsLayout) whose sections
 // (Account, Installed apps, AI services, Email, Notifications, Activity,
 // Users, About) are nested child routes; the right pane is the shell's <RouterView>. Activity is open to

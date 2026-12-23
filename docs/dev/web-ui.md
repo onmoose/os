@@ -52,6 +52,7 @@ web-ui/
     ├── elevate.ts          # 5-min elevation flow + withElevation() wrapper
     ├── useNotifications.ts # notification list/badge queries + mutations
     ├── useNotificationMutes.ts
+    ├── useAppControl.ts    # Stop / Start / Retry for one app (the Home tile's menu)
     │
     ├── generated/
     │   └── openapi.ts      # GENERATED from api/openapi.json — do not hand-edit
@@ -105,8 +106,9 @@ web-ui/
     │
     └── components/         # reusable chrome + dialogs
         ├── AppShell.vue        # signed-in chrome; mounts useEvents() once
-        ├── TopBar.vue, Dock.vue
-        ├── AppTile.vue         # dashboard launcher tile (opens the app)
+        ├── TopBar.vue, Wallpaper.vue
+        ├── AppTile.vue         # Home tile: opens the app, state marks, the "⋮" and right-click menu
+        ├── AppMenuHeader.vue   # icon + name at the top of that menu
         ├── StoreAppCard.vue    # store browse card (links to the detail page)
         ├── StoreDiscover.vue   # landing discover carousel: hero + side slides
         ├── StorePackCard.vue   # pack card; opens the pack page
@@ -137,7 +139,7 @@ web-ui/
         │   ├── field.ts        # what Field and the controls share: wiring + the field box look
         │   ├── Chip.vue, Tag.vue, Card.vue, Notice.vue, Spinner.vue, AppIcon.vue
         │   ├── Dialog.vue, ConfirmDialog.vue
-        │   └── Menu.vue, menu.ts
+        │   └── Menu.vue, ContextMenu.vue, MenuItems.vue, menu.ts
         └── install/            # the steps of the install flow
             ├── OptionCards.vue       # selectable card grid + "More" divider + search (AISlotPicker)
             ├── ConfigFieldInput.vue  # one config field (text / secret / enum / bool)
@@ -172,7 +174,7 @@ A handful of top-level `.vue` files (`Login.vue`, `Setup.vue`, `NotificationBell
 
 ## Routing
 
-`router.ts` is a flat lazy-imported table (history mode). Four primary destinations mirror the dock (`DASHBOARD.md` # global navigation): Home, Files, Store, Settings. Admin-only screens (`/store/custom`, `/settings/users`) **guard the role inside the view component** rather than via a router guard — follow the `CustomInstallView` pattern when adding another admin-only screen. Unknown paths redirect to `/` so the SPA never 404s its own chrome (production Caddy also serves `index.html` for unmatched routes).
+`router.ts` is a flat lazy-imported table (history mode). Four primary destinations, reached from the top bar (`DASHBOARD.md` # global navigation): Home, Files, Store, Settings. Admin-only screens (`/store/custom`, `/settings/users`) **guard the role inside the view component** rather than via a router guard — follow the `CustomInstallView` pattern when adding another admin-only screen. Unknown paths redirect to `/` so the SPA never 404s its own chrome (production Caddy also serves `index.html` for unmatched routes).
 
 The Store is a **browse → detail** pair: `/store` (`StoreView`) is the landing, the category pills and search, and every app card links to `/store/:id` (`AppDetailView`), the app-store-style detail page where the description, screenshots, and the Install flow live. The landing is drawn from the authored sections `GET /catalog/home` carries, in their order (`docs/specs/APP_STORE.md` # Landing page): the search section is the search box with suggestion chips, `StoreDiscover` draws the discover carousel (pages from `slidePages` in `lib/storeLayout.ts`), `StorePackCard` draws the intent and pack cards, and `StoreCategories` draws the categories section as tabs with "Show more" (it reads `GET /catalog` for the category's apps beyond the picked ones). The sectioned landing shows no category pills at the top; only the older landing does. A category or search view (`StoreResults`) shows right under the search section while the other sections hide with `v-show`, so the search input never remounts while the user types. With no sections, `StoreView` draws the older spotlight + groups landing. A pack card opens `/store/packs/:id` (`StorePackView`), which lists the pack's apps as `StorePackApp` rows, each with its own Install. `/store/custom` and `/store/packs/:id` are declared before `/store/:id` (and Vue Router ranks the static segment higher anyway, so `custom` and `packs` never match the `:id` param). Installing a catalog app adds two routes under the detail page: `/store/:id/install` (`InstallSetupView`, `?scope=household` for the household install) and `/store/:id/install/:jobId` (`InstallProgressView`).
 
@@ -208,7 +210,7 @@ Regenerate after any brain DTO change, and re-export the new schema as a friendl
 
 ## Recipes
 
-**Add a screen:** create `views/FooView.vue` (`<script setup>`), add a lazy route in `router.ts`, link it from `Dock.vue` or the relevant parent. Admin-only? Guard the role in the view like `CustomInstallView`/`UsersSection`.
+**Add a screen:** create `views/FooView.vue` (`<script setup>`), add a lazy route in `router.ts`, link it from `TopBar.vue` or the relevant parent. Admin-only? Guard the role in the view like `CustomInstallView`/`UsersSection`.
 
 **Add a Settings section:** create `views/settings/FooSection.vue`, add a nested child route under `/settings` in `router.ts`, and add a nav item to `SettingsLayout.vue` (`adminOnly: true` hides it from members). The section renders inside the shell's content pane — no breadcrumb or back-link; the sidebar is the navigation.
 

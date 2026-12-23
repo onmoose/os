@@ -1156,9 +1156,8 @@ const saveConfig = useMutation({
         </button>
         <!-- Bounded scroll box (not a viewport-fill): at least 400px so there is
              always readable output, capped at 70vh so it stays in normal page
-             flow. The page scrolls around it and the AppShell spacer clears the
-             dock. A flex-1 fill would instead pin it to the viewport and, on a
-             short screen, overflow its last rows behind the dock. -->
+             flow. The page scrolls around it. A flex-1 fill would instead pin it
+             to the viewport and, on a short screen, overflow its last rows. -->
         <AppLogs v-if="logsOpen" :id="app.id" fill class="min-h-[400px] max-h-[70vh]" />
       </section>
     </template>
