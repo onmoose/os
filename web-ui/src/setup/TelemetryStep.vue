@@ -7,6 +7,7 @@ import { ref } from "vue";
 import { setTelemetryConsent } from "../auth";
 import type { ApiError } from "../api";
 import Button from "@/components/ui/Button.vue";
+import Checkbox from "@/components/ui/Checkbox.vue";
 
 const emit = defineEmits<{ done: [] }>();
 
@@ -32,8 +33,8 @@ async function submit() {
 <template>
   <form @submit.prevent="submit">
     <h2>Help improve moose</h2>
-    <label class="check">
-      <input v-model="enabled" type="checkbox" />
+    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+      <Checkbox v-model="enabled" class="mt-px" />
       Send anonymous usage statistics and crash reports to help improve moose.
     </label>
     <button type="button" class="link" @click="showDetails = !showDetails">
@@ -56,7 +57,7 @@ async function submit() {
         any time in Settings → Privacy.
       </p>
     </div>
-    <Button type="submit" :disabled="submitting" class="mt-2">
+    <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Saving…" : "Continue" }}
     </Button>
     <p v-if="error" class="error">{{ error }}</p>

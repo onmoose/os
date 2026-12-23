@@ -12,6 +12,7 @@ import { useQuery, useInfiniteQuery } from "@tanstack/vue-query";
 import { api, type AuditEvent, type User } from "@/api";
 import { useAuth } from "@/auth";
 import Button from "@/components/ui/Button.vue";
+import Tag from "@/components/ui/Tag.vue";
 
 const { currentUser } = useAuth();
 const isAdmin = computed(() => currentUser.value?.role === "admin");
@@ -198,12 +199,9 @@ function exportJson() {
             <td class="px-4 py-2 text-muted-foreground">{{ targetText(e) }}</td>
             <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ e.source_ip || "Unknown" }}</td>
             <td class="whitespace-nowrap px-4 py-2">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs"
-                :class="e.success ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'"
-              >
+              <Tag :tone="e.success ? 'success' : 'destructive'">
                 {{ e.success ? "OK" : "Failed" }}
-              </span>
+              </Tag>
             </td>
           </tr>
         </tbody>

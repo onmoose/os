@@ -10,7 +10,12 @@ For how to *run* it (Vite dev server, Node version, CI), see [`running-locally.m
 
 ## Stack, as built
 
-Vue 3 (Composition API, `<script setup>` only) + Vite 5 + TypeScript `strict` (with `noUncheckedIndexedAccess`). Server state through `@tanstack/vue-query` v5; routing through Vue Router 4 (history mode); styling through Tailwind CSS 4 (CSS-config via `@theme`, no `tailwind.config.js`). Icons via `lucide-vue-next`. `reka-ui` + the `cn()` helper (`clsx` + `tailwind-merge`) are present as the shadcn-vue scaffolding so components can be added via the shadcn CLI later. The first owned components live in `components/ui/` — `Button.vue` (the pill idiom, `primary`/`secondary`/`ghost` variants, and an `as` prop for the cases that must be a real `<a>` — an "Open in a new tab" affordance is a link, not a button, but it is the same pill) `Heading.vue` (level 1 is the `moose` wordmark in `font-display`, level 2 a page title, level 3 a section title) and `ConfirmDialog.vue` (the "are you sure?" pop-up: a title, a body in its slot, Cancel and a confirm button; a native `<dialog>` the caller opens with `open()` through a template ref, which emits `confirm` after it closes) — hand-written (not the shadcn CLI; #261) and using the design tokens via `cn()`. Prefer `<Button>` / `<Heading>` over ad-hoc `<button>` / heading markup for the pill and heading idioms, and `<ConfirmDialog>` over a hand-built `<dialog>` or `window.confirm` when an action needs a yes before it runs; other surfaces still use plain elements with Tailwind classes and the design tokens in `style.css`.
+Vue 3 (Composition API, `<script setup>` only) + Vite 5 + TypeScript `strict` (with `noUncheckedIndexedAccess`). Server state through `@tanstack/vue-query` v5; routing through Vue Router 4 (history mode); styling through Tailwind CSS 4 (CSS-config via `@theme`, no `tailwind.config.js`). Icons via `lucide-vue-next`. `reka-ui` + the `cn()` helper (`clsx` + `tailwind-merge`) are present as the shadcn-vue scaffolding so components can be added via the shadcn CLI later. The owned base parts live in `components/ui/`, hand-written (not the shadcn CLI; #261), styled with the design tokens through `cn()`; the list and what each is for is in `DESIGN.md` # Shared parts. A screen uses these and does not write its own `<input>`, `<select>`, `<textarea>`, switch, checkbox, tinted message box or pop-up. Things worth knowing before you use them:
+
+- `Field` hands its id, `aria-describedby` and `aria-invalid` to the `Input`, `Select` or `Textarea` inside it (through `ui/field.ts`). Any other control gets them from the default slot's props. Outside a `Field`, give the control its own `aria-label`. To leave out a hint, put the `v-if` on `<template #hint>`, not inside it.
+- `Dialog` is a native `<dialog>`. Open it with `open` or with `open()` through a template ref. It never closes itself: it emits `dismiss` with `"esc"`, `"close"` or `"backdrop"`, and the caller decides. Anything portalled to `<body>` (a `Menu`, a reka-ui listbox) cannot show above it. `ConfirmDialog` is the "are you sure?" pop-up on top of it (`open()`, emits `confirm` after it closes, `danger` for a red confirm button); use it instead of `window.confirm`.
+- `Menu` is the drop-down on reka-ui `DropdownMenu`. Its item type and look are in `ui/menu.ts`, so a right-click menu on `ContextMenu` can share them.
+- `Button` takes `as` for the cases that must be a real `<a>`: "Open in a new tab" is a link, not a button, but it is the same pill.
 
 `main.ts` is the whole bootstrap: `createApp(App)` with Pinia, the router, and `VueQueryPlugin`. That's it — twelve lines.
 
@@ -109,14 +114,14 @@ web-ui/
         ├── StoreCategories.vue # landing categories section: tabs, Show more
         ├── StoreResults.vue    # category view and search results (apps, then packs)
         ├── StoreArt.vue, StoreAppChip.vue # slide/pack art, icon-chip fallback
-        ├── AppGlyph.vue        # icon-less fallback: manifest icon_glyph → Lucide icon, else AppWindow
+        ├── AppGlyph.vue        # icon-less fallback (inside AppIcon): manifest icon_glyph → Lucide icon, else AppWindow
         ├── MailProviderLogo.vue # provider mark from assets/mail-providers/, by preset id
         │                        #   (that folder's README is the how-to for adding one)
         ├── AIProviderLogo.vue   # AI service logo (box-proxied), icon fallback
         ├── AISlotPicker.vue     # AI service row: tiles, account pick + inline add,
         │                        #   model pickers; shared by the setup page and the
         │                        #   app's settings screen
-        ├── SplitButton.vue
+        ├── SplitButton.vue     # main action plus a ui/Menu of other ways to do it
         ├── ElevateDialog.vue
         ├── ToastHost.vue
         ├── UpdatePrompt.vue    # the update prompt (#633): mounted in AppShell, opens once per
@@ -126,7 +131,13 @@ web-ui/
         │                       #   settings page, under Updates
         ├── PermissionList.vue  # one line per permission, write access in red; used by the
         │                       #   install info box, the update prompt, the app's settings, Users
-        ├── ui/                 # owned base parts: Button, Heading, ConfirmDialog
+        ├── ui/                 # owned base parts (DESIGN.md # Shared parts):
+        │   ├── Button.vue, IconButton.vue, Heading.vue
+        │   ├── Field.vue, Input.vue, Select.vue, Textarea.vue, Checkbox.vue, Switch.vue
+        │   ├── field.ts        # what Field and the controls share: wiring + the field box look
+        │   ├── Chip.vue, Tag.vue, Card.vue, Notice.vue, Spinner.vue, AppIcon.vue
+        │   ├── Dialog.vue, ConfirmDialog.vue
+        │   └── Menu.vue, menu.ts
         └── install/            # the steps of the install flow
             ├── OptionCards.vue       # selectable card grid + "More" divider + search (AISlotPicker)
             ├── ConfigFieldInput.vue  # one config field (text / secret / enum / bool)

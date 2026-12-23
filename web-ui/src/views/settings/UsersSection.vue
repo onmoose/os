@@ -24,6 +24,8 @@ import { useAuth } from "@/auth";
 import { wantLines } from "@/installSteps";
 import Button from "@/components/ui/Button.vue";
 import PermissionList from "@/components/PermissionList.vue";
+import Input from "@/components/ui/Input.vue";
+import Select from "@/components/ui/Select.vue";
 
 const router = useRouter();
 const qc = useQueryClient();
@@ -142,7 +144,7 @@ const changeRole = useMutation({
     qc.invalidateQueries({ queryKey: ["users"] });
     refreshCurrentUser();
   },
-  // On failure (guard rejection, cancelled elevation) the <select> is showing
+  // On failure (guard rejection, cancelled elevation) the select is showing
   // the value the user picked, which the server rejected, so refetch so it snaps
   // back to the real role.
   onError: (e, { id }) => {
@@ -209,30 +211,28 @@ const doResetPassword = useMutation({
       <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Add user</h2>
       <div class="rounded-xl border border-border bg-card px-4 py-3 space-y-3">
         <div class="flex flex-wrap gap-2">
-          <input
+          <Input
             v-model="newName"
             placeholder="First name"
-            class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+            compact
+            class="min-w-28 flex-1"
             autocomplete="off"
             @keydown.enter="!create.isPending.value && newName.trim() && newPassword && create.mutate()"
           />
-          <input
+          <Input
             v-model="newPassword"
             type="password"
             placeholder="Password"
-            class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+            compact
+            class="min-w-28 flex-1"
             autocomplete="new-password"
             @keydown.enter="!create.isPending.value && newName.trim() && newPassword && create.mutate()"
           />
-          <select
-            v-model="newRole"
-            class="rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
-          >
+          <Select v-model="newRole" compact aria-label="Role" class="w-32">
             <option value="member">Member</option>
             <option value="admin">Admin</option>
-          </select>
+          </Select>
           <Button
-            size="sm"
             :disabled="create.isPending.value || !newName.trim() || !newPassword"
             @click="create.mutate()"
           >
@@ -270,15 +270,17 @@ const doResetPassword = useMutation({
               Rename
             </Button>
             <!-- Role -->
-            <select
-              :value="u.role"
-              class="rounded-lg border border-border bg-background px-2 py-1 text-sm outline-none focus:border-selection disabled:opacity-50"
+            <Select
+              :model-value="u.role"
+              compact
+              aria-label="Role"
+              class="w-32"
               :disabled="changeRole.isPending.value"
-              @change="(e) => changeRole.mutate({ id: u.id, role: (e.target as HTMLSelectElement).value })"
+              @change="(e: Event) => changeRole.mutate({ id: u.id, role: (e.target as HTMLSelectElement).value })"
             >
               <option value="member">Member</option>
               <option value="admin">Admin</option>
-            </select>
+            </Select>
             <!-- Reset password toggle -->
             <Button
               variant="secondary"
@@ -305,10 +307,11 @@ const doResetPassword = useMutation({
             v-if="renameFor === u.id"
             class="flex flex-wrap items-center gap-2 border-t border-border pt-3"
           >
-            <input
+            <Input
               v-model="renameValue"
               placeholder="First name"
-              class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+            compact
+            class="min-w-28 flex-1"
               autocomplete="off"
               @keydown.enter="renameValue.trim() && rename.mutate({ id: u.id, name: renameValue.trim() })"
             />
@@ -333,9 +336,8 @@ const doResetPassword = useMutation({
           >
             <span class="text-sm">Delete <strong>{{ u.display_name }}</strong>? This can't be undone.</span>
             <Button
-              variant="secondary"
+              variant="danger"
               size="sm"
-              class="border-destructive text-destructive hover:bg-destructive/10"
               :disabled="deleteUser.isPending.value"
               @click="deleteUser.mutate(u.id)"
             >
@@ -346,11 +348,12 @@ const doResetPassword = useMutation({
 
           <!-- Inline reset-password form (expands on toggle) -->
           <div v-if="resetFor === u.id" class="flex flex-wrap gap-2">
-            <input
+            <Input
               v-model="resetPasswordValue"
               type="password"
               placeholder="New password"
-              class="min-w-40 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+            compact
+            class="min-w-40 flex-1"
               autocomplete="new-password"
               @keydown.enter="!doResetPassword.isPending.value && resetPasswordValue && doResetPassword.mutate({ id: u.id, password: resetPasswordValue })"
             />

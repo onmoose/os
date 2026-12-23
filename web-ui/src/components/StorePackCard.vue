@@ -33,7 +33,7 @@ const apps = computed(() => props.pack.apps ?? []);
       <p v-if="pack.description" class="text-sm/6 text-muted-foreground">{{ pack.description }}</p>
       <div class="mt-auto flex items-center justify-between gap-3 pt-3">
         <div class="flex min-w-0 flex-wrap gap-1.5">
-          <StoreAppChip v-for="a in apps" :key="a.id" :app="a" class="size-9 rounded-xl" />
+          <StoreAppChip v-for="a in apps" :key="a.id" :app="a" class="size-9" />
         </div>
         <!-- Every card's button reads the same, so name the pack for a screen
              reader's list of links. -->

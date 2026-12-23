@@ -16,6 +16,7 @@ import { ArrowLeft, Check, X } from "lucide-vue-next";
 import { api, ApiError, type CatalogDetail, type Instance, type Job } from "../api";
 import Button from "../components/ui/Button.vue";
 import Heading from "../components/ui/Heading.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const route = useRoute();
 const qc = useQueryClient();
@@ -226,7 +227,7 @@ const errorText = computed(() => {
         </div>
 
         <div v-else-if="failed" class="space-y-3">
-          <p class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{{ errorText }}</p>
+          <Notice tone="error" role="alert">{{ errorText }}</Notice>
           <div class="flex flex-wrap gap-2">
             <Button :as="RouterLink" :to="retryTo">Try again</Button>
             <Button variant="secondary" :as="RouterLink" :to="`/store/${manifestId}`">Back to the app</Button>

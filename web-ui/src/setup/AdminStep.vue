@@ -17,6 +17,9 @@ import { ref } from "vue";
 import { setup } from "../auth";
 import type { ApiError } from "../api";
 import Button from "@/components/ui/Button.vue";
+import Checkbox from "@/components/ui/Checkbox.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
 
 const emit = defineEmits<{ done: [] }>();
 
@@ -83,17 +86,15 @@ async function submit() {
     <h2>Create your admin account</h2>
     <p class="hint">This is the first account on the box — the administrator.</p>
 
-    <label>
-      Your first name
-      <input v-model="displayName" autocomplete="given-name" required autofocus />
-    </label>
-    <label>
-      Password
-      <input v-model="password" type="password" autocomplete="new-password" required />
-    </label>
+    <Field label="Your first name">
+      <Input v-model="displayName" autocomplete="given-name" required autofocus />
+    </Field>
+    <Field label="Password">
+      <Input v-model="password" type="password" autocomplete="new-password" required />
+    </Field>
 
-    <label class="check">
-      <input v-model="recovery" type="checkbox" />
+    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+      <Checkbox v-model="recovery" class="mt-px" />
       Save a recovery code (recommended)
     </label>
     <p v-if="!recovery" class="hint warn">
@@ -101,7 +102,7 @@ async function submit() {
       Continue without a recovery code?
     </p>
 
-    <Button type="submit" :disabled="submitting" class="mt-2">
+    <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Creating…" : "Continue" }}
     </Button>
     <p v-if="error" class="error">{{ error }}</p>
@@ -120,11 +121,11 @@ async function submit() {
       </Button>
     </div>
 
-    <label class="check">
-      <input v-model="acknowledged" type="checkbox" />
+    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+      <Checkbox v-model="acknowledged" class="mt-px" />
       I have saved this recovery code
     </label>
 
-    <Button type="submit" :disabled="!acknowledged" class="mt-2">Continue</Button>
+    <Button type="submit" :disabled="!acknowledged" size="lg" class="mt-2">Continue</Button>
   </form>
 </template>

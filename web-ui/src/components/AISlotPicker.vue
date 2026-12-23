@@ -53,6 +53,8 @@ import {
   type AISlot,
   type ModelSetting,
 } from "../aiProviders";
+import Input from "@/components/ui/Input.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const props = defineProps<{ slots: AISlot[]; providers: AIProvider[]; appName: string }>();
 // choices is keyed by slot id.
@@ -411,11 +413,6 @@ function typedProblem(m: ModelSetting): string {
 function problemOf(m: ModelSetting): string {
   return editing.value ? modelProblem(m, idsOf(m), editing.value.provider) : "";
 }
-
-const inputClass =
-  "block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 " +
-  "outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 " +
-  "focus:outline-selection sm:text-sm/6";
 </script>
 
 <template>
@@ -456,9 +453,9 @@ const inputClass =
         <h4 class="text-sm font-bold text-foreground">{{ editing.provider.name }}</h4>
       </div>
 
-      <p v-if="replaces" class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
+      <Notice v-if="replaces" tone="warning">
         {{ appName }} takes only one provider of this kind. Saving replaces {{ replaces }}.
-      </p>
+      </Notice>
 
       <AntlerPanel v-if="antlerNeedsPlan" />
       <div v-if="antlerNeedsPlan" class="flex flex-wrap items-center gap-2">
@@ -468,9 +465,9 @@ const inputClass =
       <!-- Which account. -->
       <div v-else class="space-y-2">
         <p class="text-sm/6 font-medium text-foreground">Account</p>
-        <p v-if="foreign(editing.draft.accountId)" class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
+        <Notice v-if="foreign(editing.draft.accountId)" tone="warning">
           {{ appName }} uses someone else's account here. Pick one of yours to replace it.
-        </p>
+        </Notice>
         <p v-if="accountsQuery.isPending.value && !accountsQuery.isError.value" class="text-sm text-muted-foreground">
           Loading your accounts…
         </p>
@@ -518,54 +515,54 @@ const inputClass =
             </template>
           </p>
 
-          <div>
-            <label for="ai-add-label" class="block text-sm/6 font-medium text-foreground">Account name</label>
-            <input id="ai-add-label" v-model="addLabel" autocomplete="off" :class="[inputClass, 'mt-2']" />
-            <p class="mt-2 text-sm text-muted-foreground">What you'll see when an app asks which account to use.</p>
-          </div>
+          <Field id="ai-add-label" label="Account name">
+            <Input v-model="addLabel" autocomplete="off" />
+            <template #hint>
+              <p class="text-sm text-muted-foreground">What you'll see when an app asks which account to use.</p>
+            </template>
+          </Field>
 
-          <div v-if="isOther(editing.provider)">
-            <label for="ai-add-url" class="block text-sm/6 font-medium text-foreground">Server address</label>
-            <input
-              id="ai-add-url"
+          <Field v-if="isOther(editing.provider)" id="ai-add-url" label="Server address">
+            <Input
               v-model="addUrl"
               type="url"
               placeholder="https://example.com/v1"
               autocomplete="off"
-              :class="[inputClass, 'mt-2']"
             />
-            <p class="mt-2 text-sm text-muted-foreground">It usually ends in /v1.</p>
-          </div>
+            <template #hint>
+              <p class="text-sm text-muted-foreground">It usually ends in /v1.</p>
+            </template>
+          </Field>
 
-          <div>
-            <label for="ai-add-key" class="block text-sm/6 font-medium text-foreground">
+          <Field id="ai-add-key">
+            <template #label>
               API key<span v-if="isOther(editing.provider)" class="font-normal text-muted-foreground"> (optional)</span>
-            </label>
-            <input
-              id="ai-add-key"
+            </template>
+            <Input
               v-model="addKey"
               type="password"
               autocomplete="new-password"
-              :class="[inputClass, 'mt-2']"
             />
-            <p v-if="keyWarning" class="mt-2 text-sm text-warning">
-              Keys from {{ editing.provider.name }} usually start with {{ editing.provider.key_prefix }}. Check that you
-              copied the whole key.
-            </p>
-            <p class="mt-2 text-sm text-muted-foreground">
-              <template v-if="isOther(editing.provider)">Only needed if your server asks for one.</template>
-              <template v-else>
-                <template v-if="editing.provider.help">{{ editing.provider.help }} </template>
-                <a
-                  v-if="isWebLink(editing.provider.key_url)"
-                  :href="editing.provider.key_url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 underline hover:text-foreground"
-                >Get a key from {{ editing.provider.name }} <ExternalLink class="size-3.5" aria-hidden="true" /></a>
-              </template>
-            </p>
-          </div>
+            <template #hint>
+              <p v-if="keyWarning" class="text-sm text-warning">
+                Keys from {{ editing.provider.name }} usually start with {{ editing.provider.key_prefix }}. Check that you
+                copied the whole key.
+              </p>
+              <p class="text-sm text-muted-foreground">
+                <template v-if="isOther(editing.provider)">Only needed if your server asks for one.</template>
+                <template v-else>
+                  <template v-if="editing.provider.help">{{ editing.provider.help }} </template>
+                  <a
+                    v-if="isWebLink(editing.provider.key_url)"
+                    :href="editing.provider.key_url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 underline hover:text-foreground"
+                  >Get a key from {{ editing.provider.name }} <ExternalLink class="size-3.5" aria-hidden="true" /></a>
+                </template>
+              </p>
+            </template>
+          </Field>
 
           <div class="flex flex-wrap items-center gap-2">
             <Button size="sm" :disabled="create.isPending.value || !addValid" @click="addAccount">
@@ -599,13 +596,12 @@ const inputClass =
           @pick="(id) => pickModel(m, id)"
         />
         <div class="flex gap-2">
-          <input
-            :value="typedValue(m)"
+          <Input
+            :model-value="typedValue(m)"
             :aria-label="modelOptions(m).length > 0 ? `Other model for ${m.field.title}` : m.field.title"
             :placeholder="modelOptions(m).length > 0 ? 'Or type another model name' : 'Model name'"
             autocomplete="off"
-            :class="inputClass"
-            @input="onTyped(m, ($event.target as HTMLInputElement).value)"
+            @update:model-value="(v) => onTyped(m, String(v ?? ''))"
             @keydown.enter.prevent="m.multiple && addTyped(m)"
           />
           <Button

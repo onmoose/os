@@ -12,12 +12,14 @@
 // short_description isn't on the instance — it lives in the catalog, so we fetch
 // it lazily here (best-effort, like InstalledAppDetailSection): a Door-2 custom
 // app legitimately 404s, leaving just the logo + name with no description.
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
-import { Settings, X } from "lucide-vue-next";
+import { Settings } from "lucide-vue-next";
 import { api, waitForJob, type Instance, type CatalogDetail, type Job } from "../api";
-import AppGlyph from "./AppGlyph.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
+import Button from "@/components/ui/Button.vue";
+import Dialog from "@/components/ui/Dialog.vue";
 
 const props = defineProps<{ instance: Instance }>();
 const emit = defineEmits<{ close: [] }>();
@@ -64,133 +66,62 @@ const start = useMutation({
   onSettled: invalidate,
 });
 const busy = computed(() => stop.isPending.value || start.isPending.value);
-
-// Falls the logo back to the glyph if the icon asset fails to load. (The popup
-// stays open after a stop/start so the user sees the control flip Stop ↔ Start
-// as the instance prop updates from the invalidated query.)
-const brokenIcon = ref(false);
-
-// Focus trap: keeps keyboard navigation inside the card so Tab/Shift-Tab cannot
-// reach tiles behind the overlay. cardRef targets the card div; focusableEls
-// collects interactive descendants in DOM order.
-const cardRef = ref<HTMLElement | null>(null);
-
-function focusableEls() {
-  return Array.from(
-    cardRef.value?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'
-    ) ?? []
-  );
-}
-
-function trapFocus(e: KeyboardEvent) {
-  if (e.key !== "Tab") return;
-  const els = focusableEls();
-  if (!els.length) return;
-  const first = els[0]!;
-  const last = els[els.length - 1]!;
-  if (e.shiftKey) {
-    if (document.activeElement === first) { e.preventDefault(); last.focus(); }
-  } else {
-    if (document.activeElement === last) { e.preventDefault(); first.focus(); }
-  }
-}
-
-// Escape closes the popup — expected of a transient overlay (the backdrop click
-// and the X button are the other two dismissals).
-function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape") emit("close");
-}
-onMounted(() => {
-  window.addEventListener("keydown", onKey);
-  focusableEls()[0]?.focus();
-});
-onUnmounted(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <template>
   <Teleport to="body">
-    <div
-      class="fixed inset-0 z-50 grid place-items-center bg-black/40 px-4"
-      @click.self="emit('close')"
-    >
-      <div
-        ref="cardRef"
-        class="w-full max-w-sm space-y-5 rounded-xl border border-border bg-card p-6 shadow-lg"
-        @keydown="trapFocus"
-      >
-        <!-- Header: logo · name/description · close -->
+    <!-- Esc, the X and a click outside all close it. -->
+    <Dialog open closable dismiss-on-backdrop class="max-w-sm" @dismiss="emit('close')">
+      <template #header>
         <div class="flex items-start gap-4">
-          <div
-            class="grid size-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-border bg-card text-muted-foreground"
-          >
-            <img
-              v-if="instance.icon_url && !brokenIcon"
-              :src="instance.icon_url"
-              :alt="`${instance.name} icon`"
-              class="size-1/2 object-contain"
-              @error="brokenIcon = true"
-            />
-            <AppGlyph v-else :name="instance.icon_glyph" class="size-7" />
-          </div>
+          <AppIcon :url="instance.icon_url" :glyph="instance.icon_glyph" :name="instance.name" class="size-14" />
           <div class="min-w-0 flex-1">
-            <h2 class="truncate text-base font-medium">{{ instance.name }}</h2>
+            <h2 class="truncate text-[1.375rem]/7 font-bold">{{ instance.name }}</h2>
             <p v-if="shortDescription" class="mt-0.5 text-sm text-muted-foreground">
               {{ shortDescription }}
             </p>
           </div>
-          <button
-            type="button"
-            class="-mr-1 -mt-1 shrink-0 rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Close"
-            @click="emit('close')"
-          >
-            <X class="size-4" />
-          </button>
         </div>
+      </template>
 
-        <!-- Full-width actions: service control + settings link -->
-        <div class="space-y-2">
-          <button
-            v-if="running"
-            type="button"
-            class="w-full rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
-            :disabled="busy"
-            @click="stop.mutate()"
-          >
-            {{ stop.isPending.value ? "Stopping…" : "Stop service" }}
-          </button>
-          <button
-            v-else
-            type="button"
-            class="w-full rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50"
-            :disabled="busy"
-            @click="start.mutate()"
-          >
-            <template v-if="failed">{{ start.isPending.value ? "Retrying…" : "Retry" }}</template>
-            <template v-else>{{ start.isPending.value ? "Starting…" : "Start service" }}</template>
-          </button>
+      <!-- Full-width actions: service control + settings link -->
+      <div class="space-y-2">
+        <Button
+          v-if="running"
+          type="button"
+          variant="secondary"
+          class="w-full"
+          :disabled="busy"
+          @click="stop.mutate()"
+        >
+          {{ stop.isPending.value ? "Stopping…" : "Stop service" }}
+        </Button>
+        <Button v-else type="button" variant="secondary" class="w-full" :disabled="busy" @click="start.mutate()">
+          <template v-if="failed">{{ start.isPending.value ? "Retrying…" : "Retry" }}</template>
+          <template v-else>{{ start.isPending.value ? "Starting…" : "Start service" }}</template>
+        </Button>
 
-          <RouterLink
-            :to="`/settings/apps/${instance.id}`"
-            class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted"
-            @click="emit('close')"
-          >
-            <Settings class="size-4" />
-            App settings
-          </RouterLink>
-        </div>
-
-        <!-- Action error surface (job failure / 409 / host 5xx). Gated to the
-             state where the relevant button is visible so a stale stop error
-             doesn't linger after the user successfully starts the app. -->
-        <p v-if="running && stop.isError.value" class="text-sm text-destructive">
-          Couldn't stop: {{ (stop.error.value as Error)?.message }}
-        </p>
-        <p v-if="!running && start.isError.value" class="text-sm text-destructive">
-          Couldn't start: {{ (start.error.value as Error)?.message }}
-        </p>
+        <Button
+          :as="RouterLink"
+          variant="secondary"
+          class="w-full"
+          :to="`/settings/apps/${instance.id}`"
+          @click="emit('close')"
+        >
+          <Settings class="size-4" />
+          App settings
+        </Button>
       </div>
-    </div>
+
+      <!-- Action error surface (job failure / 409 / host 5xx). Gated to the
+           state where the relevant button is visible so a stale stop error
+           doesn't linger after the user successfully starts the app. -->
+      <p v-if="running && stop.isError.value" class="text-sm text-destructive">
+        Couldn't stop: {{ (stop.error.value as Error)?.message }}
+      </p>
+      <p v-if="!running && start.isError.value" class="text-sm text-destructive">
+        Couldn't start: {{ (start.error.value as Error)?.message }}
+      </p>
+    </Dialog>
   </Teleport>
 </template>

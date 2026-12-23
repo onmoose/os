@@ -34,7 +34,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
-import { ArrowLeft, TriangleAlert } from "lucide-vue-next";
+import { ArrowLeft } from "lucide-vue-next";
 import {
   api,
   type AIAccount,
@@ -101,7 +101,7 @@ import {
   type AINeed,
   type Draft,
 } from "../installSteps";
-import AppGlyph from "../components/AppGlyph.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
 import HealthGated from "../components/HealthGated.vue";
 import Button from "../components/ui/Button.vue";
 import Heading from "../components/ui/Heading.vue";
@@ -118,6 +118,7 @@ import AccountList from "../components/install/AccountList.vue";
 import AIProviderLogo from "../components/AIProviderLogo.vue";
 import ServiceGrid from "../components/install/ServiceGrid.vue";
 import OptionalOffer from "../components/install/OptionalOffer.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -146,7 +147,6 @@ const detailQuery = useQuery({
   queryKey: computed(() => ["catalog", manifestId.value]),
   queryFn: () => api.get<CatalogDetail>(`/catalog/${encodeURIComponent(manifestId.value)}`),
 });
-const brokenIcon = ref(false);
 
 // AI provider data from the catalog (INSTALL_SETUP.md # 4). A failed fetch is
 // not an error: the page falls back to plain fields, so an install is never
@@ -1066,18 +1066,7 @@ watch(
            the choice below it. -->
       <header class="space-y-3 px-4 sm:px-0">
         <div class="flex items-center gap-3">
-          <div
-            class="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-card text-muted-foreground"
-          >
-            <img
-              v-if="detailQuery.data.value?.icon_url && !brokenIcon"
-              :src="detailQuery.data.value.icon_url"
-              alt=""
-              class="size-full object-cover"
-              @error="brokenIcon = true"
-            />
-            <AppGlyph v-else :name="detailQuery.data.value?.icon_glyph" class="size-5" />
-          </div>
+          <AppIcon :url="detailQuery.data.value?.icon_url" :glyph="detailQuery.data.value?.icon_glyph" class="size-10" />
           <p class="min-w-0 flex-1 text-sm text-muted-foreground">
             <span class="font-medium text-foreground">{{ plan.name }}</span>
             <template v-if="stepNumber > 0 && steps.length > 1"> · Step {{ stepNumber }} of {{ steps.length }}</template>
@@ -1093,31 +1082,19 @@ watch(
       </header>
 
       <!-- Warnings on the first step, before any question. -->
-      <div
-        v-if="showWarning"
-        class="mx-4 space-y-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm sm:mx-0"
-        role="status"
-      >
-        <p v-for="line in duplicateLines" :key="line" class="flex gap-2">
-          <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-          {{ line }}
-        </p>
+      <Notice v-if="showWarning" tone="warning" role="status" class="mx-4 sm:mx-0">
+        <p v-for="line in duplicateLines" :key="line">{{ line }}</p>
         <p>You can open it, or go on to install another copy.</p>
         <Button v-if="openable" size="sm" variant="secondary" as="a" :href="openable.url" target="_blank" rel="noopener">
           Open {{ openable.name }}
         </Button>
-      </div>
+      </Notice>
       <!-- For an app with no steps, the space warning is the page (its info
            box would carry it on a first step). -->
-      <p
-        v-if="noSteps && tight"
-        class="mx-4 flex gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm sm:mx-0"
-        role="status"
-      >
-        <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+      <Notice v-if="noSteps && tight" tone="warning" role="status" class="mx-4 sm:mx-0">
         This might not fit. Only about {{ formatSize(plan.footprint.free_bytes) }} is free on your box. You can still
         install.
-      </p>
+      </Notice>
       <FitNotice v-if="noSteps" :fit="plan.fit" class="mx-4 sm:mx-0" />
 
       <Heading
@@ -1130,13 +1107,14 @@ watch(
         {{ pageTitle }}
       </Heading>
 
-      <p
+      <Notice
         v-if="pageError && pageError.step === step && !(step === STEP_FOLDERS && pageError.location)"
-        class="mx-4 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-0"
+        tone="error"
         role="alert"
+        class="mx-4 sm:mx-0"
       >
         {{ pageError.message }}
-      </p>
+      </Notice>
 
       <div v-if="!noSteps" class="-mt-3 px-4 sm:px-0" role="group" aria-labelledby="install-question">
         <template v-if="aiPage">
@@ -1211,14 +1189,14 @@ watch(
             setup-label="Set up email"
             :label="`Email for ${plan.name}`"
           />
-          <div
+          <Notice
             v-else-if="presetsQuery.isError.value"
-            class="space-y-3 rounded-md bg-destructive/10 px-3 py-3 text-sm text-destructive"
+            tone="error"
             role="alert"
           >
             <p>Could not load the list of email services.</p>
             <Button size="sm" variant="secondary" @click="presetsQuery.refetch()">Try again</Button>
-          </div>
+          </Notice>
           <p v-else-if="presetsQuery.isPending.value" class="text-sm text-muted-foreground">Loading…</p>
           <MailServiceGrid
             v-else-if="emailMode === 'grid'"
@@ -1257,13 +1235,14 @@ watch(
             <Button size="sm" variant="ghost" @click="dismissDuplicate">Cancel</Button>
           </div>
         </div>
-        <p
+        <Notice
           v-if="submitError"
-          class="mx-4 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-0"
+          tone="error"
           role="alert"
+          class="mx-4 sm:mx-0"
         >
           {{ submitError }}
-        </p>
+        </Notice>
       </template>
 
       <div

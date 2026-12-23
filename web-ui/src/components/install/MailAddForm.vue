@@ -31,6 +31,11 @@ import {
 } from "../../mailProviderForm";
 import { defaultKeyLabel } from "../../installSteps";
 import Button from "../ui/Button.vue";
+import Checkbox from "@/components/ui/Checkbox.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Notice from "@/components/ui/Notice.vue";
+import Select from "@/components/ui/Select.vue";
 
 const props = defineProps<{
   preset: MailPreset;
@@ -152,11 +157,6 @@ async function save(): Promise<MailProvider | null> {
 }
 
 defineExpose({ valid, save, pending: create.isPending, checking });
-
-const inputClass =
-  "mt-2 block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 " +
-  "outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 " +
-  "focus:outline-selection sm:text-sm/6";
 </script>
 
 <template>
@@ -168,44 +168,48 @@ const inputClass =
       </a>
     </p>
 
-    <div>
-      <label for="mail-add-from" class="block text-sm/6 font-medium text-foreground">
+    <Field id="mail-add-from">
+      <template #label>
         {{ personal ? `Your ${preset.account_name || preset.label} address` : "Send from this address" }}
-      </label>
-      <input
-        id="mail-add-from"
+      </template>
+      <Input
         v-model="form.from_address"
         type="email"
         placeholder="you@example.com"
         autocomplete="email"
-        :class="inputClass"
       />
-      <p v-if="!personal" class="mt-2 text-sm text-muted-foreground">The address your apps' email will come from.</p>
-    </div>
+      <template v-if="!personal" #hint>
+        <p class="text-sm text-muted-foreground">The address your apps' email will come from.</p>
+      </template>
+    </Field>
 
-    <div v-if="preset.region">
-      <label for="mail-add-region" class="block text-sm/6 font-medium text-foreground">{{ preset.region.label }}</label>
-      <select id="mail-add-region" v-model="form.region" :class="inputClass" @change="onRegionChange">
+    <Field v-if="preset.region" id="mail-add-region">
+      <template #label>
+        {{ preset.region.label }}
+      </template>
+      <Select v-model="form.region" @change="onRegionChange">
         <option v-for="o in preset.region.options ?? []" :key="o.value" :value="o.value">{{ o.label }}</option>
-      </select>
-    </div>
+      </Select>
+    </Field>
 
-    <div v-if="askUsername">
-      <label for="mail-add-username" class="block text-sm/6 font-medium text-foreground">
+    <Field v-if="askUsername" id="mail-add-username">
+      <template #label>
         Username<span v-if="custom" class="font-normal text-muted-foreground"> (optional)</span>
-      </label>
-      <input id="mail-add-username" v-model="form.username" autocomplete="off" :class="inputClass" />
-      <p v-if="passwordWithoutUser" class="mt-2 text-sm text-destructive">
-        A password needs a username too. Fill in both, or leave both empty.
-      </p>
-    </div>
+      </template>
+      <Input v-model="form.username" autocomplete="off" />
+      <template v-if="passwordWithoutUser" #hint>
+        <p class="text-sm text-destructive">
+          A password needs a username too. Fill in both, or leave both empty.
+        </p>
+      </template>
+    </Field>
 
-    <div>
-      <label for="mail-add-password" class="block text-sm/6 font-medium text-foreground">
+    <Field id="mail-add-password">
+      <template #label>
         {{ preset.credential_label }}<span v-if="custom" class="font-normal text-muted-foreground"> (optional)</span>
-      </label>
-      <input id="mail-add-password" v-model="form.password" type="password" autocomplete="new-password" :class="inputClass" />
-    </div>
+      </template>
+      <Input v-model="form.password" type="password" autocomplete="new-password" />
+    </Field>
 
     <!-- The name: always there, a quiet underlined box. Empty means the
          default name ("Gmail", then "Gmail 2"). -->
@@ -223,22 +227,19 @@ const inputClass =
     <details v-if="custom || settings" :open="custom" class="rounded-md border border-border px-4 py-3">
       <summary class="cursor-pointer text-sm font-medium text-muted-foreground">Server settings</summary>
       <div class="mt-3 space-y-4">
-      <div>
-        <label for="mail-add-host" class="block text-sm/6 font-medium text-foreground">SMTP server</label>
-        <input id="mail-add-host" v-model="form.host" placeholder="smtp.example.com" autocomplete="off" :class="inputClass" />
-      </div>
-      <div>
-        <label for="mail-add-port" class="block text-sm/6 font-medium text-foreground">Port</label>
-        <input id="mail-add-port" v-model.number="form.port" type="number" min="1" max="65535" :class="inputClass" />
-      </div>
-      <div>
-        <label for="mail-add-enc" class="block text-sm/6 font-medium text-foreground">Encryption</label>
-        <select id="mail-add-enc" v-model="form.encryption" :class="inputClass">
+      <Field id="mail-add-host" label="SMTP server">
+        <Input v-model="form.host" placeholder="smtp.example.com" autocomplete="off" />
+      </Field>
+      <Field id="mail-add-port" label="Port">
+        <Input v-model.number="form.port" type="number" min="1" max="65535" />
+      </Field>
+      <Field id="mail-add-enc" label="Encryption">
+        <Select v-model="form.encryption">
           <option value="starttls">STARTTLS (usually port 587)</option>
           <option value="tls">TLS (usually port 465)</option>
           <option value="none">No encryption</option>
-        </select>
-      </div>
+        </Select>
+      </Field>
       <p v-if="portWarning(form)" class="text-sm text-destructive">{{ portWarning(form) }}</p>
       </div>
     </details>
@@ -259,11 +260,8 @@ const inputClass =
       </ol>
     </details>
 
-
-
-
     <label class="flex cursor-pointer items-start gap-2.5">
-      <input v-model="testOnAdd" type="checkbox" class="mt-0.5 size-4 shrink-0 cursor-pointer accent-accent" />
+      <Checkbox v-model="testOnAdd" class="mt-px" />
       <span class="text-sm">
         Test the settings first
         <span class="block text-muted-foreground">Signs in to the server to check. No email is sent.</span>
@@ -271,6 +269,6 @@ const inputClass =
     </label>
 
     <p v-if="checking" class="text-sm text-muted-foreground" role="status">Testing the settings…</p>
-    <p v-if="error" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{{ error }}</p>
+    <Notice v-if="error" tone="error" role="alert">{{ error }}</Notice>
   </div>
 </template>

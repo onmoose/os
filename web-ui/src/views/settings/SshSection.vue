@@ -28,7 +28,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
-import { SwitchRoot, SwitchThumb } from "reka-ui";
 import { KeyRound, Lock, Trash2, Undo2, Upload } from "lucide-vue-next";
 import { api, ApiError, type SSHAccess, type SSHKeyCheck } from "@/api";
 import { isLeavingForConfirm, withElevation } from "@/elevate";
@@ -46,6 +45,10 @@ import {
   type SSHDraft,
 } from "@/sshDraft";
 import Button from "@/components/ui/Button.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Switch from "@/components/ui/Switch.vue";
+import Textarea from "@/components/ui/Textarea.vue";
 
 const qc = useQueryClient();
 const { currentUser } = useAuth();
@@ -475,17 +478,12 @@ const saving = computed(() => save.isPending.value);
             Turn on SSH to access the box externally.
           </div>
         </div>
-        <SwitchRoot
+        <Switch
           :model-value="enabled"
           :disabled="saving"
           aria-label="Enable SSH for my account"
-          class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors disabled:cursor-default disabled:opacity-60 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
           @update:model-value="setEnabled"
-        >
-          <SwitchThumb
-            class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-          />
-        </SwitchRoot>
+        />
       </div>
     </section>
 
@@ -515,17 +513,12 @@ const saving = computed(() => save.isPending.value);
               </div>
             </div>
           </div>
-          <SwitchRoot
+          <Switch
             :model-value="passwordOn"
             :disabled="saving || !keyRequired || ownerHasNoPassword"
             aria-label="Ask for my password"
-            class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors disabled:cursor-default disabled:opacity-60 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
             @update:model-value="setPassword"
-          >
-            <SwitchThumb
-              class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-            />
-          </SwitchRoot>
+          />
         </div>
       </div>
 
@@ -541,17 +534,12 @@ const saving = computed(() => save.isPending.value);
               </div>
             </div>
           </div>
-          <SwitchRoot
+          <Switch
             :model-value="keysInUse"
             :disabled="saving || keyRequired"
             aria-label="Ask for a public key"
-            class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors disabled:cursor-default disabled:opacity-60 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
             @update:model-value="toggleKeys"
-          >
-            <SwitchThumb
-              class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-            />
-          </SwitchRoot>
+          />
         </div>
 
         <div v-if="keysInUse || keysChanged" class="space-y-3 border-t border-border pt-3">
@@ -642,29 +630,26 @@ const saving = computed(() => save.isPending.value);
           </div>
 
           <form v-else class="space-y-3 border-t border-border pt-3" @submit.prevent="stageKey">
-            <label class="block space-y-1">
-              <span class="text-xs text-muted-foreground">Public key</span>
-              <textarea
+            <Field label="Public key">
+              <Textarea
                 v-model="keyText"
                 :readonly="checkingKey"
                 rows="3"
                 required
                 spellcheck="false"
                 placeholder="ssh-ed25519 AAAA… you@laptop"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-xs outline-none focus:border-selection"
-              ></textarea>
-            </label>
+                class="font-mono text-xs sm:text-xs"
+              />
+            </Field>
             <div class="flex flex-wrap items-end gap-3">
-              <label class="block min-w-0 flex-1 space-y-1">
-                <span class="text-xs text-muted-foreground">Name it (optional)</span>
-                <input
+              <Field label="Name it (optional)" class="min-w-0 flex-1">
+                <Input
                   v-model="keyLabel"
                   :readonly="checkingKey"
                   type="text"
                   placeholder="Laptop"
-                  class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
                 />
-              </label>
+              </Field>
               <Button
                 type="button"
                 variant="secondary"

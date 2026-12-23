@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { cn } from "@/lib/utils";
+import { controlClass, sizeClass } from "@/components/ui/field";
+import { menuContentClass, menuItemClass } from "@/components/ui/menu";
 // Settings → Installed apps → one instance. The per-app management page: header
 // (logo, name, description), the action row (Open / Stop·Start / Uninstall),
 // and the logs at the bottom. Rendered inside the Settings shell as a nested
@@ -11,10 +14,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
-import { AppWindow, Check, ChevronDown, ChevronsUpDown, ExternalLink, TriangleAlert } from "lucide-vue-next";
+import { Check, ChevronDown, ChevronsUpDown, ExternalLink, TriangleAlert } from "lucide-vue-next";
 import {
-  SwitchRoot,
-  SwitchThumb,
   SelectRoot,
   SelectTrigger,
   SelectPortal,
@@ -36,6 +37,11 @@ import PermissionList from "@/components/PermissionList.vue";
 import { wantLines } from "@/installSteps";
 import { failedStep } from "@/updates";
 import RollbackButton from "@/components/RollbackButton.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
+import Input from "@/components/ui/Input.vue";
+import Notice from "@/components/ui/Notice.vue";
+import Select from "@/components/ui/Select.vue";
+import Switch from "@/components/ui/Switch.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -61,8 +67,6 @@ const catalogQuery = useQuery({
 });
 const detail = computed(() => catalogQuery.data.value ?? null);
 
-const brokenIcon = ref(false);
-watch(id, () => { brokenIcon.value = false; });
 
 // Authorization mirrors the brain: admins control any app; a member controls
 // (and reads logs of) only their own personal instance. The list is already
@@ -616,18 +620,7 @@ const saveConfig = useMutation({
     <template v-else-if="app">
       <!-- Header: logo · name/description · state -->
       <header class="flex flex-col gap-5 sm:flex-row sm:items-center">
-        <div
-          class="grid size-20 shrink-0 place-items-center overflow-hidden rounded-3xl border border-border bg-card text-muted-foreground"
-        >
-          <img
-            v-if="detail?.icon_url && !brokenIcon"
-            :src="detail.icon_url"
-            :alt="`${app.name} icon`"
-            class="size-full object-cover"
-            @error="brokenIcon = true"
-          />
-          <AppWindow v-else class="size-9" />
-        </div>
+        <AppIcon :url="detail?.icon_url" :glyph="app.icon_glyph" :name="app.name" class="size-20" />
 
         <div class="min-w-0 flex-1">
           <h1 class="text-xl font-bold">{{ app.name }}</h1>
@@ -680,9 +673,8 @@ const saveConfig = useMutation({
           <template v-if="confirmingUninstall">
             <span class="text-sm text-muted-foreground">Uninstall {{ app.name }}? This deletes its data.</span>
             <Button
-              variant="secondary"
+              variant="danger"
               size="sm"
-              class="border-destructive text-destructive hover:bg-destructive/10"
               :disabled="busy"
               @click="uninstall.mutate()"
             >
@@ -776,17 +768,12 @@ const saveConfig = useMutation({
               moose restarts the app if it does not respond for 5 minutes. Turn this off while you fix the app by hand.
             </div>
           </div>
-          <SwitchRoot
+          <Switch
             :model-value="autoRestart"
             aria-label="Restart the app when it stops responding"
             :disabled="setAutoRestart.isPending.value"
-            class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent disabled:cursor-default"
             @update:model-value="(on: boolean) => setAutoRestart.mutate(on)"
-          >
-            <SwitchThumb
-              class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-            />
-          </SwitchRoot>
+          />
         </div>
         <p v-if="setAutoRestart.isError.value" class="text-sm text-destructive">
           Couldn't change automatic restart: {{ (setAutoRestart.error.value as Error)?.message }}
@@ -872,17 +859,12 @@ const saveConfig = useMutation({
               When this is on, moose installs new versions of the app by itself, at night in the update window. When it is off, you update the app here.
             </div>
           </div>
-          <SwitchRoot
+          <Switch
             :model-value="autoUpdate"
             aria-label="Update the app automatically"
             :disabled="setAutoUpdate.isPending.value"
-            class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent disabled:cursor-default"
             @update:model-value="(on: boolean) => setAutoUpdate.mutate(on)"
-          >
-            <SwitchThumb
-              class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-            />
-          </SwitchRoot>
+          />
         </div>
         <p v-if="setAutoUpdate.isError.value" class="text-sm text-destructive">
           Couldn't change automatic update: {{ (setAutoUpdate.error.value as Error)?.message }}
@@ -912,7 +894,7 @@ const saveConfig = useMutation({
           >
             <SelectTrigger
               aria-label="Email account"
-              class="inline-flex w-56 max-w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-background px-2 py-1 text-left text-sm outline-none focus:border-selection disabled:cursor-default disabled:opacity-50"
+              :class="cn(controlClass, sizeClass(true), 'inline-flex w-56 max-w-full cursor-pointer items-center justify-between gap-2 text-left')"
             >
               <span class="flex min-w-0 items-center gap-2">
                 <span v-if="boundProvider" class="flex size-5 shrink-0 items-center justify-center">
@@ -927,12 +909,12 @@ const saveConfig = useMutation({
               <SelectContent
                 position="popper"
                 :side-offset="4"
-                class="z-50 max-h-56 w-[var(--reka-select-trigger-width)] overflow-auto rounded-xl border border-border bg-card py-1 shadow-lg"
+                :class="cn(menuContentClass, 'max-h-56 w-[var(--reka-select-trigger-width)] overflow-auto')"
               >
                 <SelectViewport>
                   <SelectItem
                     :value="NO_PROVIDER"
-                    class="relative flex cursor-pointer items-center gap-2 py-2 pl-3 pr-9 text-sm outline-none data-[highlighted]:bg-muted"
+                    :class="cn(menuItemClass, 'relative pr-9')"
                   >
                     <span class="size-5 shrink-0" aria-hidden="true" />
                     <SelectItemText>None (email features off)</SelectItemText>
@@ -944,7 +926,7 @@ const saveConfig = useMutation({
                     v-for="p in mailProviders"
                     :key="p.id"
                     :value="p.id"
-                    class="relative flex cursor-pointer items-center gap-2 py-2 pl-3 pr-9 text-sm outline-none data-[highlighted]:bg-muted"
+                    :class="cn(menuItemClass, 'relative pr-9')"
                   >
                     <span class="flex size-5 shrink-0 items-center justify-center">
                       <MailProviderLogo :id="p.provider_type" :label="p.label" size="inline" />
@@ -1009,17 +991,14 @@ const saveConfig = useMutation({
         <p class="text-xs text-muted-foreground">Changing these restarts {{ app.name }} briefly.</p>
 
         <!-- Needs setup: what the brain says is missing, next to the pickers. -->
-        <div
+        <Notice
           v-if="configQuery.data.value?.needs_setup"
-          class="flex gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
+          tone="warning"
           role="status"
+          :title="`${app.name} needs setup.`"
         >
-          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <div>
-            <p class="font-medium">{{ app.name }} needs setup.</p>
-            <p v-for="m in setupMissing" :key="m">{{ m }}</p>
-          </div>
-        </div>
+          <p v-for="m in setupMissing" :key="m">{{ m }}</p>
+        </Notice>
 
         <!-- Bindings whose provider has left the provider data. -->
         <div
@@ -1047,12 +1026,7 @@ const saveConfig = useMutation({
         </div>
 
         <!-- What Antler last said about this app's key, in plain words. -->
-        <div
-          v-for="b in aiMessages"
-          :key="`ai-message-${b.slot}`"
-          class="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
-        >
-          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <Notice v-for="b in aiMessages" :key="`ai-message-${b.slot}`" tone="warning">
           <p>
             {{ b.message }}
             <template v-if="aiOpensAt(b)"> It opens again {{ aiOpensAt(b) }}.</template>
@@ -1060,7 +1034,7 @@ const saveConfig = useMutation({
               Open Billing
             </RouterLink>
           </p>
-        </div>
+        </Notice>
 
         <div v-if="pickerSlots.length" class="space-y-2 rounded-xl border border-border bg-card px-4 py-3">
           <div class="text-sm font-medium">AI services</div>
@@ -1105,45 +1079,41 @@ const saveConfig = useMutation({
                   </Button>
                 </div>
                 <div v-else class="flex items-center gap-2">
-                  <input
+                  <Input
                     v-model="edits[f.app_env]"
                     type="password"
                     autocomplete="off"
                     placeholder="Enter a new value"
-                    class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+                    :aria-label="f.title"
+                    compact
                   />
                   <Button type="button" variant="ghost" size="sm" @click="cancelReplace(f.app_env)">Cancel</Button>
                 </div>
               </template>
 
               <!-- non-secret enum: select of declared options -->
-              <select
+              <Select
                 v-else-if="f.type === 'enum'"
                 v-model="edits[f.app_env]"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+                :aria-label="f.title"
               >
                 <option v-if="!f.required" value="">None</option>
                 <option v-for="opt in (f.options ?? [])" :key="opt" :value="opt">{{ opt }}</option>
-              </select>
+              </Select>
 
               <!-- non-secret bool: toggle; value travels as "true"/"false" -->
-              <SwitchRoot
+              <Switch
                 v-else-if="f.type === 'bool'"
                 :model-value="edits[f.app_env] === 'true'"
-                class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent"
                 @update:model-value="(on: boolean) => (edits[f.app_env] = on ? 'true' : 'false')"
-              >
-                <SwitchThumb
-                  class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-                />
-              </SwitchRoot>
+              />
 
               <!-- non-secret text -->
-              <input
+              <Input
                 v-else
                 v-model="edits[f.app_env]"
                 type="text"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
+                :aria-label="f.title"
               />
             </div>
           </div>

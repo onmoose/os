@@ -3,7 +3,7 @@
 // The sudo-in-UI pattern: a destructive admin op asks for the password once,
 // then the brain's 5-minute window covers the rest. Mounted once in AppShell;
 // driven entirely by elevate.ts singleton state.
-import { ref, watch, nextTick } from "vue";
+import { ref, watch, nextTick, useId } from "vue";
 import {
   elevateVisible,
   elevateSubmitting,
@@ -11,9 +11,14 @@ import {
   submitElevation,
   cancelElevation,
 } from "../elevate";
+import Button from "@/components/ui/Button.vue";
+import Dialog from "@/components/ui/Dialog.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
 
 const password = ref("");
-const input = ref<HTMLInputElement | null>(null);
+const input = ref<InstanceType<typeof Input> | null>(null);
+const formId = useId();
 
 // Clear the field on each open and focus it.
 watch(elevateVisible, async (open) => {
@@ -27,49 +32,42 @@ watch(elevateVisible, async (open) => {
 function submit() {
   submitElevation(password.value);
 }
+
+// A click outside cancels. Esc does nothing here.
+function onDismiss(reason: string) {
+  if (reason === "backdrop") cancelElevation();
+}
 </script>
 
 <template>
-  <div
+  <Dialog
     v-if="elevateVisible"
-    class="fixed inset-0 z-50 grid place-items-center bg-black/40 px-4"
-    @click.self="cancelElevation"
+    open
+    title="Confirm it's you"
+    class="max-w-sm"
+    dismiss-on-backdrop
+    @dismiss="onDismiss"
   >
-    <form
-      class="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-6 shadow-lg"
-      @submit.prevent="submit"
-    >
-      <div class="space-y-1">
-        <h2 class="text-sm font-medium">Confirm it's you</h2>
-        <p class="text-xs text-muted-foreground">
-          Re-enter your password to make admin changes. We'll remember it for a few minutes.
-        </p>
-      </div>
-      <input
-        ref="input"
-        v-model="password"
-        type="password"
-        placeholder="Password"
-        autocomplete="current-password"
-        class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
-      />
-      <p v-if="elevateError" class="text-xs text-destructive">{{ elevateError }}</p>
-      <div class="flex justify-end gap-2">
-        <button
-          type="button"
-          class="rounded-lg border border-border px-4 py-1.5 text-sm hover:bg-muted"
-          @click="cancelElevation"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          class="rounded-lg border border-border bg-accent px-4 py-1.5 text-sm text-accent-foreground hover:opacity-90 disabled:opacity-50"
-          :disabled="elevateSubmitting || !password"
-        >
-          {{ elevateSubmitting ? "Confirming…" : "Confirm" }}
-        </button>
-      </div>
+    <form :id="formId" class="space-y-4" @submit.prevent="submit">
+      <p class="text-[0.9375rem] text-muted-foreground">
+        Re-enter your password to make admin changes. We'll remember it for a few minutes.
+      </p>
+      <Field :error="elevateError || undefined">
+        <Input
+          ref="input"
+          v-model="password"
+          type="password"
+          placeholder="Password"
+          aria-label="Password"
+          autocomplete="current-password"
+        />
+      </Field>
     </form>
-  </div>
+    <template #footer>
+      <Button type="button" variant="secondary" @click="cancelElevation">Cancel</Button>
+      <Button type="submit" :form="formId" :disabled="elevateSubmitting || !password">
+        {{ elevateSubmitting ? "Confirming…" : "Confirm" }}
+      </Button>
+    </template>
+  </Dialog>
 </template>

@@ -14,6 +14,7 @@ import { ApiError, api, type FolderEntry, type FolderList } from "../../api";
 import { useAuth } from "../../auth";
 import { newFolderNameError, showPath, USE_CASE_FOLDERS } from "../../installSteps";
 import Button from "../ui/Button.vue";
+import Input from "@/components/ui/Input.vue";
 
 const props = defineProps<{
   // sources are the trees the user may choose in, the first one open.
@@ -105,7 +106,7 @@ function switchSource(src: string) {
 const naming = ref(false);
 const newName = ref("");
 const nameError = ref("");
-const nameInput = ref<HTMLInputElement | null>(null);
+const nameInput = ref<InstanceType<typeof Input> | null>(null);
 async function startNaming() {
   naming.value = true;
   newName.value = "";
@@ -181,13 +182,12 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
 
     <form v-if="naming" class="space-y-2" @submit.prevent="makeFolder">
       <label for="new-folder-name" class="block text-sm/6 text-muted-foreground">Name of the new folder</label>
-      <input
+      <Input
         id="new-folder-name"
         ref="nameInput"
         v-model="newName"
         type="text"
         autocomplete="off"
-        class="block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 outline-border focus:outline-2 focus:-outline-offset-2 focus:outline-selection sm:text-sm/6"
       />
       <p v-if="nameError" class="text-sm text-destructive" role="alert">{{ nameError }}</p>
       <div class="flex gap-2">

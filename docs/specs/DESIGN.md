@@ -86,9 +86,21 @@ White text reaches 21.0 on `accent`, 15.1 on `accent-hover` and 5.4 on `badge`. 
 
 ## Shared parts
 
-They live in `web-ui/src/components/ui/`. A screen uses these and does not restyle its own copy: Button, IconButton, Heading, Field (label, hint, error), Input, Select, Textarea, Switch, Checkbox, Chip, Tag, Card, Dialog (and ConfirmDialog on top of it), Menu, Notice (info, warning, error, success), AppIcon, Spinner.
+They live in `web-ui/src/components/ui/`. A screen uses these and does not restyle its own copy.
 
-**AppIcon** draws an app's icon in the rounded square at any size. Today's catalog icons are not full-bleed, so the default is the icon centred on white.
+- **Button:** primary (black), secondary (see-through black fill), ghost, danger (red fill). Sizes: small 30px, medium 38px, large 43px, and a 36px icon-only one.
+- **IconButton:** the 48px round glass control of the top bar, with a required label and an optional count.
+- **Heading.**
+- **Field** (label, hint, error), with **Input**, **Select** (the native one, with our chevron) and **Textarea**. A field is 44px high, or 36px in a dense row, on `card` with a thin line, so it reads on beige and on white. Focus is a `selection` ring.
+- **Checkbox** and **Switch.** Their on state is black (`accent`), as for every chosen control. Green is for status only.
+- **Chip** (48px pill, icon, selected state), **Tag**, **Card**.
+- **Notice:** a tinted box for info, warning, error or success, with an icon and an optional title.
+- **Spinner.**
+- **Dialog** (`panel` ground, `4xl` corners), and **ConfirmDialog** on top of it.
+- **Menu:** the drop-down, on `glass-strong`. A right-click menu uses the same items and look.
+- **AppIcon.**
+
+**AppIcon** draws an app's icon in the rounded square at any size. Today's catalog icons are not full-bleed, so the default is the icon centred on white at about 64% of the width, with a hairline edge.
 
 ## Layout
 
@@ -97,6 +109,17 @@ They live in `web-ui/src/components/ui/`. A screen uses these and does not resty
 - **Home** shows the wallpaper. Every other page has the plain `background`.
 - **Width:** content is at most 1248px wide, with 24px at the sides, 16px on a phone.
 - **Phones:** the left pill shrinks to its icon.
+
+## Store page
+
+The prototype is a guide for the look, not for the content. The page shows what our catalog really has.
+
+- **Category chips** are the catalog's own categories, in its order. There is no Games chip. A category with no apps on this box has no chip.
+- **"Recently updated"** takes the place of the prototype's "Recently added". It holds apps that are new or got a new version, newest first.
+- **"Popular"** takes the place of "Top installs". It is a list the store's editors pick, because we do not count installs.
+- **"Quick start"** is the catalog's packs. The rule that a pack shows only when the box can run all of its apps stays (`APP_STORE.md` # Apps this box cannot run).
+- **Covers** come from the catalog. An app without one gets a cover drawn from its icon.
+- **No data, no section.** Until the catalog sends the update dates and the popular list, those two sections are not drawn.
 
 ## Dark mode
 

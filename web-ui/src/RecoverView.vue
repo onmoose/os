@@ -14,6 +14,9 @@ import { redeemRecoveryCode } from "./auth";
 import type { ApiError } from "./api";
 import Button from "@/components/ui/Button.vue";
 import Heading from "@/components/ui/Heading.vue";
+import Checkbox from "@/components/ui/Checkbox.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
 
 const router = useRouter();
 
@@ -70,19 +73,16 @@ function done() {
     <form v-if="!newCode" class="card" @submit.prevent="submit">
       <h2>Recover your account</h2>
       <p class="hint">Enter your recovery code to set a new password.</p>
-      <label>
-        Username
-        <input v-model="username" autocomplete="username" required autofocus />
-      </label>
-      <label>
-        Recovery code
-        <input v-model="code" autocomplete="off" spellcheck="false" required />
-      </label>
-      <label>
-        New password
-        <input v-model="newPassword" type="password" autocomplete="new-password" required />
-      </label>
-      <Button type="submit" :disabled="submitting" class="mt-2">
+      <Field label="Username">
+        <Input v-model="username" autocomplete="username" required autofocus />
+      </Field>
+      <Field label="Recovery code">
+        <Input v-model="code" autocomplete="off" spellcheck="false" required />
+      </Field>
+      <Field label="New password">
+        <Input v-model="newPassword" type="password" autocomplete="new-password" required />
+      </Field>
+      <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
         {{ submitting ? "Resetting…" : "Reset password" }}
       </Button>
       <p v-if="error" class="error">{{ error }}</p>
@@ -100,20 +100,18 @@ function done() {
       <Button type="button" variant="secondary" size="sm" class="self-start" @click="copyCode">
         {{ copied ? "Copied" : "Copy" }}
       </Button>
-      <label class="ack">
-        <input type="checkbox" v-model="saved" />
-        I've saved this recovery code
-      </label>
-      <Button type="submit" :disabled="!saved" class="mt-2">Continue to sign in</Button>
+      <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-foreground">
+      <Checkbox v-model="saved" class="mt-px" />
+      I've saved this recovery code
+    </label>
+      <Button type="submit" :disabled="!saved" size="lg" class="mt-2">Continue to sign in</Button>
     </form>
   </main>
 </template>
 
 <style>
 /* Recovery-specific styles (auth base styles live in style.css). Colors on
-   .back-link / .ack come from the semantic tokens; the Copy button is now
-   the shared <Button variant="secondary">, not a .auth CSS rule. */
+   .back-link come from the semantic tokens. */
 .auth .back-link { align-self: center; color: var(--color-muted-foreground); font-size: 0.85rem; text-decoration: none; margin-top: 0.25rem; }
 .auth .back-link:hover { color: var(--color-foreground); }
-.auth .ack { flex-direction: row; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--color-foreground); }
 </style>

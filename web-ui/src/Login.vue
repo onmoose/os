@@ -13,6 +13,8 @@ import { api, type ApiError } from "./api";
 import { login } from "./auth";
 import Button from "@/components/ui/Button.vue";
 import Heading from "@/components/ui/Heading.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
 
 // username is the account name POST /login authenticates on; display_name is
 // what the person is called and the only one this screen shows
@@ -104,17 +106,16 @@ function initial(name: string): string {
         </span>
         <span class="name">{{ selected.display_name }}</span>
       </div>
-      <label>
-        Password
-        <input
+      <Field label="Password">
+        <Input
           v-model="password"
           type="password"
           autocomplete="current-password"
           required
           autofocus
         />
-      </label>
-      <Button type="submit" :disabled="submitting" class="mt-2">
+      </Field>
+      <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
         {{ submitting ? "Signing in…" : "Sign in" }}
       </Button>
       <p v-if="error" class="error">{{ error }}</p>

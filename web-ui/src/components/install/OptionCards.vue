@@ -15,6 +15,7 @@ export type Option = { id: string; label: string; description?: string };
 // list (a model id the user types) is the parent's own input, not a card.
 import { computed, ref } from "vue";
 import { Check, ChevronDown, ChevronUp, Search } from "lucide-vue-next";
+import Input from "@/components/ui/Input.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -72,15 +73,14 @@ const cardClass =
 
 <template>
   <div class="space-y-3">
-    <!-- Search, ported from the Tailwind Plus combobox input. Shown only once
-         "More" is open: five cards need no search. -->
+    <!-- Search. Shown only once "More" is open: five cards need no search. -->
     <div v-if="expanded" class="grid grid-cols-1">
-      <input
+      <Input
         v-model="query"
         type="search"
         :aria-label="`Search ${label.toLowerCase()}`"
         placeholder="Search"
-        class="col-start-1 row-start-1 block w-full rounded-md bg-card py-1.5 pr-3 pl-9 text-base text-foreground outline-1 -outline-offset-1 outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 focus:outline-selection sm:text-sm/6"
+        class="col-start-1 row-start-1 pl-9"
       />
       <Search
         class="pointer-events-none col-start-1 row-start-1 ml-3 size-4 self-center text-muted-foreground"

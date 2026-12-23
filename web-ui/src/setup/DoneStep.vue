@@ -30,7 +30,7 @@ async function finish() {
       Your box is ready. Next you'll land on the dashboard, where you can
       install apps and invite the people you share the box with.
     </p>
-    <Button type="submit" :disabled="submitting" class="mt-2">
+    <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Finishing…" : "Go to dashboard" }}
     </Button>
     <p v-if="error" class="error">{{ error }}</p>

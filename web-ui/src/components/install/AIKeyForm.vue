@@ -22,6 +22,9 @@ import { api, ApiError, type AIAccount, type AIAccountBody, type AIProvider } fr
 import { accountProviderId, isOther, keyLooksWrong, modelIdProblem, serverModelsBody, type AISlot } from "../../aiProviders";
 import { defaultKeyLabel } from "../../installSteps";
 import Button from "../ui/Button.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 // The same form adds an account in Settings → Integrations → AI services.
 // There it has no app: no slot, no app name and no household line, and My
@@ -148,11 +151,6 @@ async function save(): Promise<{ account: AIAccount } | null> {
 }
 
 defineExpose({ valid, save, pending: create.isPending });
-
-const inputClass =
-  "mt-2 block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 " +
-  "outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 " +
-  "focus:outline-selection sm:text-sm/6";
 </script>
 
 <template>
@@ -164,54 +162,59 @@ const inputClass =
       <p class="text-sm text-muted-foreground">
         Use a server that speaks the OpenAI API, on your network or on the internet.
       </p>
-      <div>
-        <label for="ai-key-address" class="block text-sm/6 font-medium text-foreground">Server address</label>
-        <input
-          id="ai-key-address"
+      <Field id="ai-key-address" label="Server address">
+        <Input
           v-model="address"
           type="url"
           placeholder="https://example.com/v1"
           autocomplete="off"
-          :class="inputClass"
         />
-        <p class="mt-2 text-sm text-muted-foreground">It usually ends in /v1.</p>
-      </div>
-      <div>
-        <label for="ai-key-secret" class="block text-sm/6 font-medium text-foreground">
+        <template #hint>
+          <p class="text-sm text-muted-foreground">It usually ends in /v1.</p>
+        </template>
+      </Field>
+      <Field id="ai-key-secret">
+        <template #label>
           Key <span class="font-normal text-muted-foreground">(optional)</span>
-        </label>
-        <input id="ai-key-secret" v-model="key" type="password" autocomplete="new-password" :class="inputClass" />
-        <p class="mt-2 text-sm text-muted-foreground">
-          {{ account ? "Leave it empty to keep the saved key." : "Only needed if your server asks for one." }}
-        </p>
-      </div>
-      <div v-for="t in modelTypes" :key="t">
-        <label :for="`ai-key-model-${t}`" class="block text-sm/6 font-medium text-foreground">
+        </template>
+        <Input v-model="key" type="password" autocomplete="new-password" />
+        <template #hint>
+          <p class="text-sm text-muted-foreground">
+            {{ account ? "Leave it empty to keep the saved key." : "Only needed if your server asks for one." }}
+          </p>
+        </template>
+      </Field>
+      <Field v-for="t in modelTypes" :key="t" :id="`ai-key-model-${t}`">
+        <template #label>
           {{ modelTitle(t) }}
-        </label>
-        <input :id="`ai-key-model-${t}`" v-model="models[t]" autocomplete="off" :class="inputClass" />
-        <p v-if="modelProblemOf(t)" class="mt-2 text-sm text-destructive">{{ modelProblemOf(t) }}</p>
-        <p v-else class="mt-2 text-sm text-muted-foreground">
-          The name your server gives the model. It is saved with the server, so apps do not ask again.
-        </p>
-      </div>
+        </template>
+        <Input v-model="models[t]" autocomplete="off" />
+        <template #hint>
+          <p v-if="modelProblemOf(t)" class="text-sm text-destructive">{{ modelProblemOf(t) }}</p>
+          <p v-else class="text-sm text-muted-foreground">
+            The name your server gives the model. It is saved with the server, so apps do not ask again.
+          </p>
+        </template>
+      </Field>
     </template>
 
     <!-- A listed service: the key box first. -->
     <template v-else>
-      <div>
-        <label for="ai-key-secret" class="block text-sm/6 font-medium text-foreground">{{ service.name }} key</label>
-        <input
-          id="ai-key-secret"
+      <Field id="ai-key-secret">
+        <template #label>
+          {{ service.name }} key
+        </template>
+        <Input
           v-model="key"
           type="password"
           autocomplete="new-password"
-          :class="[inputClass, 'py-2.5 text-base']"
         />
-        <p v-if="keyWarning" class="mt-2 text-sm text-warning">
-          Keys from {{ service.name }} usually start with {{ service.key_prefix }}. Check that you copied the whole key.
-        </p>
-      </div>
+        <template v-if="keyWarning" #hint>
+          <p class="text-sm text-warning">
+            Keys from {{ service.name }} usually start with {{ service.key_prefix }}. Check that you copied the whole key.
+          </p>
+        </template>
+      </Field>
     </template>
 
     <!-- The name: always there, a quiet underlined box. Empty means the
@@ -246,6 +249,6 @@ const inputClass =
       </ol>
     </details>
 
-    <p v-if="error" class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{{ error }}</p>
+    <Notice v-if="error" tone="error" role="alert">{{ error }}</Notice>
   </div>
 </template>

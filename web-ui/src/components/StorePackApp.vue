@@ -12,6 +12,7 @@ import { useAppInstances, useStartInstall } from "../useInstall";
 import HealthGated from "./HealthGated.vue";
 import SplitButton from "./SplitButton.vue";
 import StoreAppChip from "./StoreAppChip.vue";
+import Button from "@/components/ui/Button.vue";
 
 const props = defineProps<{ app: CatalogEntry }>();
 const manifestId = toRef(() => props.app.id);
@@ -29,7 +30,7 @@ const dropdownItems = computed(() =>
 <template>
   <li class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
     <RouterLink :to="`/store/${encodeURIComponent(app.id)}`" class="group flex min-w-0 flex-1 items-center gap-4">
-      <StoreAppChip :app="app" class="size-12 rounded-2xl" />
+      <StoreAppChip :app="app" class="size-12" />
       <div class="min-w-0 flex-1">
         <div class="truncate text-base/6 font-medium text-foreground">{{ app.name }}</div>
         <div v-if="app.short_description" class="mt-0.5 text-sm/6 text-muted-foreground">{{ app.short_description }}</div>
@@ -37,24 +38,25 @@ const dropdownItems = computed(() =>
     </RouterLink>
 
     <div class="flex shrink-0 items-center gap-2 sm:justify-end">
-      <a
+      <Button
         v-if="householdInstance && householdInstance.state !== 'installing'"
+        as="a"
+        variant="secondary"
         :href="householdInstance.url"
         target="_blank"
         rel="noopener"
-        class="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
       >
         Open shared app
-      </a>
-      <a
+      </Button>
+      <Button
         v-else-if="ownPersonalInstance && ownPersonalInstance.state !== 'installing'"
+        as="a"
         :href="ownPersonalInstance.url"
         target="_blank"
         rel="noopener"
-        class="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-foreground hover:opacity-90"
       >
         Open
-      </a>
+      </Button>
       <HealthGated
         v-if="(!unavailable || tooBig) && (!ownPersonalInstance || ownPersonalInstance.state === 'installing')"
         blocks="apps"

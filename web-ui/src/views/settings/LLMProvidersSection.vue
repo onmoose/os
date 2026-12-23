@@ -31,12 +31,15 @@ import {
 import { useMooseAI } from "@/useAntler";
 import { withElevation } from "@/elevate";
 import { ANTLER_ID, COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
-import { errorMessage, fieldClass } from "@/mailProviderForm";
+import { errorMessage } from "@/mailProviderForm";
 import Button from "@/components/ui/Button.vue";
 import AIAccountUsage from "@/components/AIAccountUsage.vue";
 import AIProviderLogo from "@/components/AIProviderLogo.vue";
 import AIKeyForm from "@/components/install/AIKeyForm.vue";
 import ServiceGrid from "@/components/install/ServiceGrid.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const qc = useQueryClient();
 
@@ -363,9 +366,8 @@ function fid(name: string, id = ""): string {
             </span>
             <span v-else class="text-sm">Delete <strong>{{ a.label }}</strong>? No app uses it.</span>
             <Button
-              variant="secondary"
+              variant="danger"
               size="sm"
-              class="border-destructive text-destructive hover:bg-destructive/10"
               :disabled="remove.isPending.value"
               @click="remove.mutate(a)"
             >
@@ -377,43 +379,40 @@ function fid(name: string, id = ""): string {
           <!-- Inline edit. The provider stays; a new key or address restarts
                the apps that use the account, and the form names them. -->
           <div v-if="editFor === a.id" class="space-y-3">
-            <div class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('label', a.id)">Account name</label>
-              <input :id="fid('label', a.id)" v-model="editLabel" :class="fieldClass" autocomplete="off" />
-            </div>
-            <div class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('url', a.id)">
+            <Field :id="fid('label', a.id)" label="Account name">
+              <Input v-model="editLabel" autocomplete="off" />
+            </Field>
+            <Field :id="fid('url', a.id)">
+              <template #label>
                 {{ a.provider_id === COMPATIBLE ? "Server address" : "Address" }}
                 <span v-if="a.provider_id !== COMPATIBLE" class="font-normal text-muted-foreground">(optional)</span>
-              </label>
-              <input
-                :id="fid('url', a.id)"
+              </template>
+              <Input
                 v-model="editUrl"
                 type="url"
                 placeholder="https://example.com/v1"
-                :class="fieldClass"
                 autocomplete="off"
               />
-              <p v-if="a.provider_id !== COMPATIBLE" class="text-xs text-muted-foreground">
+              <template v-if="a.provider_id !== COMPATIBLE" #hint>
                 Leave empty to use {{ providerName(a) }}'s own address.
-              </p>
-            </div>
-            <div v-if="a.provider_id === COMPATIBLE" class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('model', a.id)">Model name</label>
-              <input :id="fid('model', a.id)" v-model="editModel" :class="fieldClass" autocomplete="off" />
-              <p class="text-xs text-muted-foreground">
+              </template>
+            </Field>
+            <Field v-if="a.provider_id === COMPATIBLE" :id="fid('model', a.id)" label="Model name">
+              <Input v-model="editModel" autocomplete="off" />
+              <template #hint>
                 The name your server gives the model. Apps you install later use it; apps already installed keep theirs.
-              </p>
-            </div>
-            <div class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('key', a.id)">API key</label>
-              <input :id="fid('key', a.id)" v-model="editKey" type="password" :class="fieldClass" autocomplete="new-password" />
-              <p class="text-xs text-muted-foreground">Leave blank to keep the one you saved.</p>
-            </div>
-            <p v-if="a.used_by?.length && restartsApps(a)" class="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+              </template>
+            </Field>
+            <Field :id="fid('key', a.id)" label="API key">
+              <Input v-model="editKey" type="password" autocomplete="new-password" />
+              <template #hint>
+                Leave blank to keep the one you saved.
+              </template>
+            </Field>
+            <Notice v-if="a.used_by?.length && restartsApps(a)" tone="warning">
               Saving restarts {{ appNames(a.used_by) }}, so {{ a.used_by.length === 1 ? "it uses" : "they use" }} the new
               {{ editKey.trim() ? "key" : "address" }}.
-            </p>
+            </Notice>
             <div class="flex gap-2">
               <Button :disabled="update.isPending.value || !editValid(a)" @click="update.mutate(a)">
                 {{ update.isPending.value ? "Saving…" : "Save" }}

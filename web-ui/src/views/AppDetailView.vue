@@ -27,11 +27,12 @@ import { useAppInstances, useStartInstall } from "../useInstall";
 import { permissionLines, spaceTight, type PermissionLine } from "../installSteps";
 import { formatSize, safeExternalUrl } from "../utils";
 import { SPACE_TITLE, recommendedMemory, spaceText } from "../fit";
-import AppGlyph from "../components/AppGlyph.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
 import FitNotice from "../components/FitNotice.vue";
-import WarningAlert from "../components/WarningAlert.vue";
+import Notice from "@/components/ui/Notice.vue";
 import SplitButton from "../components/SplitButton.vue";
 import HealthGated from "../components/HealthGated.vue";
+import Button from "@/components/ui/Button.vue";
 
 const route = useRoute();
 // The route param is the manifest id; keep it reactive so navigating between two
@@ -102,10 +103,6 @@ const dropdownItems = computed(() =>
   canInstallHousehold.value && householdAllowed.value ? [{ label: "Install for the whole household", action: () => goInstall(true) }] : [],
 );
 
-// brokenIcon falls the header icon back to the glyph if the asset fails to load;
-// reset when navigating to a different app so a fresh icon gets a fresh chance.
-const brokenIcon = ref(false);
-watch(manifestId, () => { brokenIcon.value = false; });
 
 // Rendered, sanitized markdown body. Empty when the manifest carries no long
 // description (the section is hidden in that case).
@@ -153,8 +150,8 @@ const extraCosts = computed(() => app.value?.external_costs ?? []);
 // viewport — the whole image, not a zoom of the thumbnail in place — with the
 // arrow keys and prev/next moving between shots.
 //
-// This is a native <dialog>, not the fixed-overlay idiom AppMenuDialog uses,
-// because the browser then supplies the top layer, the backdrop, Esc, the focus
+// This is its own native <dialog>, not the shared Dialog (a full-screen viewer
+// has no panel, title or footer). Because it is one, the browser then supplies the top layer, the backdrop, Esc, the focus
 // trap, and focus restore to the thumbnail that opened it. What is left is an
 // index and a src swap. Imported from the marketing store's app page (cloud
 // internal/web/static/app-gallery.js), minus its progressive-enhancement half:
@@ -253,18 +250,7 @@ watch(shots, (list) => {
     <template v-else-if="app">
       <!-- Header: icon · name/tagline/developer · Install -->
       <header class="flex flex-col gap-5 sm:flex-row sm:items-center">
-        <div
-          class="grid size-20 shrink-0 place-items-center overflow-hidden rounded-3xl border border-border bg-card text-muted-foreground"
-        >
-          <img
-            v-if="app.icon_url && !brokenIcon"
-            :src="app.icon_url"
-            :alt="`${app.name} icon`"
-            class="size-full object-cover"
-            @error="brokenIcon = true"
-          />
-          <AppGlyph v-else :name="app.icon_glyph" class="size-9" />
-        </div>
+        <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" :name="app.name" class="size-20" />
 
         <div class="min-w-0 flex-1">
           <h1 class="text-xl font-bold">{{ app.name }}</h1>
@@ -291,24 +277,25 @@ watch(shots, (list) => {
              actually up. Gating Open on state keeps the button in its "Installing…"
              phase for the whole job instead of flipping to a dead Open link. -->
         <div class="flex shrink-0 items-center gap-2">
-          <a
+          <Button
             v-if="householdInstance && householdInstance.state !== 'installing'"
+            as="a"
+            variant="secondary"
             :href="householdInstance.url"
             target="_blank"
             rel="noopener"
-            class="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
           >
             Open shared app
-          </a>
-          <a
+          </Button>
+          <Button
             v-else-if="ownPersonalInstance && ownPersonalInstance.state !== 'installing'"
+            as="a"
             :href="ownPersonalInstance.url"
             target="_blank"
             rel="noopener"
-            class="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-foreground hover:opacity-90"
           >
             Open
-          </a>
+          </Button>
 
           <!-- Install button: shown when the caller has no own instance yet, or
                while their own copy is still installing, or alongside "Open shared
@@ -425,9 +412,9 @@ watch(shots, (list) => {
                the price panel. Tight warns, too big says why Install is
                disabled. Either may carry the Upgrade link. -->
           <!-- Not enough free disk: a warning only, the install still goes. -->
-          <WarningAlert v-if="space" :title="SPACE_TITLE">
+          <Notice v-if="space" tone="warning" role="status" :title="SPACE_TITLE">
             <p>{{ space }}</p>
-          </WarningAlert>
+          </Notice>
           <FitNotice :fit="fit" />
 
           <!-- Pricing panel: what moose charges, then what a third party charges

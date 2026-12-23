@@ -30,9 +30,13 @@ import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import paperAirplane from "@/assets/paper-airplane.png";
 import {
   useMailPresets, emptyForm, syncSameAsPassword, formValid, portWarning,
-  bodyOf, errorMessage, fieldClass,
+  bodyOf, errorMessage,
   type ProviderForm,
 } from "@/mailProviderForm";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Select from "@/components/ui/Select.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const qc = useQueryClient();
 
@@ -284,9 +288,8 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
             </span>
             <span v-else class="text-sm">Delete <strong>{{ p.label }}</strong>? No app uses it.</span>
             <Button
-              variant="secondary"
+              variant="danger"
               size="sm"
-              class="border-destructive text-destructive hover:bg-destructive/10"
               :disabled="deleteProvider.isPending.value"
               @click="deleteProvider.mutate(p)"
             >
@@ -296,27 +299,24 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
           </div>
 
           <!-- Inline test-send form -->
-          <div v-if="testFor === p.id" class="flex flex-wrap gap-2">
-            <div class="min-w-48 flex-1 space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('edit', 'testto', p.id)">Send a test email to</label>
-              <input
-                :id="fid('edit', 'testto', p.id)"
+          <div v-if="testFor === p.id" class="flex flex-wrap items-end gap-2">
+            <Field class="min-w-48 flex-1" :id="fid('edit', 'testto', p.id)" label="Send a test email to">
+              <Input
                 v-model="testTo"
                 type="email"
                 placeholder="you@example.com"
-                :class="fieldClass"
                 autocomplete="off"
                 @keydown.enter="!sendTest.isPending.value && testTo.includes('@') && sendTest.mutate({ id: p.id, to: testTo })"
               />
-            </div>
+            </Field>
             <Button
-              class="mt-6"
+              size="lg"
               :disabled="sendTest.isPending.value || !testTo.includes('@')"
               @click="sendTest.mutate({ id: p.id, to: testTo })"
             >
               {{ sendTest.isPending.value ? "Sending…" : "Send" }}
             </Button>
-            <Button variant="ghost" class="mt-6" @click="testFor = null">Cancel</Button>
+            <Button variant="ghost" size="lg" @click="testFor = null">Cancel</Button>
           </div>
 
           <!-- Inline edit form: the same short form the account was created on,
@@ -332,105 +332,88 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
                 class="underline"
               >Provider docs</a>
             </p>
-            <div class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('edit', 'label', p.id)">Account name</label>
-              <input
-                :id="fid('edit', 'label', p.id)"
+            <Field :id="fid('edit', 'label', p.id)" label="Account name">
+              <Input
                 v-model="editForm.label"
-                :class="fieldClass"
                 autocomplete="off"
               />
-              <p class="text-xs text-muted-foreground">
+              <template #hint>
                 What you'll see when an app asks which account to send from. Only you see this.
-              </p>
-            </div>
+              </template>
+            </Field>
 
-            <div class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('edit', 'from', p.id)">From address</label>
-              <input
-                :id="fid('edit', 'from', p.id)"
+            <Field :id="fid('edit', 'from', p.id)" label="From address">
+              <Input
                 v-model="editForm.from_address"
                 type="email"
-                :class="fieldClass"
                 autocomplete="off"
               />
-            </div>
+            </Field>
 
-            <div
+            <Field
               v-if="!editPresetUnknown && (!editPreset || editPreset.username_mode === 'user')"
-              class="space-y-1.5"
+              :id="fid('edit', 'username', p.id)"
+              label="Username"
             >
-              <label class="text-sm font-medium" :for="fid('edit', 'username', p.id)">Username</label>
-              <input
-                :id="fid('edit', 'username', p.id)"
+              <Input
                 v-model="editForm.username"
-                :class="fieldClass"
                 autocomplete="off"
               />
-            </div>
+            </Field>
 
-            <div class="space-y-1.5">
-              <label class="text-sm font-medium" :for="fid('edit', 'password', p.id)">
+            <Field :id="fid('edit', 'password', p.id)">
+              <template #label>
                 {{ editPreset?.credential_label ?? "Password" }}
-              </label>
-              <input
-                :id="fid('edit', 'password', p.id)"
+              </template>
+              <Input
                 v-model="editForm.password"
                 type="password"
-                :class="fieldClass"
                 autocomplete="new-password"
               />
-              <p class="text-xs text-muted-foreground">Leave blank to keep the one you saved.</p>
-            </div>
+              <template #hint>
+                Leave blank to keep the one you saved.
+              </template>
+            </Field>
 
             <details class="rounded-xl border border-border px-3 py-2" :open="editAdvancedOpen">
               <summary class="cursor-pointer text-sm font-medium text-muted-foreground">Server settings</summary>
               <div class="mt-3 space-y-4">
-                <div class="space-y-1.5">
-                  <label class="text-sm font-medium" :for="fid('edit', 'host', p.id)">SMTP server</label>
-                  <input
-                    :id="fid('edit', 'host', p.id)"
+                <Field :id="fid('edit', 'host', p.id)" label="SMTP server">
+                  <Input
                     v-model="editForm.host"
-                    :class="fieldClass"
                     autocomplete="off"
                   />
-                </div>
-                <div class="space-y-1.5">
-                  <label class="text-sm font-medium" :for="fid('edit', 'port', p.id)">Port</label>
-                  <input
-                    :id="fid('edit', 'port', p.id)"
+                </Field>
+                <Field :id="fid('edit', 'port', p.id)" label="Port">
+                  <Input
                     v-model.number="editForm.port"
                     type="number"
                     min="1"
                     max="65535"
-                    :class="fieldClass"
                   />
-                </div>
-                <div class="space-y-1.5">
-                  <label class="text-sm font-medium" :for="fid('edit', 'encryption', p.id)">Encryption</label>
-                  <select :id="fid('edit', 'encryption', p.id)" v-model="editForm.encryption" :class="fieldClass">
+                </Field>
+                <Field :id="fid('edit', 'encryption', p.id)" label="Encryption">
+                  <Select v-model="editForm.encryption">
                     <option value="starttls">STARTTLS (usually port 587)</option>
                     <option value="tls">TLS (usually port 465)</option>
                     <option value="none">No encryption</option>
-                  </select>
-                </div>
+                  </Select>
+                </Field>
                 <!-- Not editable for a same_as_password preset (Postmark): the
                      two fields must stay equal, and a blank password on edit
                      means "keep the stored one", so an edit here would leave the
                      account with a username the credential no longer matches. -->
-                <div
+                <Field
                   v-if="editPresetUnknown || (editPreset && editPreset.username_mode !== 'user')"
-                  class="space-y-1.5"
+                  :id="fid('edit', 'adv-username', p.id)"
+                  label="Username"
                 >
-                  <label class="text-sm font-medium" :for="fid('edit', 'adv-username', p.id)">Username</label>
-                  <input
-                    :id="fid('edit', 'adv-username', p.id)"
+                  <Input
                     v-model="editForm.username"
-                    :class="fieldClass"
                     :disabled="editPresetUnknown || editPreset?.username_mode === 'same_as_password'"
                     autocomplete="off"
                   />
-                  <p v-if="editPresetUnknown" class="text-xs text-muted-foreground">
+                  <template v-if="editPresetUnknown" #hint>
                     {{ presets.isError.value
                       ? "The provider list did not load, so the username stays locked."
                       : "Loading the provider settings…" }}
@@ -440,15 +423,15 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
                       class="underline"
                       @click="presets.refetch()"
                     >Try again</button>
-                  </p>
-                </div>
+                  </template>
+                </Field>
               </div>
             </details>
 
             <p v-if="portWarning(editForm)" class="text-xs text-destructive">{{ portWarning(editForm) }}</p>
-            <p v-if="p.used_by?.length && changesApps(p)" class="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+            <Notice v-if="p.used_by?.length && changesApps(p)" tone="warning">
               Saving restarts {{ appNames(p.used_by) }}, so {{ p.used_by.length === 1 ? "it sends" : "they send" }} with the new settings.
-            </p>
+            </Notice>
             <div class="flex gap-2">
               <Button :disabled="update.isPending.value || !formValid(editForm)" @click="update.mutate(p.id)">
                 {{ update.isPending.value ? "Saving…" : "Save" }}
