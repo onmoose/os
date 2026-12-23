@@ -29,7 +29,7 @@ const classes = computed(() =>
     <span
       v-if="count > 0"
       aria-hidden="true"
-      class="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-badge px-1 text-xs font-bold text-accent-foreground"
+      class="absolute top-0 -left-2 grid h-5 min-w-5 place-items-center rounded-full bg-badge px-1 text-xs font-bold text-accent-foreground"
     >
       {{ count > 99 ? "99+" : count }}
     </span>

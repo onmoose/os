@@ -41,7 +41,7 @@
   --color-warning: #855000;
   --color-info: #1a5fa8;
   --color-success: #1d6b37;
-  --color-badge: #1f7a3d;
+  --color-badge: color(display-p3 0.3203 0.6724 0.1926);
   --color-switch: #34c759;
 
   --color-wall-1: #b88fa3;

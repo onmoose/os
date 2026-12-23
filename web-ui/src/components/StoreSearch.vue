@@ -4,7 +4,8 @@
 // small chips under the field while it has focus and is empty. Cmd+K or Ctrl+K
 // focuses it.
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { Search, X } from "lucide-vue-next";
+import { X } from "lucide-vue-next";
+import DesignIcon from "@/components/ui/DesignIcon.vue";
 
 const query = defineModel<string>({ required: true });
 defineProps<{ suggestions: string[] }>();
@@ -65,7 +66,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
         class="flex h-12 items-center gap-2 rounded-full bg-glass pr-1 pl-3 sm:pr-2 sm:pl-4 backdrop-blur-xl focus-within:bg-glass-strong focus-within:outline-2 focus-within:outline-selection"
         @submit.prevent="emit('search', query)"
       >
-        <Search class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <DesignIcon name="search" class="size-[0.9375rem] shrink-0 text-foreground/50" />
         <input
           ref="input"
           v-model="query"

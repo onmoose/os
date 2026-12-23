@@ -160,7 +160,7 @@ function diskBar(d: DiskSpace): number {
   <!-- Under sm the panel hangs from the whole top bar, so it fits the screen. -->
   <div ref="root" class="pointer-events-auto sm:relative">
     <IconButton label="System resources" :aria-expanded="open" @click="toggle">
-      <Activity class="size-5" aria-hidden="true" />
+      <Activity class="size-5 text-foreground/30" aria-hidden="true" />
     </IconButton>
 
     <div

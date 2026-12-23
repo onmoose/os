@@ -133,7 +133,7 @@ Folds in the former `NEXT.md` Tier-4 "data-import flows" item.
 ## Cross-references
 
 - `STORAGE.md` — the on-disk layout, use-case folders, `0750`/`02770` permissions, `Shared/`, and the SMB pairing this surface mirrors.
-- `DASHBOARD.md` — the **Files** destination (# global navigation) this doc fills.
+- `DASHBOARD.md` # global navigation: no control links to Files today (`DECISIONS.md` 2026-12-23). The page this doc describes needs an entry point when it is built.
 - `AUTH.md` — `moose_session` cookie; per-user scoping; SSH/SMB as the other access paths.
 - `BRAIN_UI_PROTOCOL.md` — `/api/v1/files/*` (metadata Pattern A + streaming content).
 - `BRAIN_HOST_PROTOCOL.md` — `/v1/files/*` host-agent family, executed as the user UID; the streaming-body wire shape.

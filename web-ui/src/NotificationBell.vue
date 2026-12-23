@@ -6,7 +6,8 @@
 // (wired in Dashboard.vue), which invalidates the queries this composable owns.
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
-import { Bell, X } from "lucide-vue-next";
+import { X } from "lucide-vue-next";
+import DesignIcon from "./components/ui/DesignIcon.vue";
 import IconButton from "./components/ui/IconButton.vue";
 import { useNotifications } from "./useNotifications";
 import { relativeTime } from "./utils";
@@ -66,7 +67,7 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   <!-- Under sm the panel hangs from the whole top bar, so it fits the screen. -->
   <div ref="root" class="pointer-events-auto sm:relative">
     <IconButton label="Notifications" :count="badge" :aria-expanded="open" @click="toggle">
-      <Bell class="size-5" aria-hidden="true" />
+      <DesignIcon name="bell" class="h-[1.3125rem] w-5 text-foreground/30" />
     </IconButton>
 
     <div

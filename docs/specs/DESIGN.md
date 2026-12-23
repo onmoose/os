@@ -43,7 +43,7 @@ All tokens live in the `@theme` block of `web-ui/src/style.css`. The existing na
 | `selection` | `#2f6fe4` | focus ring, selected choice, selected row |
 | `glass`, `glass-hover`, `glass-strong` | `#ffffff80`, `#ffffffb3`, `#ffffffd9` | floating controls, their hover, pop-ups |
 | `destructive`, `warning`, `info`, `success` | `#b3261e`, `#855000`, `#1a5fa8`, `#1d6b37` | status (red, amber, blue, green), always with words or an icon |
-| `badge` | `#1f7a3d` | unread count, with white text |
+| `badge` | `color(display-p3 0.3203 0.6724 0.1926)` | unread count, with white bold text |
 | `switch` | `#34c759` | a switch that is on |
 | `wall-1` to `wall-4` | `#b88fa3` `#f3c3a3` `#c6cbe6` `#f4e7d2` | wallpaper |
 
@@ -59,7 +59,7 @@ Measured contrast of the text colours (WCAG, to 1). "Own tint" is the colour at 
 | `info` | 5.5 | 6.5 | 4.8 |
 | `success` | 5.5 | 6.5 | 4.8 |
 
-White text reaches 21.0 on `accent`, 15.1 on `accent-hover` and 5.4 on `badge`. `selection` is for rings, borders and marks, not for small text on `background` (3.9). `muted-foreground` reaches only 3.8 on the darkest wallpaper colour, so text on the wallpaper uses `foreground`.
+White text reaches 21.0 on `accent` and 15.1 on `accent-hover`. The count on `badge` is the designer's colour and stays under 4.5, so the button's spoken label says the number too. `selection` is for rings, borders and marks, not for small text on `background` (3.9). `muted-foreground` reaches only 3.8 on the darkest wallpaper colour, so text on the wallpaper uses `foreground`.
 
 `muted`, `tag`, `border` and `muted-foreground` are see-through black, so they work on beige, on white and on glass. Do not use them where something must cover what is under it.
 
@@ -112,6 +112,7 @@ They live in `web-ui/src/components/ui/`. A screen uses these and does not resty
 - **The middle of the top bar** is the search field in the Store. It is empty on every other page until global search exists.
 - **Home** shows the wallpaper. Every other page has the plain `background`.
 - **Width:** content is at most 1248px wide, with 24px at the sides, 16px on a phone.
+- **Icons:** the bell, App Store, Home, search and category icons are the designer's own (`ui/DesignIcon.vue`, `assets/category-icons/`). Everything else is Lucide. The unread count sits at the top left of the bell.
 - **Phones:** the left pill shrinks to its icon.
 - **Page titles** use the page title style. Groups under them have a section title, and rows that belong together share one card, split by thin lines.
 - **Settings** has plain grouped rows on the left, with a filled pill for the current one. They stay in view while the page scrolls. On a phone they are a strip of chips.

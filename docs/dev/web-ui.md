@@ -82,7 +82,7 @@ web-ui/
     │   ├── HomeView.vue        # installed-app grid
     │   ├── StoreView.vue       # store landing, drawn from the catalog's sections
     │   │                       #   (older spotlight + groups when it sends none),
-    │   │                       #   category pills, search
+    │   │                       #   category chips, search
     │   ├── StorePackView.vue   # /store/packs/:id: a pack's apps, each with Install
     │   ├── AppDetailView.vue   # /store/:id — app detail page; Install starts here
     │   ├── InstallSetupView.vue    # /store/:id/install?step=: the install flow's pages
@@ -108,15 +108,20 @@ web-ui/
         ├── AppShell.vue        # signed-in chrome; mounts useEvents() once
         ├── AuthScreen.vue, AuthCard.vue # the screens before sign-in: wallpaper, wordmark, white cards
         ├── TopBar.vue, Wallpaper.vue
-        ├── AppTile.vue         # Home tile: opens the app, state marks, the "⋮" and right-click menu
+        ├── AppTile.vue         # Home tile: opens the app, state marks, the right-click (long press) menu
         ├── AppMenuHeader.vue   # icon + name at the top of that menu
-        ├── StoreAppCard.vue    # store browse card (links to the detail page)
-        ├── StoreDiscover.vue   # landing discover carousel: hero + side slides
+        ├── StoreSearch.vue     # search field, teleported into the top bar; suggestions, Cmd/Ctrl+K
+        ├── StoreDiscover.vue   # the banner carousel, one slide per authored slide
+        ├── StoreCategoryChips.vue # "All" and the catalog's categories
+        ├── StoreAppCard.vue    # cover card (links to the detail page)
+        ├── StoreCover.vue      # a card's cover: a picture, or drawn from the icon
+        ├── StoreAppRow.vue     # app as a row, for search results
+        ├── StorePackRow.vue    # a packs section: heading, sideways row, previous and next buttons
         ├── StorePackCard.vue   # pack card; opens the pack page
         ├── StorePackApp.vue    # one app on the pack page, with its own Install
-        ├── StoreCategories.vue # landing categories section: tabs, Show more
-        ├── StoreResults.vue    # category view and search results (apps, then packs)
-        ├── StoreArt.vue, StoreAppChip.vue # slide/pack art, icon-chip fallback
+        ├── StoreCategories.vue # one shelf per category group, with Show all
+        ├── StoreResults.vue    # category view (cards) and search results (rows, then packs)
+        ├── StoreArt.vue        # pack art: illustration, or drawn from the apps' icons
         ├── AppGlyph.vue        # icon-less fallback (inside AppIcon): manifest icon_glyph → Lucide icon, else AppWindow
         ├── MailProviderLogo.vue # provider mark from assets/mail-providers/, by preset id
         │                        #   (that folder's README is the how-to for adding one)
@@ -140,6 +145,7 @@ web-ui/
         │   ├── BackLink.vue, Disclosure.vue
         │   ├── field.ts        # what Field and the controls share: wiring + the field box look
         │   ├── Chip.vue, Tag.vue, Card.vue, Notice.vue, Spinner.vue, AppIcon.vue
+        │   ├── DesignIcon.vue  # the designer's bell, App Store, Home and search icons
         │   ├── Dialog.vue, ConfirmDialog.vue
         │   └── Menu.vue, ContextMenu.vue, MenuItems.vue, menu.ts
         └── install/            # the steps of the install flow
@@ -176,9 +182,9 @@ A handful of top-level `.vue` files (`Login.vue`, `Setup.vue`, `NotificationBell
 
 ## Routing
 
-`router.ts` is a flat lazy-imported table (history mode). Four primary destinations, reached from the top bar (`DASHBOARD.md` # global navigation): Home, Files, Store, Settings. Admin-only screens (`/store/custom`, `/settings/users`) **guard the role inside the view component** rather than via a router guard — follow the `CustomInstallView` pattern when adding another admin-only screen. Unknown paths redirect to `/` so the SPA never 404s its own chrome (production Caddy also serves `index.html` for unmatched routes).
+`router.ts` is a flat lazy-imported table (history mode). Three destinations are reached from the top bar (`DASHBOARD.md` # global navigation): Home, Store, Settings. `/files` is a placeholder page with no link to it. Admin-only screens (`/store/custom`, `/settings/users`) **guard the role inside the view component** rather than via a router guard — follow the `CustomInstallView` pattern when adding another admin-only screen. Unknown paths redirect to `/` so the SPA never 404s its own chrome (production Caddy also serves `index.html` for unmatched routes).
 
-The Store is a **browse → detail** pair: `/store` (`StoreView`) is the landing, the category pills and search, and every app card links to `/store/:id` (`AppDetailView`), the app-store-style detail page where the description, screenshots, and the Install flow live. The landing is drawn from the authored sections `GET /catalog/home` carries, in their order (`docs/specs/APP_STORE.md` # Landing page): the search section is the search box with suggestion chips, `StoreDiscover` draws the discover carousel (pages from `slidePages` in `lib/storeLayout.ts`), `StorePackCard` draws the intent and pack cards, and `StoreCategories` draws the categories section as tabs with "Show more" (it reads `GET /catalog` for the category's apps beyond the picked ones). The sectioned landing shows no category pills at the top; only the older landing does. A category or search view (`StoreResults`) shows right under the search section while the other sections hide with `v-show`, so the search input never remounts while the user types. With no sections, `StoreView` draws the older spotlight + groups landing. A pack card opens `/store/packs/:id` (`StorePackView`), which lists the pack's apps as `StorePackApp` rows, each with its own Install. `/store/custom` and `/store/packs/:id` are declared before `/store/:id` (and Vue Router ranks the static segment higher anyway, so `custom` and `packs` never match the `:id` param). Installing a catalog app adds two routes under the detail page: `/store/:id/install` (`InstallSetupView`, `?scope=household` for the household install) and `/store/:id/install/:jobId` (`InstallProgressView`).
+The Store is a **browse → detail** pair: `/store` (`StoreView`) is the landing, the category chips and search, and every app card or row links to `/store/:id` (`AppDetailView`), where the description, screenshots and the Install flow live. The landing is drawn from the authored sections `GET /catalog/home` carries, in their order (`docs/specs/APP_STORE.md` # Landing page): `StoreSearch` teleports the search field into `#topbar-center` and shows the search section's suggestions, `StoreDiscover` draws the banner, `StoreCategoryChips` sits under it, `StorePackRow` draws each intent or pack section as a row of `StorePackCard`, and `StoreCategories` draws one shelf per category group (it reads `GET /catalog` for the category's apps beyond the picked ones). A category view (`StoreResults`) replaces what is below the chips, and a search also hides the banner. The sections are hidden with `v-show`. With no sections, `StoreView` draws the older spotlight and groups landing with the same parts. `lib/storeLayout.ts` holds the category icons and colours and the drawn cover colour. A pack card opens `/store/packs/:id` (`StorePackView`), which lists the pack's apps as `StorePackApp` rows, each with its own Install. `/store/custom` and `/store/packs/:id` are declared before `/store/:id` (and Vue Router ranks the static segment higher anyway, so `custom` and `packs` never match the `:id` param). Installing a catalog app adds two routes under the detail page: `/store/:id/install` (`InstallSetupView`, `?scope=household` for the household install) and `/store/:id/install/:jobId` (`InstallProgressView`).
 
 When an app has no raster icon (`icon_url`), both the card and the detail header fall back via **`AppGlyph`**, which renders the Lucide icon named by the manifest's `icon_glyph` (kebab-case) or the generic `AppWindow`. `AppGlyph` imports the Lucide set with a lazy `import("lucide-vue-next")`, so the ~900 KB icon library is split into its own chunk that loads only when a glyph fallback is actually rendered — never on the main bundle. In a curated catalog most apps ship a real logo, so that chunk rarely loads; if glyph-fallback usage ever becomes common, switch `AppGlyph` to per-icon dynamic imports so only the few used glyphs load.
 

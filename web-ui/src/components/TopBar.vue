@@ -7,10 +7,11 @@
 // Sign-out is not here yet. The storage pill waits for a capacity endpoint.
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { House, LayoutGrid, Settings } from "lucide-vue-next";
+import { Settings } from "lucide-vue-next";
 import { useAuth } from "../auth";
 import NotificationBell from "../NotificationBell.vue";
 import LiveResources from "../LiveResources.vue";
+import DesignIcon from "./ui/DesignIcon.vue";
 import IconButton from "./ui/IconButton.vue";
 import Menu from "./ui/Menu.vue";
 import type { MenuItem } from "./ui/menu";
@@ -20,8 +21,8 @@ const route = useRoute();
 
 const pill = computed(() =>
   route.name === "home"
-    ? { to: "/store", label: "App Store", icon: LayoutGrid }
-    : { to: "/", label: "Home", icon: House },
+    ? { to: "/store", label: "App Store", icon: "app-store" as const }
+    : { to: "/", label: "Home", icon: "home" as const },
 );
 
 const menuItems: MenuItem[] = [
@@ -40,7 +41,7 @@ const initial = computed(() => (currentUser.value?.display_name ?? "?").charAt(0
         :to="pill.to"
         class="pointer-events-auto flex h-12 items-center gap-3 rounded-full bg-glass px-4 font-medium whitespace-nowrap text-muted-foreground backdrop-blur-xl transition duration-200 ease-spring hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection active:scale-97 motion-reduce:transition-none max-sm:w-12 max-sm:justify-center max-sm:px-0"
       >
-        <component :is="pill.icon" class="size-[1.125rem] shrink-0" aria-hidden="true" />
+        <DesignIcon :name="pill.icon" class="h-[1.375rem] w-[1.15rem] shrink-0 text-foreground/30" />
         <span class="max-sm:sr-only">{{ pill.label }}</span>
       </RouterLink>
     </nav>

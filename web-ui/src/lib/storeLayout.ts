@@ -2,35 +2,29 @@
 // colour of a drawn cover (docs/specs/DESIGN.md # Store page). Colours here are
 // data, so they are not tokens.
 import type { Component } from "vue";
-import {
-  Code,
-  FileText,
-  Play,
-  Shapes,
-  Shield,
-  Smile,
-  Sparkles,
-  SquareCheckBig,
-  Users,
-  Workflow,
-} from "lucide-vue-next";
+import { Shapes, Users, Workflow } from "lucide-vue-next";
+import ai from "@/assets/category-icons/ai.svg";
+import developerTools from "@/assets/category-icons/developer-tools.svg";
+import documents from "@/assets/category-icons/documents.svg";
+import media from "@/assets/category-icons/media.svg";
+import personal from "@/assets/category-icons/personal.svg";
+import productivity from "@/assets/category-icons/productivity.svg";
+import security from "@/assets/category-icons/security.svg";
 
-export interface CategoryLook {
-  icon: Component;
-  // color is missing for a category the box does not know.
-  color?: string;
-}
+// A category has the designer's own coloured icon (`src`), or a Lucide icon with
+// a colour. color is missing for a category the box does not know.
+export type CategoryLook = { src: string } | { src?: undefined; icon: Component; color?: string };
 
 // The catalog will send each category's icon and colour later. This map is the
 // fallback until then, and for a catalog that does not send them.
 const CATEGORY_LOOKS: Record<string, CategoryLook> = {
-  ai: { icon: Sparkles, color: "#8b5cf6" },
-  personal: { icon: Smile, color: "#f59e0b" },
-  media: { icon: Play, color: "#22a447" },
-  documents: { icon: FileText, color: "#3b82f6" },
-  productivity: { icon: SquareCheckBig, color: "#a21c7a" },
-  "developer-tools": { icon: Code, color: "#2333c9" },
-  security: { icon: Shield, color: "#5f8f96" },
+  ai: { src: ai },
+  personal: { src: personal },
+  media: { src: media },
+  documents: { src: documents },
+  productivity: { src: productivity },
+  "developer-tools": { src: developerTools },
+  security: { src: security },
   community: { icon: Users, color: "#ef4444" },
   automation: { icon: Workflow, color: "#0d9488" },
 };
