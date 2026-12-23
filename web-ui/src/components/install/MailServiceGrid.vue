@@ -74,7 +74,7 @@ const gridClass = "grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3
             <MailProviderLogo :id="p.id" :label="p.label" size="icon" />
             <span class="min-w-0 flex-1">
               <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ p.label }}</span>
-              <span v-if="p.personal" class="block text-sm text-muted-foreground">For personal use</span>
+              <span v-if="p.personal" class="block text-xs text-muted-foreground">For personal use</span>
             </span>
             <Check v-if="selected === p.id" class="size-4 shrink-0 text-selection" aria-hidden="true" />
           </button>

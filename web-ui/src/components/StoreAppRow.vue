@@ -25,8 +25,8 @@ defineProps<{
       class="size-24 transition-transform duration-300 ease-spring group-hover:scale-[1.04] motion-reduce:transform-none motion-reduce:transition-none"
     />
     <span class="block min-w-0 flex-1 pt-1.5">
-      <span class="block truncate text-lg/[1.4375rem] font-bold text-foreground">{{ app.name }}</span>
-      <span v-if="app.short_description" class="mt-1.5 block truncate text-[0.8125rem]/4 font-medium text-muted-foreground">
+      <span class="block truncate text-lg font-bold text-foreground">{{ app.name }}</span>
+      <span v-if="app.short_description" class="mt-1.5 block truncate text-xs/4 font-medium text-muted-foreground">
         {{ app.short_description }}
       </span>
       <Tag v-if="category" class="mt-3 max-w-full truncate">{{ category }}</Tag>

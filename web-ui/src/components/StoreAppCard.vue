@@ -24,7 +24,7 @@ defineProps<{ app: CatalogEntry }>();
       <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" />
       <span class="block min-w-0 flex-1">
         <span class="block truncate text-base/5 font-bold text-foreground">{{ app.name }}</span>
-        <span v-if="app.short_description" class="mt-0.5 block truncate text-[0.8125rem]/4 font-medium text-muted-foreground">
+        <span v-if="app.short_description" class="mt-0.5 block truncate text-xs/4 font-medium text-muted-foreground">
           {{ app.short_description }}
         </span>
       </span>

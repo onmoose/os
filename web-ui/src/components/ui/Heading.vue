@@ -15,9 +15,9 @@ const styles: Record<NonNullable<typeof props.level>, string> = {
   // The auth-screen wordmark.
   1: "font-display text-[2.75rem] leading-none font-bold tracking-tight",
   // Page title.
-  2: "text-[2rem]/10 font-medium",
+  2: "text-3xl font-medium",
   // Section title.
-  3: "text-lg/[1.4375rem] font-bold",
+  3: "text-lg font-bold",
 };
 
 const classes = computed(() => cn("text-foreground", styles[props.level], props.class));

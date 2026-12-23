@@ -39,7 +39,7 @@ const notificationCategories = [
       >
         <div class="min-w-0">
           <div class="font-medium">{{ c.label }}</div>
-          <div class="text-[0.8125rem] text-muted-foreground">{{ c.description }}</div>
+          <div class="text-xs text-muted-foreground">{{ c.description }}</div>
         </div>
         <Switch
           :model-value="!mutedSet.has(c.id)"

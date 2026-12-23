@@ -171,7 +171,7 @@ defineExpose({ valid, save, pending: create.isPending });
           autocomplete="off"
         />
         <template #hint>
-          <p class="text-sm text-muted-foreground">It usually ends in /v1.</p>
+          <p class="text-muted-foreground">It usually ends in /v1.</p>
         </template>
       </Field>
       <Field id="ai-key-secret">
@@ -180,7 +180,7 @@ defineExpose({ valid, save, pending: create.isPending });
         </template>
         <Input v-model="key" type="password" autocomplete="new-password" />
         <template #hint>
-          <p class="text-sm text-muted-foreground">
+          <p class="text-muted-foreground">
             {{ account ? "Leave it empty to keep the saved key." : "Only needed if your server asks for one." }}
           </p>
         </template>
@@ -191,8 +191,8 @@ defineExpose({ valid, save, pending: create.isPending });
         </template>
         <Input v-model="models[t]" autocomplete="off" />
         <template #hint>
-          <p v-if="modelProblemOf(t)" class="text-sm text-destructive">{{ modelProblemOf(t) }}</p>
-          <p v-else class="text-sm text-muted-foreground">
+          <p v-if="modelProblemOf(t)" class="text-destructive">{{ modelProblemOf(t) }}</p>
+          <p v-else class="text-muted-foreground">
             The name your server gives the model. It is saved with the server, so apps do not ask again.
           </p>
         </template>
@@ -211,7 +211,7 @@ defineExpose({ valid, save, pending: create.isPending });
           autocomplete="new-password"
         />
         <template v-if="keyWarning" #hint>
-          <p class="text-sm text-warning">
+          <p class="text-warning">
             Keys from {{ service.name }} usually start with {{ service.key_prefix }}. Check that you copied the whole key.
           </p>
         </template>

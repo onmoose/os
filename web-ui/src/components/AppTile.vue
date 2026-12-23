@@ -209,7 +209,7 @@ const markLabel = computed(() => {
 
         <div class="w-full min-w-0">
           <div class="truncate text-base font-medium" :title="instance.name">{{ instance.name }}</div>
-          <div v-if="caption" class="text-[0.8125rem]/4">{{ caption }}</div>
+          <div v-if="caption" class="text-xs/4">{{ caption }}</div>
         </div>
       </div>
       <template #header>

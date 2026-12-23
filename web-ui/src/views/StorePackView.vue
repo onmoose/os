@@ -49,7 +49,7 @@ const notFound = computed(() => packQuery.error.value instanceof ApiError && pac
     <template v-else-if="pack">
       <header class="grid gap-6 lg:grid-cols-[1fr_30rem] lg:items-center">
         <div class="flex min-w-0 flex-col gap-3">
-          <h1 class="text-[2rem]/10 font-medium text-balance break-words">{{ pack.title }}</h1>
+          <h1 class="text-3xl font-medium text-balance break-words">{{ pack.title }}</h1>
           <p v-if="pack.description" class="text-base/snug break-words text-muted-foreground">{{ pack.description }}</p>
         </div>
         <div class="relative aspect-[488/300] overflow-hidden rounded-4xl">

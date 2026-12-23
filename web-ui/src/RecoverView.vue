@@ -96,7 +96,7 @@ function done() {
         Your password is reset. Write this new code down — your old one no longer works, and we
         don't store the code itself, just a hash.
       </p>
-      <div class="rounded-xl bg-muted p-3 font-mono text-[0.9375rem] break-all">{{ newCode }}</div>
+      <div class="rounded-xl bg-muted p-3 font-mono text-sm break-all">{{ newCode }}</div>
       <Button type="button" variant="secondary" size="sm" class="self-start" @click="copyCode">
         {{ copied ? "Copied" : "Copy" }}
       </Button>

@@ -110,7 +110,7 @@ function isSelected(id: string) {
              accounts/fireworks/models/... has no spaces and is only useful whole. -->
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ o.label }}</span>
-          <span v-if="o.description" class="block text-sm wrap-anywhere text-muted-foreground">{{ o.description }}</span>
+          <span v-if="o.description" class="block text-xs wrap-anywhere text-muted-foreground">{{ o.description }}</span>
         </span>
         <Check v-if="isSelected(o.id)" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>

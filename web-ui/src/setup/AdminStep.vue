@@ -117,7 +117,7 @@ async function submit() {
       the only way back in — we store only a hash, never the code itself.
     </p>
     <div class="flex items-center gap-2">
-      <div class="min-w-0 flex-1 rounded-xl bg-muted p-3 font-mono text-[0.9375rem] break-all">{{ recoveryCode }}</div>
+      <div class="min-w-0 flex-1 rounded-xl bg-muted p-3 font-mono text-sm break-all">{{ recoveryCode }}</div>
       <Button type="button" variant="secondary" size="sm" @click="copyCode">
         {{ copied ? "Copied" : "Copy" }}
       </Button>

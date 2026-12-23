@@ -58,7 +58,7 @@ function jumpToLatest() {
   <div class="relative flex flex-col rounded-xl bg-card py-1">
     <div
       ref="scroller"
-      class="overflow-y-auto px-4 py-2 font-mono text-xs leading-relaxed"
+      class="overflow-y-auto px-4 py-2 font-mono text-[0.75rem] leading-relaxed"
       :class="fill ? 'min-h-0 flex-1' : 'max-h-64'"
       @scroll="onScroll"
     >

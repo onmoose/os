@@ -53,7 +53,7 @@ const shelves = computed(() =>
         <Heading :level="3" class="min-w-0 break-words">{{ s.label }}</Heading>
         <button
           type="button"
-          class="shrink-0 cursor-pointer rounded-full text-sm/[1.125rem] font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
+          class="shrink-0 cursor-pointer rounded-full text-sm/4.5 font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
           :aria-label="`Show all: ${s.label}`"
           @click="$emit('open', s.id)"
         >

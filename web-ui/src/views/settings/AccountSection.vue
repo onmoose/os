@@ -52,7 +52,7 @@ function cancelPwChange() {
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="min-w-0">
           <div class="font-medium">{{ currentUser?.display_name }}</div>
-          <div class="text-[0.8125rem] capitalize text-muted-foreground">{{ currentUser?.role }}</div>
+          <div class="text-xs capitalize text-muted-foreground">{{ currentUser?.role }}</div>
         </div>
         <Button v-if="!showPwForm" variant="secondary" size="sm" @click="showPwForm = true">
           Change password

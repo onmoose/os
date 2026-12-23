@@ -63,7 +63,7 @@ const rowClass = (on: boolean) => cn(choiceClass, on && choiceSelectedClass);
         <slot name="logo" :row="r" />
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ r.label }}</span>
-          <span v-if="r.detail" class="block text-sm text-muted-foreground">{{ r.detail }}</span>
+          <span v-if="r.detail" class="block text-xs text-muted-foreground">{{ r.detail }}</span>
         </span>
         <Check v-if="selected === r.id" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>

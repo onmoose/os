@@ -41,7 +41,7 @@ defineExpose({ open, close });
 
 <template>
   <Dialog ref="dialog" :title="title" @dismiss="close">
-    <div class="space-y-2 text-[0.9375rem] text-muted-foreground">
+    <div class="space-y-2 text-sm text-muted-foreground">
       <slot />
     </div>
     <template #footer>

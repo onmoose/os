@@ -49,7 +49,7 @@ function onDismiss(reason: string) {
     @dismiss="onDismiss"
   >
     <form :id="formId" class="space-y-4" @submit.prevent="submit">
-      <p class="text-[0.9375rem] text-muted-foreground">
+      <p class="text-sm text-muted-foreground">
         Re-enter your password to make admin changes. We'll remember it for a few minutes.
       </p>
       <Field :error="elevateError || undefined">

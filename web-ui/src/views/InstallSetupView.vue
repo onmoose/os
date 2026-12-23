@@ -1067,7 +1067,7 @@ watch(
       <header class="space-y-4">
         <div class="flex items-center gap-3">
           <AppIcon :url="detailQuery.data.value?.icon_url" :glyph="detailQuery.data.value?.icon_glyph" class="size-14" />
-          <p class="min-w-0 flex-1 text-[0.8125rem] font-medium text-muted-foreground">
+          <p class="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
             <span class="block text-base font-bold text-foreground">{{ plan.name }}</span>
             <template v-if="stepNumber > 0 && steps.length > 1">Step {{ stepNumber }} of {{ steps.length }}</template>
           </p>

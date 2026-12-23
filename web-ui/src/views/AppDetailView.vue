@@ -248,7 +248,7 @@ watch(shots, (list) => {
           <p v-if="app.short_description" class="mt-1 text-base text-muted-foreground">
             {{ app.short_description }}
           </p>
-          <p v-if="app.author?.name" class="mt-1 text-[0.8125rem] text-muted-foreground">
+          <p v-if="app.author?.name" class="mt-1 text-xs text-muted-foreground">
             by
             <a
               v-if="authorUrl"

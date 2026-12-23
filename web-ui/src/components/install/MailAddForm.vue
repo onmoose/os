@@ -180,7 +180,7 @@ defineExpose({ valid, save, pending: create.isPending, checking });
         autocomplete="email"
       />
       <template v-if="!personal" #hint>
-        <p class="text-sm text-muted-foreground">The address your apps' email will come from.</p>
+        <p class="text-muted-foreground">The address your apps' email will come from.</p>
       </template>
     </Field>
 
@@ -199,7 +199,7 @@ defineExpose({ valid, save, pending: create.isPending, checking });
       </template>
       <Input v-model="form.username" autocomplete="off" />
       <template v-if="passwordWithoutUser" #hint>
-        <p class="text-sm text-destructive">
+        <p class="text-destructive">
           A password needs a username too. Fill in both, or leave both empty.
         </p>
       </template>
@@ -257,7 +257,7 @@ defineExpose({ valid, save, pending: create.isPending, checking });
       <Checkbox v-model="testOnAdd" class="mt-px" />
       <span class="text-sm">
         Test the settings first
-        <span class="block text-muted-foreground">Signs in to the server to check. No email is sent.</span>
+        <span class="block text-xs text-muted-foreground">Signs in to the server to check. No email is sent.</span>
       </span>
     </label>
 

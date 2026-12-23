@@ -181,7 +181,7 @@ function exportJson() {
     <Card v-else class="relative overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
-          <tr class="border-b border-border text-left text-[0.8125rem] text-muted-foreground">
+          <tr class="border-b border-border text-left text-xs text-muted-foreground">
             <th class="px-4 py-3 font-medium">When</th>
             <th class="px-4 py-3 font-medium">Who</th>
             <th class="px-4 py-3 font-medium">Action</th>

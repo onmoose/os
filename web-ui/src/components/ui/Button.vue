@@ -27,8 +27,8 @@ const variants: Record<NonNullable<typeof props.variant>, string> = {
 };
 
 const sizes: Record<NonNullable<typeof props.size>, string> = {
-  sm: "h-[1.875rem] px-3.5 text-[0.8125rem]",
-  md: "h-[2.375rem] px-4 text-[0.9375rem]",
+  sm: "h-[1.875rem] px-3.5 text-xs",
+  md: "h-[2.375rem] px-4 text-sm",
   lg: "h-[2.6875rem] px-6 text-base",
   icon: "size-9 text-sm",
 };

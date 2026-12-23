@@ -64,7 +64,7 @@ const initial = computed(() => (currentUser.value?.display_name ?? "?").charAt(0
         <template #header>
           <div class="px-3 pt-2 pb-2.5">
             <div class="font-bold">{{ currentUser?.display_name }}</div>
-            <div class="text-[0.8125rem] text-muted-foreground capitalize">{{ currentUser?.role }}</div>
+            <div class="text-xs text-muted-foreground capitalize">{{ currentUser?.role }}</div>
           </div>
         </template>
       </Menu>

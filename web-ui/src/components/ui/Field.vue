@@ -42,9 +42,9 @@ provide(fieldKey, state);
       <slot name="label">{{ label }}</slot>
     </label>
     <slot :id="state.id" :described-by="state.describedBy" :invalid="state.invalid" />
-    <div v-if="hint || $slots.hint" :id="`${state.id}-hint`" class="text-[0.8125rem] text-muted-foreground">
+    <div v-if="hint || $slots.hint" :id="`${state.id}-hint`" class="text-xs text-muted-foreground">
       <slot name="hint">{{ hint }}</slot>
     </div>
-    <p v-if="error" :id="`${state.id}-error`" class="text-[0.8125rem] text-destructive">{{ error }}</p>
+    <p v-if="error" :id="`${state.id}-error`" class="text-xs text-destructive">{{ error }}</p>
   </div>
 </template>

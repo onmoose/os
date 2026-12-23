@@ -29,8 +29,8 @@ const { planQuery, unavailable, tooBig, goInstall, pending } = useStartInstall(m
     <RouterLink :to="`/store/${encodeURIComponent(app.id)}`" class="group flex min-w-0 flex-1 items-center gap-4">
       <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" class="size-16" />
       <div class="min-w-0 flex-1">
-        <div class="truncate text-lg/[1.4375rem] font-bold text-foreground">{{ app.name }}</div>
-        <div v-if="app.short_description" class="mt-1 text-[0.8125rem]/4 font-medium break-words text-muted-foreground">{{ app.short_description }}</div>
+        <div class="truncate text-lg font-bold text-foreground">{{ app.name }}</div>
+        <div v-if="app.short_description" class="mt-1 text-xs/4 font-medium break-words text-muted-foreground">{{ app.short_description }}</div>
       </div>
     </RouterLink>
 

@@ -22,5 +22,5 @@ export const controlClass =
 // 44px, or 36px for a dense row. Text stays 16px on a phone, so iOS does not
 // zoom the page on focus.
 export function sizeClass(compact: boolean): string {
-  return compact ? "h-9 px-3 text-base sm:text-sm" : "h-11 px-3.5 text-base sm:text-[0.9375rem]";
+  return compact ? "h-9 px-3 text-base sm:text-sm" : "h-11 px-3.5 text-base sm:text-sm";
 }

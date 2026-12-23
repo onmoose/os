@@ -84,7 +84,7 @@ function onClick(e: MouseEvent) {
       <div v-if="title || $slots.header || closable" class="flex items-start gap-4">
         <div :id="titleId" class="min-w-0 flex-1">
           <slot name="header">
-            <h2 class="text-[1.375rem]/7 font-bold">{{ title }}</h2>
+            <h2 class="text-2xl font-bold">{{ title }}</h2>
           </slot>
         </div>
         <button

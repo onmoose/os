@@ -15,7 +15,7 @@ const tones: Record<NonNullable<typeof props.tone>, string> = {
 };
 
 const classes = computed(() =>
-  cn("inline-block rounded-full px-2 py-1 text-[0.8125rem]/4 font-medium", tones[props.tone], props.class),
+  cn("inline-block rounded-full px-2 py-1 text-xs/4 font-medium", tones[props.tone], props.class),
 );
 </script>
 

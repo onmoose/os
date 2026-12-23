@@ -25,7 +25,7 @@ const helpId = computed(() => `${id.value}-help`);
   <div v-if="field.type === 'bool'" class="flex items-center justify-between gap-4">
     <span class="flex grow flex-col">
       <label :for="id" class="text-sm/6 font-medium text-foreground">{{ field.title }}</label>
-      <span :id="helpId" class="text-sm text-muted-foreground">{{ field.description }}</span>
+      <span :id="helpId" class="text-xs text-muted-foreground">{{ field.description }}</span>
       <span class="mt-0.5 font-mono text-xs text-muted-foreground">Sets {{ field.app_env }}</span>
     </span>
     <Switch
@@ -56,7 +56,7 @@ const helpId = computed(() => `${id.value}-help`);
       :autocomplete="field.secret ? 'new-password' : 'off'"
     />
     <template #hint>
-      <p class="text-sm">{{ field.description }}</p>
+      <p>{{ field.description }}</p>
       <p class="mt-0.5 font-mono text-xs">Sets {{ field.app_env }}</p>
     </template>
   </Field>

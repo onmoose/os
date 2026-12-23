@@ -204,7 +204,7 @@ const errorText = computed(() => {
                     'text-muted-foreground': phaseState(i) === 'upcoming',
                   }"
                 >{{ p.label }}</span>
-                <span class="text-sm text-muted-foreground">{{ p.hint }}</span>
+                <span class="text-xs text-muted-foreground">{{ p.hint }}</span>
               </span>
             </div>
           </li>

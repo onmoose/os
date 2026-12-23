@@ -76,7 +76,7 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
     >
       <div class="flex shrink-0 items-center justify-between gap-3 px-5 pt-4 pb-3">
         <strong class="text-lg">Notifications</strong>
-        <button v-if="badge > 0" class="cursor-pointer text-[0.8125rem] font-medium text-link hover:underline" @click="markAllRead.mutate()">
+        <button v-if="badge > 0" class="cursor-pointer text-xs font-medium text-link hover:underline" @click="markAllRead.mutate()">
           Mark all read
         </button>
       </div>
@@ -87,7 +87,7 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
 
         <template v-else>
           <div v-for="g in groups" :key="g.label">
-            <div class="px-3 pt-2 pb-1 text-[0.8125rem] font-medium text-muted-foreground">{{ g.label }}</div>
+            <div class="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">{{ g.label }}</div>
             <!-- An unread row has a quiet resting fill; the bold summary and the
                  coloured severity dot carry the rest of the signal. -->
             <div
@@ -103,8 +103,8 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
             >
               <span class="mt-1.5 size-2 shrink-0 rounded-full" :class="dotClass[n.severity] ?? 'bg-muted-foreground'"></span>
               <div class="min-w-0 flex-1">
-                <div class="text-[0.9375rem]/5" :class="!n.read && 'font-bold'">{{ n.summary }}</div>
-                <div v-if="n.body" class="mt-0.5 text-sm text-muted-foreground">{{ n.body }}</div>
+                <div class="text-sm/5" :class="!n.read && 'font-bold'">{{ n.summary }}</div>
+                <div v-if="n.body" class="mt-0.5 text-xs text-muted-foreground">{{ n.body }}</div>
                 <div class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{{ relativeTime(n.ts) }}</span>
                   <span v-if="n.resolved_at" class="text-success">resolved</span>

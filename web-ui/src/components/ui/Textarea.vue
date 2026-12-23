@@ -9,7 +9,7 @@ const model = defineModel<string>();
 
 const field = useField();
 const attrs = useAttrs();
-const classes = computed(() => cn(controlClass, "px-3.5 py-2.5 text-base sm:text-[0.9375rem]", attrs.class as string));
+const classes = computed(() => cn(controlClass, "px-3.5 py-2.5 text-base sm:text-sm", attrs.class as string));
 </script>
 
 <template>

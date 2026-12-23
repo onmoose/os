@@ -74,7 +74,7 @@ watch(
   padding: 0.55rem 1rem;
   border: none;
   border-bottom: 1px solid transparent;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -95,7 +95,7 @@ watch(
   flex: 0 0 auto;
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--color-accent-foreground);
 }
@@ -109,7 +109,7 @@ watch(
   white-space: nowrap;
   font-weight: 500;
 }
-.more { flex: 0 0 auto; opacity: 0.85; font-size: 0.78rem; }
+.more { flex: 0 0 auto; opacity: 0.85; font-size: var(--text-xs); }
 .chev { flex: 0 0 auto; opacity: 0.7; }
 .banner:hover { filter: brightness(0.98); }
 </style>

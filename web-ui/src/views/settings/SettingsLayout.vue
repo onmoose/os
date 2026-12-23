@@ -124,12 +124,12 @@ const flatItems = computed(() => visibleGroups.value.flatMap((g) => g.items));
          can stick under the top bar. -->
     <nav aria-label="Settings" class="sticky top-0 hidden w-56 shrink-0 flex-col gap-5 self-start md:flex">
       <div v-for="group in visibleGroups" :key="group.label">
-        <div class="px-4 pb-1 text-[0.8125rem] font-medium text-muted-foreground">{{ group.label }}</div>
+        <div class="px-4 pb-1 text-xs font-medium text-muted-foreground">{{ group.label }}</div>
         <ul class="space-y-0.5">
           <li v-for="item in group.items" :key="item.to">
             <RouterLink
               :to="item.to"
-              class="flex h-10 items-center gap-3 rounded-full px-4 text-[0.9375rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-selection"
+              class="flex h-10 items-center gap-3 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-selection"
               :class="isCurrent(item.to) ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'"
             >
               <component :is="item.icon" class="size-5 shrink-0" aria-hidden="true" />

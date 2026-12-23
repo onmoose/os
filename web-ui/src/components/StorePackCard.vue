@@ -29,7 +29,7 @@ const names = computed(() => {
     <span class="absolute inset-0 bg-linear-to-t from-foreground/80 via-foreground/60 via-40% to-transparent to-56%" />
     <span class="absolute inset-x-6 bottom-6 block sm:inset-x-10 sm:bottom-9">
       <span class="line-clamp-2 text-[1.75rem]/[2.1875rem] font-bold break-words">{{ pack.title }}</span>
-      <span class="mt-2.5 block truncate text-sm/[1.125rem] font-medium">{{ names }}</span>
+      <span class="mt-2.5 block truncate text-sm/4.5 font-medium">{{ names }}</span>
     </span>
   </RouterLink>
 </template>

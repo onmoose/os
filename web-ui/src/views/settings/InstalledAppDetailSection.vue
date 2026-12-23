@@ -644,7 +644,7 @@ const saveConfig = useMutation({
             <span class="truncate">{{ app.url }}</span>
             <ExternalLink class="size-3.5 shrink-0" />
           </a>
-          <p class="mt-1 text-[0.8125rem] font-medium text-muted-foreground capitalize">{{ app.state }}</p>
+          <p class="mt-1 text-xs font-medium text-muted-foreground capitalize">{{ app.state }}</p>
         </div>
       </header>
 

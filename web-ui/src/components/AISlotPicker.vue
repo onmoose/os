@@ -519,7 +519,7 @@ function problemOf(m: ModelSetting): string {
           <Field id="ai-add-label" label="Account name">
             <Input v-model="addLabel" autocomplete="off" />
             <template #hint>
-              <p class="text-sm text-muted-foreground">What you'll see when an app asks which account to use.</p>
+              <p class="text-muted-foreground">What you'll see when an app asks which account to use.</p>
             </template>
           </Field>
 
@@ -531,7 +531,7 @@ function problemOf(m: ModelSetting): string {
               autocomplete="off"
             />
             <template #hint>
-              <p class="text-sm text-muted-foreground">It usually ends in /v1.</p>
+              <p class="text-muted-foreground">It usually ends in /v1.</p>
             </template>
           </Field>
 
@@ -545,11 +545,11 @@ function problemOf(m: ModelSetting): string {
               autocomplete="new-password"
             />
             <template #hint>
-              <p v-if="keyWarning" class="text-sm text-warning">
+              <p v-if="keyWarning" class="text-warning">
                 Keys from {{ editing.provider.name }} usually start with {{ editing.provider.key_prefix }}. Check that you
                 copied the whole key.
               </p>
-              <p class="text-sm text-muted-foreground">
+              <p class="text-muted-foreground">
                 <template v-if="isOther(editing.provider)">Only needed if your server asks for one.</template>
                 <template v-else>
                   <template v-if="editing.provider.help">{{ editing.provider.help }} </template>
