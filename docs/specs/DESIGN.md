@@ -44,6 +44,7 @@ All tokens live in the `@theme` block of `web-ui/src/style.css`. The existing na
 | `glass`, `glass-hover`, `glass-strong` | `#ffffff80`, `#ffffffb3`, `#ffffffd9` | floating controls, their hover, pop-ups |
 | `destructive`, `warning`, `info`, `success` | `#b3261e`, `#855000`, `#1a5fa8`, `#1d6b37` | status (red, amber, blue, green), always with words or an icon |
 | `badge` | `#1f7a3d` | unread count, with white text |
+| `switch` | `#34c759` | a switch that is on |
 | `wall-1` to `wall-4` | `#b88fa3` `#f3c3a3` `#c6cbe6` `#f4e7d2` | wallpaper |
 
 Measured contrast of the text colours (WCAG, to 1). "Own tint" is the colour at 10% over `background`, the darkest ground the app puts it on.
@@ -92,14 +93,15 @@ They live in `web-ui/src/components/ui/`. A screen uses these and does not resty
 - **IconButton:** the 48px round glass control of the top bar, with a required label and an optional count.
 - **Heading.**
 - **Field** (label, hint, error), with **Input**, **Select** (the native one, with our chevron) and **Textarea**. A field is 44px high, or 36px in a dense row, on `card` with a thin line, so it reads on beige and on white. Focus is a `selection` ring.
-- **Checkbox**, **Radio** and **Switch.** Their on state is black (`accent`), as for every chosen control. Green is for status only.
+- **Checkbox** and **Radio.** Their on state is black (`accent`).
+- **Switch.** Its on state is green (`switch`).
 - **Choice card:** a row or tile the person picks, such as an account, a service or a folder. White with a thin line; the chosen one has a 2px `selection` ring.
 - **Disclosure** (a closed box that opens on its title) and **BackLink** (the link back to the page above).
 - **Chip** (48px pill, icon, selected state), **Tag**, **Card**.
 - **Notice:** a tinted box for info, warning, error or success, with an icon and an optional title.
 - **Spinner.**
 - **Dialog** (`panel` ground, `4xl` corners), and **ConfirmDialog** on top of it.
-- **Menu:** the drop-down, on `glass-strong`. A right-click menu uses the same items and look.
+- **Menu:** the drop-down, on `glass-strong`. A right-click menu uses the same items and look, but its current row is blue (`selection`) with white text.
 - **AppIcon.**
 
 **AppIcon** draws an app's icon in the rounded square at any size. Today's catalog icons are not full-bleed, so the default is the icon centred on white at about 64% of the width, with a hairline edge.

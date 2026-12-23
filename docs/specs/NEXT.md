@@ -361,6 +361,13 @@ Terminal apps are built for hosted boxes (`TERMINAL_APPS.md`): Claude Code, Open
 **Context:** `BRAIN_HOST_PROTOCOL.md`, `AUTH.md`, `SPEC.md`.
 **Why Tier 3:** load-bearing affordance for tinkerers, but not on the v1 critical path. Pinning shape now keeps the protocol's WebSocket reservation honest.
 
+### Search on the dashboard
+
+The new design has a search field in the top bar of Home (`DESIGN.md`). It opens into a large panel in the middle of the page, with the results under it. We did not build it in the restyle: Home has no search field, and the Store keeps its own field in the top bar, with its results on the page. To decide: what it searches (installed apps, Store apps, settings), and how the panel works with a keyboard and on a phone. `DASHBOARD.md` # global navigation keeps search across apps and files as reserved.
+
+**Context:** `DESIGN.md`, `DASHBOARD.md`, `APP_STORE.md`.
+**Why Tier 3:** Home is easy to scan without it, and adding it later changes no other screen. It gets a ticket of its own.
+
 ### Hooks — concrete shape for return
 
 Decided in principle: when hooks return, they're **one-shot container images**, not in-container scripts (`DECISIONS.md` 2026-05-13). The concrete schema, timeout/failure handling, log surfacing, and brain-side execution model aren't specced.

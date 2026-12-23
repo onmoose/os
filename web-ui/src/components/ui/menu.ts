@@ -1,5 +1,4 @@
-// What a Menu and, later, a right-click menu (reka-ui ContextMenu) share: the
-// item shape and the look (docs/specs/DESIGN.md # Shared parts).
+// What Menu and ContextMenu share: the item shape and the look (docs/specs/DESIGN.md # Shared parts).
 import type { Component } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 
@@ -24,5 +23,12 @@ export const menuItemClass =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.9375rem] font-medium outline-none select-none data-[highlighted]:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
 
 export const menuDangerClass = "text-destructive data-[highlighted]:bg-destructive/10";
+
+// In a right-click menu the current row is blue, or red for a danger row.
+export const contextItemClass =
+  "data-[highlighted]:bg-selection data-[highlighted]:text-accent-foreground";
+
+export const contextDangerClass =
+  "data-[highlighted]:bg-destructive data-[highlighted]:text-accent-foreground";
 
 export const menuSeparatorClass = "mx-2 my-1.5 h-px bg-border";

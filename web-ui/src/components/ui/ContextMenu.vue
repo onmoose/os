@@ -26,7 +26,7 @@ defineProps<{ items: MenuItem[]; disabled?: boolean }>();
            neither side of the finger. -->
       <ContextMenuContent :class="menuContentClass" prioritize-position :collision-padding="8">
         <slot name="header" />
-        <MenuItems :items="items" :item-component="ContextMenuItem" :separator-component="ContextMenuSeparator" />
+        <MenuItems :items="items" :item-component="ContextMenuItem" :separator-component="ContextMenuSeparator" context />
       </ContextMenuContent>
     </ContextMenuPortal>
   </ContextMenuRoot>
