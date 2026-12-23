@@ -21,10 +21,17 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-23 — Home shows one block of apps
+
+**Previously:** Home grouped tiles under Household and Yours, with headings when the box had several users.
+**Now:** Home is one grid with no groups and no headings. It shows the same apps as before, in the order `GET /api/v1/apps` returns.
+**Why:** The maintainer's decision.
+**Affected docs:** `DASHBOARD.md` # the home screen is the app launcher and # Single-user simplification.
+
 ## 2026-12-23 — The dock goes away
 
 **Previously:** A floating bottom dock held four destinations (Home, Files, Store, Settings), and a small top bar held the bell, live resources and the avatar.
-**Now:** There is no dock. The top bar is the whole navigation: one pill on the left (App Store on Home, Home everywhere else), and the avatar menu holds Files and Settings. The four destinations stay the same.
+**Now:** There is no dock. The top bar is the whole navigation: one pill on the left (App Store on Home, Home everywhere else), and the avatar menu holds Settings only. The Files page stays at `/files`, with no link to it on screen.
 **Why:** The designer's layout gives the page to the apps, and four places do not need a second bar.
 **Affected docs:** `DASHBOARD.md` # global navigation, # the top bar and # Tile, `DESIGN.md` # Layout, `SETTINGS.md`, `FILES.md`, `docs/dev/web-ui.md`.
 

@@ -1,24 +1,23 @@
 <script setup lang="ts">
 // A single app tile on Home (DASHBOARD.md # Tile). Calm by default: a large icon
-// and the name, with state showing only when it is not normal. The only click
-// affordance is the icon, and only to *open* a running app; a stopped or failed
-// tile is inert. Stop, start and retry are in the app menu: the "⋮" button on
-// the icon's corner, or right-click (long-press), both shown only to someone who
-// may control the app. State marks sit on round badges at the icon's corners, so
-// they read on any icon and on the wallpaper:
-//   - top left:     the "⋮" button (hover, keyboard focus, always on touch).
+// and the name, with state showing only when it is not normal. Clicking the icon
+// opens a running app; on a stopped or failed app it does nothing. Stop, start
+// and retry are in the app menu: right-click, or long press on touch, only for
+// someone who may control the app. Marks sit on round badges at the icon's
+// corners, so they read on any icon and on the wallpaper:
 //   - top right:    the warning mark. Red for failed, update_failed and other
 //                   trouble. Amber for needs setup (INSTALL_SETUP.md piece 4).
-//   - bottom right: the stop mark on a deliberately stopped app.
-//   - bottom left:  the public or partly public globe (hosted only).
-// Under the name: a caption (Failed, Service stopped, Updating…, or the pending
-// action), the "View details" and "Needs setup" links, and the failed update
-// banner until a controller closes it (UPDATES.md # 6, #634). The tile does not
-// say a new version is available (DECISIONS.md 2026-11-07).
+//                   For failed and needs setup it is a link to the app's
+//                   settings, for someone who may control the app.
+//   - bottom right: the public or partly public globe (hosted only).
+// A stopped app is greyed out. Under the name: a caption (Failed, Service
+// stopped, Updating…, or the pending action) and the failed update banner until
+// a controller closes it (UPDATES.md # 6, #634). The tile does not say a new
+// version is available (DECISIONS.md 2026-11-07).
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { EllipsisVertical, Play, RotateCw, Settings, Square, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-vue-next";
+import { Play, RotateCw, Settings, Square, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-vue-next";
 import { api, type Instance } from "../api";
 import { useAuth, isHosted } from "../auth";
 import { failureBanner, showFailureBanner } from "../updates";
@@ -26,7 +25,6 @@ import { useAppControl } from "../useAppControl";
 import AppMenuHeader from "./AppMenuHeader.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import ContextMenu from "./ui/ContextMenu.vue";
-import Menu from "./ui/Menu.vue";
 import type { MenuItem } from "./ui/menu";
 
 const props = defineProps<{ instance: Instance }>();
@@ -117,9 +115,15 @@ const menuItems = computed<MenuItem[]>(() => {
   return items;
 });
 
-const badge = "absolute grid size-[26%] min-w-6 place-items-center rounded-full shadow-tile";
-const pill =
-  "rounded-full bg-card px-3 py-1 text-[0.8125rem]/4 font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-selection";
+const badge = "absolute grid size-[26%] place-items-center rounded-full shadow-tile";
+
+// The warning mark links to the app's settings for failed and needs setup, so
+// nobody retries blind (#154). Otherwise it is only a mark.
+const markLabel = computed(() => {
+  if (!canControl.value) return "";
+  if (failed.value) return `${props.instance.name} failed. Open its settings`;
+  return needsSetup.value ? `${props.instance.name} needs setup. Open its settings` : "";
+});
 </script>
 
 <template>
@@ -131,7 +135,7 @@ const pill =
           class="relative aspect-square w-full"
           :class="
             running &&
-            'transition-[translate,scale] duration-300 ease-spring motion-reduce:transition-none motion-safe:group-hover/tile:-translate-y-1 motion-safe:group-hover/tile:scale-104 motion-safe:has-[a:active]:scale-93!'
+            'transition-[translate,scale] duration-300 ease-spring motion-reduce:transition-none motion-safe:group-hover/tile:-translate-y-1 motion-safe:group-hover/tile:scale-104 motion-safe:has-[>a:first-child:active]:scale-93!'
           "
         >
           <component
@@ -160,38 +164,30 @@ const pill =
             aria-hidden="true"
           ></span>
 
-          <span v-if="showAlert || needsSetup" :class="[badge, '-top-[4%] -right-[4%] bg-card']">
+          <component
+            :is="markLabel ? RouterLink : 'span'"
+            v-if="showAlert || needsSetup"
+            :to="markLabel ? `/settings/apps/${instance.id}` : undefined"
+            :aria-label="markLabel || undefined"
+            :class="[
+              badge,
+              '-top-[4%] -right-[4%] min-h-8 min-w-8 bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection',
+            ]"
+          >
             <TriangleAlert
               class="size-[55%]"
               :class="showAlert ? 'text-destructive' : 'text-warning'"
-              :aria-label="showAlert ? (failed ? 'Failed' : 'Needs attention') : 'Needs setup'"
+              :aria-hidden="markLabel ? true : undefined"
+              :aria-label="markLabel ? undefined : showAlert ? (failed ? 'Failed' : 'Needs attention') : 'Needs setup'"
             />
-          </span>
-          <span v-if="stopped" :class="[badge, '-right-[4%] -bottom-[4%] bg-foreground/90 ring-2 ring-card']" aria-hidden="true">
-            <i class="size-[36%] rounded-xs bg-destructive"></i>
-          </span>
-          <span v-if="access !== 'closed'" :class="[badge, '-bottom-[4%] -left-[4%] bg-card']" :title="accessTitle">
+          </component>
+          <span v-if="access !== 'closed'" :class="[badge, '-right-[4%] -bottom-[4%] min-w-6 bg-card']" :title="accessTitle">
             <!-- The globe is a mask filled with currentColor, so the one black
                  drawing takes the text colour. "Partly public" is the same globe
                  at 30%, so it reads as a fainter version of an open app. -->
             <span class="globe-mask block size-[60%] bg-current" :class="access === 'partial' && 'opacity-30'" />
             <span class="sr-only">{{ access === "open" ? "Public" : "Partly public" }}</span>
           </span>
-
-          <Menu v-if="canControl" :items="menuItems" align="start">
-            <template #trigger>
-              <button
-                type="button"
-                class="absolute -top-[4%] -left-[4%] grid size-8 cursor-pointer place-items-center rounded-full bg-card text-foreground opacity-0 shadow-tile group-hover/tile:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-selection data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
-                :aria-label="`${instance.name} options`"
-              >
-                <EllipsisVertical class="size-4" aria-hidden="true" />
-              </button>
-            </template>
-            <template #header>
-              <AppMenuHeader :instance="instance" />
-            </template>
-          </Menu>
         </div>
 
         <div class="w-full min-w-0">
@@ -203,21 +199,6 @@ const pill =
         <AppMenuHeader :instance="instance" />
       </template>
     </ContextMenu>
-
-    <!-- Needs setup: the app's settings screen says what is missing. -->
-    <RouterLink
-      v-if="needsSetup && !failed && canControl"
-      :to="`/settings/apps/${instance.id}`"
-      :class="[pill, 'text-warning']"
-    >
-      Needs setup
-    </RouterLink>
-
-    <!-- Don't retry blind: a controller can open the app page for the failure
-         reason and logs rather than looping on the tile (#154). -->
-    <RouterLink v-if="failed && canControl" :to="`/settings/apps/${instance.id}`" :class="pill">
-      View details
-    </RouterLink>
 
     <!-- A failed update: the banner, until a controller closes it (#634). -->
     <div

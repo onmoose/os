@@ -22,7 +22,9 @@ defineProps<{ items: MenuItem[]; disabled?: boolean }>();
       <slot />
     </ContextMenuTrigger>
     <ContextMenuPortal>
-      <ContextMenuContent :class="menuContentClass">
+      <!-- prioritize-position keeps the menu on a narrow screen when it fits on
+           neither side of the finger. -->
+      <ContextMenuContent :class="menuContentClass" prioritize-position :collision-padding="8">
         <slot name="header" />
         <MenuItems :items="items" :item-component="ContextMenuItem" :separator-component="ContextMenuSeparator" />
       </ContextMenuContent>

@@ -1,13 +1,8 @@
 <script setup lang="ts">
 // Home = the app launcher (DASHBOARD.md # the home screen is the app launcher).
-// A grid of tiles grouped into two sections:
-//   - Household — shared instances the user is permitted to open.
-//   - Yours — the current user's personal instances.
-// The brain already scopes GET /apps per caller (household + own personal;
-// admins additionally see others' personal). The home screen deliberately
-// shows only Household + *my* Yours, so we filter personal tiles to the
-// current user — other members' personal instances never appear here even for
-// an admin (DASHBOARD.md: "they never see other members' personal instances").
+// One grid of tiles in the order GET /apps returns: shared (household) apps and
+// the current user's own personal apps. The brain also sends admins other
+// people's personal apps, so we filter those out: they never appear on Home.
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
@@ -20,7 +15,7 @@ import Button from "../components/ui/Button.vue";
 import Card from "../components/ui/Card.vue";
 import Tag from "../components/ui/Tag.vue";
 
-const { currentUser, singleUserMode } = useAuth();
+const { currentUser } = useAuth();
 
 // Active health issues (admin-only query; empty for members) — the banner's
 // click target lands here (#health-issues). Lists every active issue, including
@@ -32,17 +27,10 @@ const apps = useQuery({
   queryFn: () => api.get<{ apps: Instance[] }>("/apps"),
 });
 
-const all = computed(() => apps.data.value?.apps ?? []);
-const household = computed(() => all.value.filter((a) => a.scope === "household"));
-const yours = computed(() =>
-  all.value.filter((a) => a.scope === "personal" && a.owner_user_id === currentUser.value?.id),
-);
-const empty = computed(() => household.value.length === 0 && yours.value.length === 0);
-const groups = computed(() =>
-  [
-    { label: "Household", apps: household.value },
-    { label: "Yours", apps: yours.value },
-  ].filter((g) => g.apps.length > 0),
+const shown = computed(() =>
+  (apps.data.value?.apps ?? []).filter(
+    (a) => a.scope === "household" || (a.scope === "personal" && a.owner_user_id === currentUser.value?.id),
+  ),
 );
 
 // error and critical both read as red; the tag's word tells them apart.
@@ -84,24 +72,19 @@ const sevClass: Record<string, string> = {
     <p v-if="apps.isLoading.value" class="text-center">Loading…</p>
 
     <!-- First arrival / empty state: invite, don't shove (DASHBOARD.md). -->
-    <Card v-else-if="empty" class="mx-auto mt-10 flex w-full max-w-sm flex-col items-center gap-4 rounded-3xl p-8 text-center">
+    <Card v-else-if="shown.length === 0" class="mx-auto mt-10 flex w-full max-w-sm flex-col items-center gap-4 rounded-3xl p-8 text-center">
       <p class="text-lg font-bold">No apps yet.</p>
       <Button :as="RouterLink" to="/store" size="lg">Browse the Store</Button>
     </Card>
 
-    <template v-else>
-      <!-- Text here sits on the wallpaper, so it uses the foreground colour.
-           The heading is inside the grid, so it lines up with the first column. -->
-      <section
-        v-for="g in groups"
-        :key="g.label"
-        class="grid justify-center gap-x-4 gap-y-6 [--cols:2] min-[360px]:[--cols:3] md:gap-x-8 md:[--cols:4] xl:gap-x-12 xl:[--cols:6]"
-        style="grid-template-columns: repeat(var(--cols), minmax(0, 10.5rem))"
-        :aria-label="singleUserMode ? 'Apps' : g.label"
-      >
-        <h2 v-if="!singleUserMode" class="col-span-full text-lg font-bold">{{ g.label }}</h2>
-        <AppTile v-for="a in g.apps" :key="a.id" :instance="a" />
-      </section>
-    </template>
+    <!-- Text here sits on the wallpaper, so it uses the foreground colour. -->
+    <section
+      v-else
+      class="grid justify-center gap-x-4 gap-y-6 [--cols:2] min-[360px]:[--cols:3] md:gap-x-8 md:[--cols:4] xl:gap-x-12 xl:[--cols:6]"
+      style="grid-template-columns: repeat(var(--cols), minmax(0, 10.5rem))"
+      aria-label="Apps"
+    >
+      <AppTile v-for="a in shown" :key="a.id" :instance="a" />
+    </section>
   </div>
 </template>

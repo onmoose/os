@@ -7,7 +7,7 @@
 // Sign-out is not here yet. The storage pill waits for a capacity endpoint.
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { FolderOpen, House, LayoutGrid, Settings } from "lucide-vue-next";
+import { House, LayoutGrid, Settings } from "lucide-vue-next";
 import { useAuth } from "../auth";
 import NotificationBell from "../NotificationBell.vue";
 import LiveResources from "../LiveResources.vue";
@@ -25,7 +25,6 @@ const pill = computed(() =>
 );
 
 const menuItems: MenuItem[] = [
-  { label: "Files", to: "/files", icon: FolderOpen },
   { label: "Settings", to: "/settings", icon: Settings },
 ];
 

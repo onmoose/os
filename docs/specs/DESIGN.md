@@ -92,7 +92,9 @@ They live in `web-ui/src/components/ui/`. A screen uses these and does not resty
 - **IconButton:** the 48px round glass control of the top bar, with a required label and an optional count.
 - **Heading.**
 - **Field** (label, hint, error), with **Input**, **Select** (the native one, with our chevron) and **Textarea**. A field is 44px high, or 36px in a dense row, on `card` with a thin line, so it reads on beige and on white. Focus is a `selection` ring.
-- **Checkbox** and **Switch.** Their on state is black (`accent`), as for every chosen control. Green is for status only.
+- **Checkbox**, **Radio** and **Switch.** Their on state is black (`accent`), as for every chosen control. Green is for status only.
+- **Choice card:** a row or tile the person picks, such as an account, a service or a folder. White with a thin line; the chosen one has a 2px `selection` ring.
+- **Disclosure** (a closed box that opens on its title) and **BackLink** (the link back to the page above).
 - **Chip** (48px pill, icon, selected state), **Tag**, **Card**.
 - **Notice:** a tinted box for info, warning, error or success, with an icon and an optional title.
 - **Spinner.**
@@ -104,11 +106,14 @@ They live in `web-ui/src/components/ui/`. A screen uses these and does not resty
 
 ## Layout
 
-- **There is no dock.** The top bar is the whole navigation, fixed over the page: on the left one pill, App Store on Home and Home everywhere else; on the right the notifications bell, live resources, and the avatar. The avatar drop-down holds Files and Settings.
+- **There is no dock.** The top bar is the whole navigation, fixed over the page: on the left one pill, App Store on Home and Home everywhere else; on the right the notifications bell, live resources, and the avatar. The avatar drop-down holds Settings only.
 - **The middle of the top bar** is the search field in the Store. It is empty on every other page until global search exists.
 - **Home** shows the wallpaper. Every other page has the plain `background`.
 - **Width:** content is at most 1248px wide, with 24px at the sides, 16px on a phone.
 - **Phones:** the left pill shrinks to its icon.
+- **Pages** open with a page title. Groups under it have a section title, and rows that belong together share one card, split by thin lines.
+- **Settings** has plain grouped rows on the left, with a filled pill for the current one. They stay in view while the page scrolls. On a phone they are a strip of chips.
+- **Screens before sign-in** (login, recovery, first setup) show the wallpaper, the wordmark and one white card with `4xl` corners.
 
 ## Store page
 
