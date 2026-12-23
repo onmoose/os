@@ -191,9 +191,9 @@ The prototype is a guide for the look, not for the content. The page shows what 
 
 - **Category chips** are the catalog's own categories, in its order. A category with no apps on this box has no chip.
 - **Pack rows** are the catalog's sections of packs, with the catalog's titles. The rule that a pack shows only when the box can run all of its apps stays (`APP_STORE.md` # Apps this box cannot run).
-- **Covers** come from the catalog. An app without one gets a cover drawn from its icon. The catalog sends no covers yet.
+- **Covers** come from the catalog. An app without one gets a cover drawn from its icon.
+- **Recently updated** is a section of cover cards in the grid a category shelf uses. **Popular** is a section of app rows (a 96px icon, the name, one line and a category tag), up to four to a line. The titles come from the catalog. Neither has **Show all**, because there is no page behind it.
 - **No data, no section.** The page draws only the sections the catalog sends.
-- **Not built yet:** "Recently updated" (apps that are new or got a new version, newest first) and "Popular" (a list the store's editors pick, because we do not count installs). They need the catalog to send the data.
 
 ## Dark mode
 

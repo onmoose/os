@@ -154,3 +154,57 @@ func orderedIDs(es []catalog.Entry) []string {
 	}
 	return out
 }
+
+// TestCatalogHomeUpdatedPopularAndCover: the two app sections reach the API
+// with full entries, and the cover route proxies the published picture.
+func TestCatalogHomeUpdatedPopularAndCover(t *testing.T) {
+	assets := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "png:"+r.URL.Path)
+	}))
+	t.Cleanup(assets.Close)
+	seed := filepath.Join(t.TempDir(), "seed.json")
+	snap := `{"schema_version":2,"version":"v1",
+	"apps":[
+		{"id":"notes","name":"Notes","version":"1","updated_at":"2026-01-01","footprint":{"image_download_bytes":0,"image_disk_bytes":0}},
+		{"id":"pics","name":"Pics","version":"1","updated_at":"2026-02-01","cover_url":"/art/cover-abc.png","footprint":{"image_download_bytes":0,"image_disk_bytes":0}}
+	],
+	"home":{"spotlight":"","groups":[],"sections":[
+		{"type":"popular","title":"Popular","apps":["notes","pics"]},
+		{"type":"updated","title":"Recently updated","limit":1}
+	]}}`
+	if err := os.WriteFile(seed, []byte(snap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat := catalog.NewRemote(catalog.RemoteOptions{
+		BaseURL: assets.URL, Environment: "hosted",
+		AssetCacheDir: t.TempDir(), SnapshotFile: seed,
+	})
+	h := newHarness(t, func(s *Server) { s.catalog = cat })
+	h.setupAdmin("alice", "pass1")
+
+	home := decodeJSON[catalog.Home](t, h.getOK("/api/v1/catalog/home"))
+	if len(home.Sections) != 2 {
+		t.Fatalf("sections = %+v, want 2", home.Sections)
+	}
+	if got := orderedIDs(home.Sections[0].Apps); !slices.Equal(got, []string{"notes", "pics"}) {
+		t.Errorf("popular = %v", got)
+	}
+	updated := home.Sections[1].Apps
+	if got := orderedIDs(updated); !slices.Equal(got, []string{"pics"}) || updated[0].UpdatedAt != "2026-02-01" {
+		t.Fatalf("updated = %+v", updated)
+	}
+
+	resp := h.getOK(updated[0].CoverURL)
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "png:/art/cover-abc.png" {
+		t.Errorf("cover = %q", b)
+	}
+	for _, u := range []string{"/api/v1/catalog/notes/cover", "/api/v1/catalog/ghost/cover"} {
+		resp := h.do("GET", u, nil)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s: want 404, got %d", u, resp.StatusCode)
+		}
+	}
+}

@@ -1795,6 +1795,7 @@ export interface components {
             author?: components["schemas"]["Author"];
             categories?: string[] | null;
             changelog_url?: string;
+            cover_url?: string;
             external_costs?: components["schemas"]["ExternalCost"][] | null;
             fit?: components["schemas"]["AppFit"];
             footprint: components["schemas"]["Footprint"];
@@ -1807,6 +1808,7 @@ export interface components {
             name: string;
             screenshot_urls?: string[] | null;
             short_description?: string;
+            updated_at?: string;
             version: string;
         };
         DiskSpaceDTO: {
@@ -1848,12 +1850,14 @@ export interface components {
         };
         Entry: {
             categories?: string[] | null;
+            cover_url?: string;
             footprint: components["schemas"]["Footprint"];
             icon_glyph?: string;
             icon_url?: string;
             id: string;
             name: string;
             short_description?: string;
+            updated_at?: string;
             version: string;
         };
         ErrorDetail: {
@@ -1978,6 +1982,7 @@ export interface components {
             label: string;
         };
         HomeSection: {
+            apps?: components["schemas"]["Entry"][] | null;
             groups?: components["schemas"]["HomeGroupView"][] | null;
             packs?: components["schemas"]["Pack"][] | null;
             slides?: components["schemas"]["Slide"][] | null;

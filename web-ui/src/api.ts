@@ -92,8 +92,8 @@ export type CatalogHome = Schemas["Home"];
 // so StoreCategories can type its groups with it.
 export type HomeGroupView = Schemas["HomeGroupView"];
 export type CatalogCategory = Schemas["CategoryPage"];
-// HomeSection is one authored landing section (search, discover, intents,
-// packs, categories), resolved by the brain: apps are full entries and packs
+// HomeSection is one authored landing section (search, discover, updated,
+// popular, intents, packs, categories), resolved by the brain: apps are full entries and packs
 // full pack records. CatalogSlide is one discover slide.
 export type HomeSection = Schemas["HomeSection"];
 export type CatalogSlide = Schemas["Slide"];

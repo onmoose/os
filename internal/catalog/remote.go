@@ -432,6 +432,13 @@ func entryOfApp(a *wireApp) Entry {
 	if a.IconURL != "" {
 		e.IconURL = iconURL(a.ID)
 	}
+	if a.CoverURL != "" {
+		e.CoverURL = coverURL(a.ID, a.CoverURL)
+	}
+	// Only a real date is kept: the updated section sorts on it as text.
+	if _, err := time.Parse(time.DateOnly, a.UpdatedAt); err == nil {
+		e.UpdatedAt = a.UpdatedAt
+	}
 	return e
 }
 
@@ -583,11 +590,26 @@ func (r *remoteSource) packs() ([]Pack, error) {
 	return out, nil
 }
 
+// recentlyUpdated is every app with a date, newest first. Ties stay in the
+// snapshot's order, which is by name. It does not cut to the section's limit:
+// Home does (HomeSection.limit).
+func (s *snapshot) recentlyUpdated() []Entry {
+	var out []Entry
+	for i := range s.apps {
+		if e := entryOfApp(&s.apps[i]); e.UpdatedAt != "" {
+			out = append(out, e)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	return out
+}
+
 // sections resolves the authored landing sections against the apps and packs
 // the payload carries. An id that is not here drops out of its slot: a slide
 // whose app is missing, a pack that does not resolve, an app missing from a
-// group. A slide list, group or section left empty drops whole, and so does a
-// section of a type the box does not know. A search section has nothing to
+// group or from a popular section. An updated section names no apps: the box
+// picks them (recentlyUpdated). A slide list, group or section left empty drops
+// whole, and so does a section of a type the box does not know. A search section has nothing to
 // resolve and always stays: it is the search box.
 func (r *remoteSource) sections() ([]HomeSection, error) {
 	snap := r.current()
@@ -616,6 +638,18 @@ func (r *remoteSource) sections() ([]HomeSection, error) {
 					IllustrationURL: artURL(sl.IllustrationURL),
 				})
 			}
+		case SectionUpdated:
+			v.Apps = snap.recentlyUpdated()
+			v.limit = sec.Limit
+			if v.limit <= 0 {
+				v.limit = defaultUpdatedLimit
+			}
+		case SectionPopular:
+			for _, id := range sec.Apps {
+				if a, ok := snap.byID[id]; ok {
+					v.Apps = append(v.Apps, entryOfApp(a))
+				}
+			}
 		case SectionIntents, SectionPacks:
 			for _, id := range sec.Packs {
 				wp, ok := snap.packByID[id]
@@ -641,7 +675,7 @@ func (r *remoteSource) sections() ([]HomeSection, error) {
 		default:
 			continue
 		}
-		if len(v.Slides)+len(v.Packs)+len(v.Groups) > 0 {
+		if len(v.Slides)+len(v.Apps)+len(v.Packs)+len(v.Groups) > 0 {
 			out = append(out, v)
 		}
 	}
@@ -858,6 +892,21 @@ func (r *remoteSource) IconPath(id string) (string, error) {
 		return "", fmt.Errorf("%w: %q has no icon", ErrNotFound, id)
 	}
 	return r.cachedAsset(id, a.IconURL)
+}
+
+// CoverPath returns a local file path to the app's cover, proxied and cached
+// like the icon. The cache file is named by the published URL, so a new
+// picture at a new URL is fetched at once, whatever assetTTL says.
+// ErrNotFound when the app is unknown or has no cover.
+func (r *remoteSource) CoverPath(id string) (string, error) {
+	a, err := r.lookup(id)
+	if err != nil {
+		return "", err
+	}
+	if a.CoverURL == "" {
+		return "", fmt.Errorf("%w: %q has no cover", ErrNotFound, id)
+	}
+	return r.cachedAsset(id, a.CoverURL)
 }
 
 // ScreenshotPath returns a local file path to the i-th screenshot (published

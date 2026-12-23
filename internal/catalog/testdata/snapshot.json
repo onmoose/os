@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "version": "3305cb27dff4ed3e5ac4728725f032e1b4a884db3a32e95868a2198caa66581e",
+  "version": "099fa0de49cf4d97330b09d234f268a938e2a12e9f6bd720721dc0f8366c6fa6",
   "generated_at": "2026-08-17T09:00:00Z",
   "store_ref": "0000000000000000000000000000000000000000",
   "apps": [
@@ -8,6 +8,7 @@
       "id": "alpha-notes",
       "name": "Alpha Notes",
       "version": "1.4.0",
+      "updated_at": "2026-08-15",
       "short_description": "A synthetic note-taking app used to pin the published catalog shape.",
       "categories": [
         "notes",
@@ -15,6 +16,7 @@
       ],
       "icon_url": "https://assets.example.invalid/alpha-notes/icon.png",
       "icon_glyph": "notebook",
+      "cover_url": "https://assets.example.invalid/alpha-notes/cover-0123abcd.webp",
       "footprint": {
         "image_download_bytes": 12345678,
         "image_disk_bytes": 23456789,
@@ -63,6 +65,7 @@
       "id": "beta-media",
       "name": "Beta Media",
       "version": "0.9.1",
+      "updated_at": "2026-08-10",
       "short_description": "A synthetic media app with an icon and no gallery.",
       "categories": [
         "media"
@@ -113,6 +116,19 @@
             "app": "beta-media",
             "size": "side"
           }
+        ]
+      },
+      {
+        "type": "updated",
+        "title": "Recently updated",
+        "limit": 8
+      },
+      {
+        "type": "popular",
+        "title": "Popular",
+        "apps": [
+          "beta-media",
+          "alpha-notes"
         ]
       },
       {

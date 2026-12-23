@@ -18,6 +18,10 @@
 //   - search: the suggestions under the search field (StoreSearch), which sits
 //     in the top bar;
 //   - discover: the banner (StoreDiscover);
+//   - updated: the newest apps as cover cards (StoreAppCard), which the brain
+//     picks by their date;
+//   - popular: the store editors' list as app rows (StoreAppRow), up to four
+//     to a line;
 //   - intents and packs: a row of pack cards (StorePackRow);
 //   - categories: one shelf per group, with "Show all" (StoreCategories).
 // The category chips sit under the banner, or first when there is none. A
@@ -44,6 +48,7 @@ import {
   type HomeSection,
 } from "../api";
 import StoreAppCard from "../components/StoreAppCard.vue";
+import StoreAppRow from "../components/StoreAppRow.vue";
 import StoreSearch from "../components/StoreSearch.vue";
 import StoreDiscover from "../components/StoreDiscover.vue";
 import StoreCategoryChips from "../components/StoreCategoryChips.vue";
@@ -147,6 +152,11 @@ const allAppsQuery = useQuery({
   enabled: computed(() => sections.value.some((s) => s.type === "categories")),
 });
 const allApps = computed(() => allAppsQuery.data.value?.apps ?? []);
+
+function tagOf(a: CatalogEntry) {
+  const id = a.categories?.[0];
+  return id ? labels.value[id] : undefined;
+}
 
 function packHeading(s: HomeSection) {
   return s.title || (s.type === "intents" ? "I want to…" : "Starter packs");
@@ -305,6 +315,31 @@ function clearFilters() {
           :slides="sec.slides ?? []"
           :visible="mode !== 'search'"
         />
+
+        <!-- Recently updated: cover cards in the shelves' grid. -->
+        <section
+          v-else-if="sec.type === 'updated' && sec.apps?.length"
+          v-show="mode === 'home'"
+          class="flex flex-col gap-6 pt-6"
+        >
+          <Heading :level="3" class="min-w-0 break-words">{{ sec.title || "Recently updated" }}</Heading>
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-4 gap-y-10">
+            <StoreAppCard v-for="a in sec.apps" :key="a.id" :app="a" />
+          </div>
+        </section>
+
+        <!-- Popular: app rows. A column is never narrower than a quarter of
+             the line, so there are at most four. -->
+        <section
+          v-else-if="sec.type === 'popular' && sec.apps?.length"
+          v-show="mode === 'home'"
+          class="flex flex-col gap-6 pt-6"
+        >
+          <Heading :level="3" class="min-w-0 break-words">{{ sec.title || "Popular" }}</Heading>
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(max(min(240px,100%),calc((100%-3rem)/4)),1fr))] gap-x-4 gap-y-10">
+            <StoreAppRow v-for="a in sec.apps" :key="a.id" :app="a" :category="tagOf(a)" />
+          </div>
+        </section>
 
         <!-- Intents and packs: pack cards that open the pack page. -->
         <StorePackRow

@@ -246,11 +246,11 @@ As shipped (#62), end-to-end:
 
 1. **Store git repo** (`onmoose/store`): the authoring source of truth, one directory per app with its `manifest.yml` + `compose.yml` + assets. It owns the published shape as well as the artifacts.
 2. **CI on the repo** — schema lint, admission check, image-pullability check, digest resolution, and catalog regeneration (browse records + the per-app documents + assets).
-3. **The catalog service's API**, served **over TLS** on its own host: `GET /catalog?env=<environment>` for browse data, and `GET /catalog/apps/{id}/manifest` and `/compose` for an app's two install documents (`application/yaml`, the verbatim file, `Cache-Control: public, max-age=3600`). Artwork is **not** on this host. A record's `icon_url` and `screenshot_urls` are absolute URLs on an object-storage origin, which the box follows as given, per the opaque-URL rule just below. This is a real backend service, not a static CDN: the box is a thin HTTP client of it, and it is a separate deployable from anything else moose runs.
+3. **The catalog service's API**, served **over TLS** on its own host: `GET /catalog?env=<environment>` for browse data, and `GET /catalog/apps/{id}/manifest` and `/compose` for an app's two install documents (`application/yaml`, the verbatim file, `Cache-Control: public, max-age=3600`). Artwork is **not** on this host. A record's `icon_url`, `cover_url` and `screenshot_urls` are absolute URLs on an object-storage origin, which the box follows as given, per the opaque-URL rule just below. This is a real backend service, not a static CDN: the box is a thin HTTP client of it, and it is a separate deployable from anything else moose runs.
 
 Trust is **TLS to the catalog service** — there is no signing keypair, no pubkey baked into the brain image, and no integrity digest. The publish flow is git-driven (merging a store PR rebuilds what the API serves); the box-side flow is fetch-project, plus one document fetch per install.
 
-**Every URL on a browse record is opaque.** `icon_url`, `screenshot_urls`, `manifest_url` and `compose_url` are followed as given (resolved against the catalog base URL when relative); the box never assembles a path of its own. That is what lets documents or artwork move to object storage on another origin without a box-side change, and artwork has done exactly that: icons and screenshots are served from an object-storage bucket, not from the catalog host.
+**Every URL on a browse record is opaque.** `icon_url`, `cover_url`, `screenshot_urls`, `manifest_url` and `compose_url` are followed as given (resolved against the catalog base URL when relative); the box never assembles a path of its own. That is what lets documents or artwork move to object storage on another origin without a box-side change, and artwork has done exactly that: icons and screenshots are served from an object-storage bucket, not from the catalog host.
 
 ## Landing page
 
@@ -267,6 +267,10 @@ The browse payload (`GET /catalog?env=`) carries the page as **sections**, in th
 | `intents` | `title`, `packs` | Pack cards for a described need ("I want to..."). |
 | `packs` | `title`, `packs` | Pack cards for starter packs. |
 | `categories` | `title`, `groups` | Category groups: each a `category` id and its apps. |
+| `updated` | `title`, `limit` | The apps that got a new version lately. It names no apps: the box picks them. |
+| `popular` | `title`, `apps` | A list the store's editors pick, as ids, in the order to show. moose does not count installs. |
+
+Two fields on an app's browse record feed these sections and the cards. Both may be missing. `updated_at` (`YYYY-MM-DD`) is when the app's current version became available. `cover_url` is a cover picture for the app's card, at an opaque URL whose file name carries a hash of the picture, so a changed picture has a new URL.
 
 Next to the sections, the payload carries a top-level `packs` list. A **pack** is a named set of apps that meet one need: an `id`, a `title`, a `description`, an optional `illustration_url`, its `apps` as ids, and optional `keywords`, which search matches next to the title. A section's `packs` are ids into this list.
 
@@ -276,13 +280,16 @@ The older shape is still on the snapshot: one `spotlight` app id and a list of c
 
 **The environment filter is the catalog service's**, applied to the `?env=` the box sends (#434): a box receives only apps its surface may show, and only packs whose every app it receives. The box applies no second pass for the environment. It does resolve the page against the apps it received, because it renders from the payload it holds in memory (`internal/catalog/remote.go`):
 
-- **An id that is not there drops out of its slot.** A slide whose app is missing goes. An app missing from a group goes. A pack id that names no pack goes.
+- **An id that is not there drops out of its slot.** A slide whose app is missing goes. An app missing from a group or from a popular section goes. A pack id that names no pack goes.
+- **The box fills an updated section itself.** It takes its own records that have a readable `updated_at`, leaves out the apps it cannot run, orders them newest first with ties by name, and then cuts to `limit`. Leaving apps out comes before the cut, so the section stays full. With no `limit` (the publisher always sends one) the box shows 8. A date that is not `YYYY-MM-DD` counts as no date.
 - **A pack is a promise of all its apps.** A pack with any app missing drops whole, never just that app.
-- **Empty things drop whole.** A slide list, a group or a section left empty is dropped rather than drawn empty. A search section has nothing to resolve and always stays: it is the search field.
+- **Empty things drop whole.** A slide list, an app list, a group or a section left empty is dropped rather than drawn empty. A search section has nothing to resolve and always stays: it is the search field.
 - **A section type the box does not know is dropped,** so the store can publish a new type before the box can draw it.
-- **An app this box cannot run** (# Apps this box cannot run) drops from slides and groups, and a pack holding one drops whole: from the pack list, from the pack page, from search, and from every section that names it.
+- **An app this box cannot run** (# Apps this box cannot run) drops from slides, groups, and updated and popular sections, and a pack holding one drops whole: from the pack list, from the pack page, from search, and from every section that names it.
 
-`GET /api/v1/catalog/home` returns the resolved sections, with every app as a full `Entry` and every pack as a full pack record, so the UI draws the page from one request. Group headings use the authored category label (# Category labels). The box derives nothing else: it does not compute rank and does not re-sort sections, slides, packs or groups.
+`GET /api/v1/catalog/home` returns the resolved sections, with every app as a full `Entry` and every pack as a full pack record, so the UI draws the page from one request. Group headings use the authored category label (# Category labels). The box derives nothing else: it does not compute rank and does not re-sort sections, slides, packs, groups or the popular list.
+
+**Covers go through the box.** An `Entry` with a published cover carries `cover_url`, the box's own route `GET /api/v1/catalog/{id}/cover?v=<hash>`, proxied and cached like the icon. It answers 404 for an app with no cover. A changed cover reaches a person at the next catalog sync: the new published URL is a new file in the box's cache (the cache is named by URL, so the 24-hour expiry does not hold the old picture back), and it gives a new `v`, so a browser does not show a picture it kept.
 
 **Art goes through the box.** A slide's and a pack's `illustration_url` is opaque, like every published URL (# What we run). The brain proxies and caches it like an app icon, behind its own `GET /api/v1/catalog/illustration?key=<key>`, where the key is a short hash of the published URL. So the dashboard stays same-origin, and the art keeps working through a short network drop. The route serves only art the payload names: any other key is a 404.
 
@@ -294,15 +301,17 @@ The look follows `DESIGN.md` # Store page. There is no page title.
 
 The store draws the sections in the order the catalog sends them:
 
+- **updated:** the section's title over cover cards, in the same grid as a category shelf.
+- **popular:** the section's title over app rows (a large icon, the name, the tagline and the first category as a tag), up to four to a line.
 - **discover:** a banner with one slide per authored slide, in order. A slide's `size` does not change how it looks. The art is the `illustration_url`. A slide without one gets a ground drawn from the app's icon. The words are the headline (or the app's name), the blurb (or the tagline) and an **Install** button with the app's name, which opens the app page (`/store/<id>`), where the install starts. The headline and the art link there too. Neighbour slides peek in at the sides when the window has room. The banner moves on every 7 seconds. It stops on hover, on focus inside, when the tab is hidden and during a search, and it does not move by itself when reduced motion is set. Arrows, progress bars, the arrow keys and a swipe move it too.
 - **intents and packs:** a row of large pack cards that scrolls sideways, with previous and next buttons beside the heading when the cards do not fit (not on a touch-only screen). A card shows the pack's art (or a ground drawn from its apps' icons), its title and a line of app names. The whole card opens the pack page.
 - **categories:** one shelf per group, headed by the group's label, with cover cards and **Show all**, which opens that category. A shelf shows at least four apps when the category has them: the group's picked apps first, then the category's other apps in listing order.
 
 **Category chips** sit under the banner, or first when there is none: "All", then the categories with apps on this box, in authored order. They wrap onto more lines, and on a phone they scroll sideways. A chip shows that category's apps in place of everything below the chips, so the banner and the chips stay put. "All", or the selected chip again, goes back. Each known category has an icon and a colour in one small map in the UI (`web-ui/src/lib/storeLayout.ts`), and any other category gets a neutral icon. The catalog will send icons and colours later, and the map is the fallback.
 
-**Covers.** The catalog sends no app covers yet, so a card's cover is drawn from the app's icon, on a colour picked from the app's id.
+**Covers.** A card shows the app's cover. An app without one, or whose cover fails to load, gets a cover drawn from its icon, on a colour picked from the app's id.
 
-There are no badges anywhere on the page.
+There are no badges or dates on the page, and the updated and popular sections have no **Show all**.
 
 **A pack never installs in one step.** A pack card opens the pack page at `/store/packs/<id>`. That page lists the pack's apps, and each app has its own Install button, which runs that app's normal install flow, the same as Install on the app page. The user installs a pack one app at a time and answers each app's own install steps. `GET /api/v1/catalog/pack?id=<id>` serves the page and returns 404 for a pack this box cannot show.
 
@@ -378,10 +387,10 @@ Modelling a field is per-consumer work: this same subset-and-drop rule holds for
 
 _(Updated for the shipped design — `DECISIONS.md` 2026-07-02, #62. The earlier signed-static-CDN calls are superseded; the digest-pinning and don't-host-images calls carry over.)_
 
-- **The catalog is served by the catalog service's HTTP API,** not a static CDN file. The box fetches **browse data** for its own surface in one request (`GET /catalog?env=`) and an app's **install payload** only when it installs that app (`GET /catalog/apps/{id}/manifest` and `/compose`). It is a **thin client that keeps no catalog on disk**. Not synced ⇒ empty store; only icons and screenshots are cached, with a 24-hour expiry (`DECISIONS.md` 2026-08-17).
+- **The catalog is served by the catalog service's HTTP API,** not a static CDN file. The box fetches **browse data** for its own surface in one request (`GET /catalog?env=`) and an app's **install payload** only when it installs that app (`GET /catalog/apps/{id}/manifest` and `/compose`). It is a **thin client that keeps no catalog on disk**. Not synced ⇒ empty store; only artwork (icons, covers, screenshots) is cached, with a 24-hour expiry (`DECISIONS.md` 2026-08-17).
 - **Browse and install are separate fetches** (#434). Carrying every app's manifest, compose and resolved images inside the browse response made 77% of a 614KB payload install data for apps the box would never install, and it put the box's install path and its store grid behind one shape. Splitting them also killed the index digest, which is what made every published field a flag day.
 - **Environment filtering is server-side.** The box sends `?env=<appliance|hosted>` and shows what it receives; it runs no second pass for the environment. The one thing the box hides itself is a fact the catalog service cannot know: an app that needs a box feature this box lacks (# Apps this box cannot run). An installed app that leaves the box's surface keeps working (its manifest lives next to the installation) but loses its catalog-supplied card metadata (# Failure modes).
-- **Every published URL is opaque.** The box follows `icon_url`, `screenshot_urls`, `manifest_url` and `compose_url` as given and assembles no paths of its own, so artwork or documents can move to another origin without a box-side change.
+- **Every published URL is opaque.** The box follows `icon_url`, `cover_url`, `screenshot_urls`, `manifest_url` and `compose_url` as given and assembles no paths of its own, so artwork or documents can move to another origin without a box-side change.
 - **App manifests and compose files are authored in the store, not in `os`.** The `os` repo holds the schema, the admission policy, and the tooling; the artifacts live in `onmoose/store` and reach a box only through the published snapshot. Catalog fixtures in `os` are synthetic.
 - **No signing, and no integrity digest.** Trust is **TLS to the catalog service**, which authenticates the origin; HTTP framing catches a truncated body. A signature would re-authenticate bytes TLS already covers, for a key-distribution cost and no threat it closes. The digest was cache machinery wearing an integrity label, and it cost a flag day per published field (#434); the opaque `version` token does the cache job. The schema version stays as the one refusal.
 - **Authors declare image versions; CI resolves digests into the published catalog.** The brain pulls by digest — the resolved `@sha256:…` lives in each app's `images:` block inside the verbatim manifest the box fetches and re-parses. Tag mutation on upstream registries can't ship malicious code to a box.

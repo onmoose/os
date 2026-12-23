@@ -1169,6 +1169,8 @@ components:
             - "null"
         changelog_url:
           type: string
+        cover_url:
+          type: string
         external_costs:
           items:
             $ref: "#/components/schemas/ExternalCost"
@@ -1200,6 +1202,8 @@ components:
             - array
             - "null"
         short_description:
+          type: string
+        updated_at:
           type: string
         version:
           type: string
@@ -1284,6 +1288,8 @@ components:
           type:
             - array
             - "null"
+        cover_url:
+          type: string
         footprint:
           $ref: "#/components/schemas/Footprint"
         icon_glyph:
@@ -1295,6 +1301,8 @@ components:
         name:
           type: string
         short_description:
+          type: string
+        updated_at:
           type: string
         version:
           type: string
@@ -1553,6 +1561,12 @@ components:
     HomeSection:
       additionalProperties: false
       properties:
+        apps:
+          items:
+            $ref: "#/components/schemas/Entry"
+          type:
+            - array
+            - "null"
         groups:
           items:
             $ref: "#/components/schemas/HomeGroupView"

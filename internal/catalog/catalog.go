@@ -47,6 +47,7 @@ type source interface {
 	Detail(id string) (Detail, error)
 	IconPath(id string) (string, error)
 	ScreenshotPath(id string, i int) (string, error)
+	CoverPath(id string) (string, error)
 	// Load returns the app's install payload: the parsed manifest and the
 	// verbatim compose bytes. It takes a context because the remote source
 	// fetches the two documents over the network (#434) — it is an install-path
@@ -108,6 +109,7 @@ func (c *Catalog) IconPath(id string) (string, error) { return c.src.IconPath(id
 func (c *Catalog) ScreenshotPath(id string, i int) (string, error) {
 	return c.src.ScreenshotPath(id, i)
 }
+func (c *Catalog) CoverPath(id string) (string, error) { return c.src.CoverPath(id) }
 func (c *Catalog) Load(ctx context.Context, id string) (*manifest.Manifest, []byte, error) {
 	return c.src.Load(ctx, id)
 }
@@ -143,28 +145,40 @@ type Home struct {
 	Sections []HomeSection `json:"sections,omitempty"`
 }
 
+// defaultUpdatedLimit is how many apps an updated section shows when the
+// catalog names no limit. The publisher fills one in, so this is a guard.
+const defaultUpdatedLimit = 8
+
 // The landing section types the box knows. A section of any other type is
 // dropped when the snapshot is resolved, so the store can publish a new one
 // before the box can draw it.
 const (
 	SectionSearch     = "search"
 	SectionDiscover   = "discover"
+	SectionUpdated    = "updated"
+	SectionPopular    = "popular"
 	SectionIntents    = "intents"
 	SectionPacks      = "packs"
 	SectionCategories = "categories"
 )
 
 // HomeSection is one resolved landing section. Which fields it uses depends on
-// Type: search has Suggestions, discover has Slides, intents and packs have
-// Packs, and categories has Groups. Every app is a full Entry and every pack a
+// Type: search has Suggestions, discover has Slides, updated and popular have
+// Apps, intents and packs have Packs, and categories has Groups. Every app is a full Entry and every pack a
 // full Pack, so the UI needs no second request to draw the page.
 type HomeSection struct {
 	Type        string          `json:"type"`
 	Title       string          `json:"title,omitempty"`
 	Suggestions []string        `json:"suggestions,omitempty"`
 	Slides      []Slide         `json:"slides,omitempty"`
+	Apps        []Entry         `json:"apps,omitempty"`
 	Packs       []Pack          `json:"packs,omitempty"`
 	Groups      []HomeGroupView `json:"groups,omitempty"`
+
+	// limit is an updated section's cut. The source returns every dated app,
+	// and Home cuts the list after the views over it (WithoutRemapApps) have
+	// dropped what this box cannot run, so the row stays full.
+	limit int
 }
 
 // Slide is one discover slide. Size is "hero" or "side". Headline and Blurb
@@ -261,6 +275,9 @@ func (c *Catalog) Home() (Home, error) {
 		return Home{}, err
 	}
 	for i := range sections {
+		if n := sections[i].limit; n > 0 && len(sections[i].Apps) > n {
+			sections[i].Apps = sections[i].Apps[:n]
+		}
 		for j := range sections[i].Groups {
 			sections[i].Groups[j].Label = labelFor(vocab, sections[i].Groups[j].Category)
 		}
@@ -508,6 +525,9 @@ type Entry struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	// UpdatedAt (YYYY-MM-DD) is when this version became available in the
+	// catalog. Empty when the catalog does not say.
+	UpdatedAt string `json:"updated_at,omitempty"`
 
 	// ShortDescription is the one-line tagline (manifest description.short).
 	ShortDescription string `json:"short_description,omitempty"`
@@ -522,6 +542,9 @@ type Entry struct {
 	// IconGlyph is the manifest's Lucide-icon fallback name (kebab-case) the store
 	// renders when IconURL is empty. Empty (and no IconURL) ⇒ the generic glyph.
 	IconGlyph string `json:"icon_glyph,omitempty"`
+	// CoverURL points at the brain's cover route for this app, set only when
+	// the catalog publishes a cover. Empty ⇒ the store draws one from the icon.
+	CoverURL string `json:"cover_url,omitempty"`
 
 	// Footprint is the on-disk summary the store grid renders without a second
 	// fetch (APP_STORE.md # Catalog schema). The image totals are an upper bound
@@ -591,6 +614,14 @@ func (d Detail) Recommended() manifest.Recommended { return d.recommended }
 // published asset behind them), so the UI's hard-coded route shapes never
 // change. Kept here so the URL shape lives next to the types that carry it.
 func iconURL(id string) string { return "/api/v1/catalog/" + id + "/icon" }
+
+// coverURL is the brain-served route for an app's cover. The route is per app,
+// so the v query carries a short hash of the published URL: a new picture gets
+// a new URL here too, and a browser cache never shows the old one. The route
+// itself does not read v.
+func coverURL(id, ref string) string {
+	return "/api/v1/catalog/" + id + "/cover?v=" + illustrationKey(ref)
+}
 
 // illustrationURL is the brain-served route for a slide or pack illustration.
 // The art has no id of its own, so the route takes a key made from its

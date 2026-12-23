@@ -45,6 +45,10 @@ func TestParseFixtureSnapshot(t *testing.T) {
 	if a.IconURL == "" || len(a.ScreenshotURLs) != 2 {
 		t.Errorf("app %q asset URLs not carried: icon=%q screenshots=%v", a.ID, a.IconURL, a.ScreenshotURLs)
 	}
+	// The date and the cover feed the landing page and the cards.
+	if a.UpdatedAt == "" || a.CoverURL == "" {
+		t.Errorf("app %q: updated_at=%q cover_url=%q, want both carried", a.ID, a.UpdatedAt, a.CoverURL)
+	}
 	// The browse payload must carry no install payload: that is the whole point
 	// of the split (#434). A published record leaves these empty; only a staged
 	// local seed file inlines them.

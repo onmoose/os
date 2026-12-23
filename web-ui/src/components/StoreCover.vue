@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// StoreCover: an app card's cover. With a `url` it shows that picture. The
-// catalog sends no covers yet, so without one (or when it fails to load) it is
-// drawn from the app's icon: a big blurred copy as the ground and the sharp
+// StoreCover: an app card's cover. With the app's `cover_url` it shows that
+// picture. Without one (or when it fails to load) it is drawn from the app's
+// icon: a big blurred copy as the ground and the sharp
 // icon in the middle. The fixed ratio means nothing moves when pictures arrive,
 // and `contain` keeps the blur cheap with many cards on screen.
 import { ref, watch } from "vue";
@@ -9,19 +9,19 @@ import type { CatalogEntry } from "../api";
 import AppIcon from "@/components/ui/AppIcon.vue";
 import { coverColor } from "../lib/storeLayout";
 
-const props = defineProps<{ app: CatalogEntry; url?: string | null }>();
+const props = defineProps<{ app: CatalogEntry }>();
 
 const brokenCover = ref(false);
 const brokenIcon = ref(false);
-watch(() => props.url, () => (brokenCover.value = false));
+watch(() => props.app.cover_url, () => (brokenCover.value = false));
 watch(() => props.app.icon_url, () => (brokenIcon.value = false));
 </script>
 
 <template>
   <span class="relative block aspect-[300/168] w-full overflow-hidden rounded-xl [contain:strict]" aria-hidden="true">
     <img
-      v-if="url && !brokenCover"
-      :src="url"
+      v-if="app.cover_url && !brokenCover"
+      :src="app.cover_url"
       alt=""
       class="size-full object-cover"
       loading="lazy"
