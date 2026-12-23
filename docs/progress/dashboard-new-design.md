@@ -24,7 +24,7 @@ The dashboard leaves the Oatmeal style ([oatmeal-theme.md](oatmeal-theme.md), [o
 ## Known gaps & deviations
 
 - **The designer drew Home and the Store only.** The other pages follow the same rules without a design of their own.
-- **Checked with made-up data**, in headless Chrome, at computer and phone sizes. Not run against a real box, and not in Firefox or Safari.
+- **Checked with made-up data**, in headless Chrome at computer and phone sizes, and five pages in Firefox at computer size. Not run against a real box, and not in Safari.
 - **The unread count** is white on the designer's green, under the 4.5:1 text contrast. The button's spoken label also says the number.
 - **Community and Automation** have no icon from the designer, so they use Lucide icons.
 - **An admin can no longer install a new app for everyone from the dashboard.**
