@@ -116,6 +116,7 @@ web-ui/
         ├── StoreAppCard.vue    # cover card (links to the detail page)
         ├── StoreCover.vue      # a card's cover: a picture, or drawn from the icon
         ├── StoreAppRow.vue     # app as a row: search results and Popular
+        ├── StoreOpenButton.vue # the Open button on a card or row of an installed app
         ├── StorePackRow.vue    # a packs section: heading, sideways row, previous and next buttons
         ├── StorePackCard.vue   # pack card; opens the pack page
         ├── StorePackApp.vue    # one app on the pack page, with its own Install
