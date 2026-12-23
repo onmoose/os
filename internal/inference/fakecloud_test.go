@@ -41,11 +41,13 @@ type fakeCloud struct {
 	mintStatus    int    // answer this status to a mint (with mintCode)
 	mintCode      string //
 	revokeStatus  int    // answer this status to a revoke
+	revokeCode    string // the code with it; empty means unavailable
 	onMint        func() // runs inside a mint, after the key exists
 	subBody       string // answer to a subscription read; empty answers 404
 	subStatus     int    // answer this status to a subscription read, with no body
 
 	// What the test reads back.
+	revokes       int // revoke requests that arrived, refused ones included
 	registerCalls int
 	signedCalls   []string // "METHOD path" of each verified signed request
 	mintBodies    []string
@@ -76,6 +78,9 @@ func (f *fakeCloud) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == RegisterPath && r.Method == http.MethodPost {
 		f.register(w, r)
 		return
+	}
+	if r.Method == http.MethodDelete {
+		f.revokes++
 	}
 	f.signed(w, r)
 }
@@ -188,7 +193,11 @@ func (f *fakeCloud) signed(w http.ResponseWriter, r *http.Request) {
 		f.mint(w, body)
 	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, KeysPath+"/"):
 		if f.revokeStatus != 0 {
-			writeErr(w, f.revokeStatus, CodeUnavailable)
+			code := f.revokeCode
+			if code == "" {
+				code = CodeUnavailable
+			}
+			writeErr(w, f.revokeStatus, code)
 			return
 		}
 		id := strings.TrimPrefix(r.URL.Path, KeysPath+"/")

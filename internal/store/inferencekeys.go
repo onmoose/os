@@ -46,7 +46,12 @@ const inferenceKeyCols = `instance_id, key_id, api_key, base_url, error_code, er
 // PutInferenceKey writes the key row of an instance, replacing the one it has.
 // The instance must exist.
 func (s *Store) PutInferenceKey(k InferenceKey) error {
-	_, err := s.db.Exec(
+	return putInferenceKey(s.db, k)
+}
+
+// putInferenceKey is PutInferenceKey on the database or inside a transaction.
+func putInferenceKey(db execer, k InferenceKey) error {
+	_, err := db.Exec(
 		`INSERT OR REPLACE INTO instance_inference_keys (`+inferenceKeyCols+`) VALUES (?,?,?,?,?,?,?)`,
 		k.InstanceID, k.KeyID, k.Key, k.BaseURL, k.ErrorCode, unixOrZero(k.ErrorOpensAt), k.UpdatedAt.Unix())
 	return err

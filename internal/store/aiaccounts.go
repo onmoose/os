@@ -408,9 +408,10 @@ var ErrBindingGone = errors.New("an ai binding changed since it was read")
 // and same account, when the transaction runs; otherwise an account delete
 // ran in between, cfg would bring its values back, and the write is refused
 // with ErrBindingGone. A new binding whose account no longer exists is
-// refused the same way. Nothing is written in either case. The store has one
+// refused the same way. key, when not nil, is the instance's new inference
+// key row, written with them. Nothing is written on any error. The store has one
 // connection, so the check and the write cannot interleave with a delete.
-func (s *Store) SetInstanceConfigAndAIBindings(instanceID string, cfg []InstanceConfig, slots []string, bindings []AIBinding, keep []AIBinding) error {
+func (s *Store) SetInstanceConfigAndAIBindings(instanceID string, cfg []InstanceConfig, slots []string, bindings []AIBinding, keep []AIBinding, key *InferenceKey) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -448,6 +449,13 @@ func (s *Store) SetInstanceConfigAndAIBindings(instanceID string, cfg []Instance
 			return err
 		}
 	}
+	if key != nil {
+		k := *key
+		k.InstanceID = instanceID
+		if err := putInferenceKey(tx, k); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -479,8 +487,10 @@ type SlotWrite struct {
 // binding no longer names accountID (rebound, or the account was deleted
 // since the caller read it) is skipped and nothing is written for it, so a
 // re-stamp can never bring back a deleted key. The other config values are
-// not touched. It returns how many slots were written.
-func (s *Store) ApplyAISlotValues(instanceID, accountID string, writes []SlotWrite) (int, error) {
+// not touched. key, when not nil, is the instance's new inference key row,
+// written only when at least one slot is. It returns how many slots were
+// written; on an error nothing is.
+func (s *Store) ApplyAISlotValues(instanceID, accountID string, writes []SlotWrite, key *InferenceKey) (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
@@ -524,6 +534,13 @@ func (s *Store) ApplyAISlotValues(instanceID, accountID string, writes []SlotWri
 			}
 		}
 		applied++
+	}
+	if key != nil && applied > 0 {
+		k := *key
+		k.InstanceID = instanceID
+		if err := putInferenceKey(tx, k); err != nil {
+			return 0, err
+		}
 	}
 	return applied, tx.Commit()
 }

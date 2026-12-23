@@ -262,11 +262,10 @@ func (m *Manager) bindManagedAtInstall(ctx context.Context, id string, man *mani
 	return cfg, out, &k, nil
 }
 
-// putManagedKey records the key an instance holds.
-func (m *Manager) putManagedKey(id string, k ManagedKey) error {
-	return m.store.PutInferenceKey(store.InferenceKey{
-		InstanceID: id, KeyID: k.KeyID, Key: k.Key, BaseURL: k.BaseURL, UpdatedAt: time.Now(),
-	})
+// managedKeyRow is the row that records the key an instance holds. UpdatedAt is
+// the time the key was issued: only a new key writes it.
+func managedKeyRow(id string, k ManagedKey) store.InferenceKey {
+	return store.InferenceKey{InstanceID: id, KeyID: k.KeyID, Key: k.Key, BaseURL: k.BaseURL, UpdatedAt: time.Now()}
 }
 
 // bindManagedInChange is bindManagedAtInstall for a config edit. When the edit
@@ -300,7 +299,7 @@ func (m *Manager) bindManagedInChange(ctx context.Context, id string, man *manif
 		if !isManaged(b) || slices.Contains(out.Slots, b.Slot) {
 			continue
 		}
-		values, models := managedValues(man, b.Slot, k, b.Models, prov)
+		values, models := managedValues(man, b.Slot, k, withPicks(b.Models, change.ManagedPicks[b.Slot]), prov)
 		out.Values = withSlotValues(man, out.Values, b.Slot, values)
 		b.Models = models
 		out.Slots = append(out.Slots, b.Slot)
@@ -309,17 +308,26 @@ func (m *Manager) bindManagedInChange(ctx context.Context, id string, man *manif
 	return out, &k, nil
 }
 
+// withPicks is the recorded models with the edit's picks laid over them.
+func withPicks(recorded, picks map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	maps.Copy(out, recorded)
+	maps.Copy(out, picks)
+	return out
+}
+
 // recheckKeptModels applies the model rule to the moose slots a config edit
 // keeps as they are (the API does not list a re-sent moose binding, so an app
 // that is already on Antler can save on a box whose plan is not billed). No key
 // is asked for and the account is not checked: only the models are looked at.
-// With an available Antler entry, a recorded model it no longer lists is
-// dropped, and a slot left with none gets the entry's default for the type; an
-// unavailable entry changes nothing. A slot whose models change is written into
-// the app and its binding like any value change.
+// The models the edit picks for a slot replace its recorded ones first. With an
+// available Antler entry, a model it does not list is dropped, and a slot left
+// with none gets the entry's default for the type; an unavailable entry keeps
+// every model. A slot whose models change is written into the app and its
+// binding like any value change.
 func (m *Manager) recheckKeptModels(man *manifest.Manifest, bound []store.AIBinding, change ConfigChange) ConfigChange {
 	prov := m.antlerProvider()
-	if prov == nil {
+	if prov == nil && len(change.ManagedPicks) == 0 {
 		return change
 	}
 	out := ConfigChange{Values: slices.Clone(change.Values), Slots: slices.Clone(change.Slots), Bindings: slices.Clone(change.Bindings)}
@@ -328,15 +336,20 @@ func (m *Manager) recheckKeptModels(man *manifest.Manifest, bound []store.AIBind
 		if !isManaged(b) || slices.Contains(out.Slots, b.Slot) {
 			continue
 		}
-		// Only a type the binding already records is looked at: a type it never
-		// had is not the key's to add.
+		picks := change.ManagedPicks[b.Slot]
+		if prov == nil && len(picks) == 0 {
+			continue
+		}
+		want := withPicks(b.Models, picks)
+		// Only a type the binding records or the edit picks is looked at: any
+		// other type is not the key's to add.
 		fallback := map[string]string{}
-		for key := range b.Models {
-			if _, typ, ok := strings.Cut(key, "."); ok {
+		for key := range want {
+			if _, typ, ok := strings.Cut(key, "."); ok && prov != nil {
 				fallback[typ] = entryModelFor(prov, typ)
 			}
 		}
-		values, models := managedModelValues(man, b.Slot, fallback, b.Models, prov)
+		values, models := managedModelValues(man, b.Slot, fallback, want, prov)
 		same := true
 		nb := b
 		nb.Models = maps.Clone(b.Models)
@@ -370,29 +383,16 @@ func (m *Manager) recheckKeptModels(man *manifest.Manifest, bound []store.AIBind
 	return out
 }
 
-// settleManagedKey makes the key row follow a config edit that committed. A new
-// key is recorded. An app that no longer has a moose slot loses its row and its
-// key is revoked. If the new key cannot be recorded, it is revoked and the error
-// returned: the row would name the old key while the app holds the new one, and
-// the revoked key is found by the app's own check, which asks for another.
-func (m *Manager) settleManagedKey(ctx context.Context, id string, issued *ManagedKey) error {
-	if issued != nil {
-		if err := m.putManagedKey(id, *issued); err != nil {
-			if m.managed != nil {
-				m.managed.RevokeKey(ctx, issued.KeyID)
-			}
-			return fmt.Errorf("record the app's AI key: %w", err)
-		}
-		return nil
-	}
+// settleManagedKey takes the key away from an app that a committed config edit
+// moved off the moose account: its row goes and the key is revoked.
+func (m *Manager) settleManagedKey(ctx context.Context, id string) error {
 	bound, err := m.store.ListInstanceAIBindings(id)
 	if err != nil {
 		return fmt.Errorf("read bindings to settle the AI key: %w", err)
 	}
-	if slices.ContainsFunc(bound, isManaged) {
-		return nil
+	if !slices.ContainsFunc(bound, isManaged) {
+		m.dropManagedKey(ctx, id)
 	}
-	m.dropManagedKey(ctx, id)
 	return nil
 }
 
@@ -476,7 +476,8 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id, revokedKeyID string
 			}
 			writes = append(writes, w)
 		}
-		applied, err := m.store.ApplyAISlotValues(inst.ID, store.BoxAIAccountID, writes)
+		row := managedKeyRow(inst.ID, k)
+		applied, err := m.store.ApplyAISlotValues(inst.ID, store.BoxAIAccountID, writes, &row)
 		if err != nil {
 			// Nothing was written, so no row will ever name the new key: revoke
 			// it here or nothing can.
@@ -489,12 +490,6 @@ func (m *Manager) ReissueManagedKey(ctx context.Context, id, revokedKeyID string
 			m.managed.RevokeKey(ctx, k.KeyID)
 			issued = nil
 			return false, nil
-		}
-		if err := m.putManagedKey(inst.ID, k); err != nil {
-			// The app holds the new key and the row names the old one. Revoking
-			// the new key makes the app's own check ask for another.
-			m.managed.RevokeKey(ctx, k.KeyID)
-			return true, fmt.Errorf("record key: %w", err)
 		}
 		if err := m.restampConfigEnv(inst.ID, man); err != nil {
 			// The row names the new key but the app's file still holds the

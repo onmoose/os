@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -330,8 +331,8 @@ func TestServiceErrorsReachTheCallerWithTheirCode(t *testing.T) {
 		t.Fatalf("message = %q", got)
 	}
 	var e *Error
-	if !errors.As(err, &e) || e.Retryable() {
-		t.Fatalf("a billing refusal is not retryable: %v", err)
+	if !errors.As(err, &e) || e.Status != http.StatusPaymentRequired {
+		t.Fatalf("a billing refusal keeps its status: %v", err)
 	}
 }
 
@@ -347,8 +348,8 @@ func TestAKeyRequestWithoutAPlanIsRefusedWithItsCode(t *testing.T) {
 		t.Fatalf("message = %q", got)
 	}
 	var e *Error
-	if !errors.As(err, &e) || e.Retryable() {
-		t.Fatalf("a refusal for no plan is not retryable: %v", err)
+	if !errors.As(err, &e) || e.Status != http.StatusPaymentRequired {
+		t.Fatalf("a refusal for no plan keeps its status: %v", err)
 	}
 }
 
@@ -381,7 +382,7 @@ func TestUnreachableServiceIsRetryable(t *testing.T) {
 	f.cloud.srv.Close()
 	err := f.svc.Register(context.Background())
 	var e *Error
-	if !errors.As(err, &e) || !e.Retryable() || e.Status != 0 {
+	if !errors.As(err, &e) || !sameForEveryKey(err) || e.Status != 0 {
 		t.Fatalf("err = %v", err)
 	}
 	if strings.Contains(err.Error(), "http") {
@@ -459,7 +460,7 @@ func TestRevokedKeyGetsANewOne(t *testing.T) {
 			{InstanceID: "app-revoked", Key: "k-revoked", BaseURL: gw.URL + "/v1"},
 			{InstanceID: "app-good", Key: "k-good", BaseURL: gw.URL + "/v1"},
 			{InstanceID: "app-paused", Key: "k-paused", BaseURL: gw.URL + "/v1"},
-			{InstanceID: "app-bad", Key: "k-bad", BaseURL: gw.URL + "/v1"},
+			{InstanceID: "app-bad", Key: "k-bad", BaseURL: gw.URL + "/v1", UpdatedAt: f.cloud.clock()},
 		},
 	}
 	f.svc.SetKeyBook(book)
@@ -663,5 +664,150 @@ func TestCheckKeysKeepsAWindowRefusalAndItsReopeningTime(t *testing.T) {
 		if book.errors[id] != "" || !book.opens[id].IsZero() {
 			t.Fatalf("%s after a good answer: %q opens %v", id, book.errors[id], book.opens[id])
 		}
+	}
+}
+
+// issue asks for a key for each instance and returns the key ids.
+func (f *fixture) issue(t *testing.T, instances ...string) []string {
+	t.Helper()
+	var ids []string
+	for _, in := range instances {
+		k, err := f.svc.IssueKey(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, k.KeyID)
+	}
+	return ids
+}
+
+func (f *fixture) revokes() int {
+	f.cloud.mu.Lock()
+	defer f.cloud.mu.Unlock()
+	return f.cloud.revokes
+}
+
+func (f *fixture) wantPending(t *testing.T, ids ...string) {
+	t.Helper()
+	if left, err := f.svc.pending(); err != nil || !slices.Equal(left, ids) {
+		t.Fatalf("pending = %v (%v), want %v", left, err, ids)
+	}
+}
+
+// A wrong clock refuses every signed call. The revokes are kept, a pass costs
+// one call, and they happen once the clock is right.
+func TestRevokeRefusedForAWrongClockIsKept(t *testing.T) {
+	f := newFixture(t)
+	f.register(t)
+	ids := f.issue(t, "app-1", "app-2")
+	f.svc.client.Now = func() time.Time { return f.cloud.clock().Add(-10 * time.Minute) }
+	for _, id := range ids {
+		f.svc.RevokeKey(context.Background(), id)
+	}
+	f.wantPending(t, ids...)
+	before := f.revokes()
+	f.svc.RetryRevokes(context.Background())
+	f.wantPending(t, ids...)
+	if got := f.revokes() - before; got != 1 {
+		t.Fatalf("a pass with a bad clock made %d calls, want 1", got)
+	}
+	f.svc.client.Now = f.cloud.clock
+	f.svc.RetryRevokes(context.Background())
+	f.wantPending(t)
+	if f.cloud.live["app-1"] || f.cloud.live["app-2"] {
+		t.Fatalf("live = %v", f.cloud.live)
+	}
+}
+
+func TestOnlyABadRequestDropsARefusedRevoke(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		kept   bool
+	}{
+		{400, CodeBadRequest, false},
+		{401, CodeStaleTimestamp, true},
+		{401, CodeReplayedNonce, true},
+		{401, CodeBadSignature, true},
+		{401, CodeNotRegistered, true},
+		{403, CodeInferenceOff, true},
+		{403, "something_new", true},
+		{500, CodeInternal, true},
+	} {
+		f := newFixture(t)
+		f.register(t)
+		ids := f.issue(t, "app-1")
+		f.cloud.revokeStatus, f.cloud.revokeCode = tc.status, tc.code
+		f.svc.RevokeKey(context.Background(), ids[0])
+		left, _ := f.svc.pending()
+		if (len(left) == 1) != tc.kept {
+			t.Errorf("%d %s: pending = %v, kept want %v", tc.status, tc.code, left, tc.kept)
+		}
+		// The same answer on a retry. (not_registered leaves the box
+		// unregistered, so no retry is made.)
+		f.svc.queueRevoke(ids[0])
+		f.svc.RetryRevokes(context.Background())
+		left, _ = f.svc.pending()
+		if (len(left) == 1) != tc.kept {
+			t.Errorf("%d %s after a retry: pending = %v, kept want %v", tc.status, tc.code, left, tc.kept)
+		}
+	}
+}
+
+func TestNoRevokeRetryWhileUnregistered(t *testing.T) {
+	f := newFixture(t)
+	f.svc.queueRevoke("ik_1")
+	f.svc.RetryRevokes(context.Background())
+	f.wantPending(t, "ik_1")
+	if f.revokes() != 0 {
+		t.Fatalf("revoke calls = %d", f.revokes())
+	}
+}
+
+// A pass that stops early keeps the keys it did not try.
+func TestAStoppedPassKeepsWhatItDidNotTry(t *testing.T) {
+	f := newFixture(t)
+	f.register(t)
+	for _, id := range []string{"ik_unknown", "ik_a", "ik_b"} {
+		f.svc.queueRevoke(id)
+	}
+	calls := 0
+	// The first call is good, every later one has a wrong clock.
+	f.svc.client.Now = func() time.Time {
+		calls++
+		if calls == 1 {
+			return f.cloud.clock()
+		}
+		return f.cloud.clock().Add(-10 * time.Minute)
+	}
+	f.svc.RetryRevokes(context.Background())
+	f.wantPending(t, "ik_a", "ik_b")
+	if f.revokes() != 2 {
+		t.Fatalf("revoke calls = %d, want 2", f.revokes())
+	}
+}
+
+func TestUnknownKeyIsReplacedOnlyWhenOld(t *testing.T) {
+	f := newFixture(t)
+	f.register(t)
+	gw := gateway(t, map[string][2]any{"k-old": {401, CodeInvalidAPIKey}, "k-young": {401, CodeInvalidAPIKey}})
+	now := f.cloud.clock()
+	book := &fakeBook{holders: []Holder{
+		{InstanceID: "app-old", Key: "k-old", BaseURL: gw.URL + "/v1", UpdatedAt: now.Add(-24 * time.Hour)},
+		{InstanceID: "app-young", Key: "k-young", BaseURL: gw.URL + "/v1", UpdatedAt: now.Add(-23 * time.Hour)},
+	}}
+	f.svc.SetKeyBook(book)
+	f.svc.CheckKeys(context.Background())
+	if !slices.Equal(book.reissued, []string{"app-old"}) {
+		t.Fatalf("reissued = %v", book.reissued)
+	}
+	if book.errors["app-young"] != CodeInvalidAPIKey || book.errors["app-old"] != "" {
+		t.Fatalf("errors = %v", book.errors)
+	}
+	// A re-request that fails with no code keeps what the gateway said.
+	book.reissueEr = errors.New("disk full")
+	f.svc.CheckKeys(context.Background())
+	if book.errors["app-old"] != CodeInvalidAPIKey {
+		t.Fatalf("errors = %v", book.errors)
 	}
 }
