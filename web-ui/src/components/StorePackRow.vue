@@ -3,9 +3,10 @@
 // cards that scrolls sideways. When the cards do not fit, previous and next
 // buttons sit on the heading line, for a mouse with no sideways wheel. A touch
 // screen swipes instead, so it has no buttons.
-import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { nextTick, ref, watch } from "vue";
 import { ChevronLeft, ChevronRight } from "lucide-vue-next";
 import type { CatalogPack } from "../api";
+import { useSideScroll } from "../useSideScroll";
 import Button from "@/components/ui/Button.vue";
 import Heading from "@/components/ui/Heading.vue";
 import StorePackCard from "./StorePackCard.vue";
@@ -13,19 +14,7 @@ import StorePackCard from "./StorePackCard.vue";
 const props = defineProps<{ title: string; packs: CatalogPack[] }>();
 
 const row = ref<HTMLElement | null>(null);
-const overflows = ref(false);
-const atStart = ref(true);
-const atEnd = ref(false);
-
-function measure() {
-  const el = row.value;
-  // No width while the landing is hidden. The observer fires again when it shows.
-  if (!el || !el.clientWidth) return;
-  const max = el.scrollWidth - el.clientWidth;
-  overflows.value = max > 1;
-  atStart.value = el.scrollLeft <= 1;
-  atEnd.value = el.scrollLeft >= max - 1;
-}
+const { overflows, atStart, atEnd, measure, moveBy } = useSideScroll(row);
 
 // scroll moves by the number of whole cards that fit, and at least one.
 function scroll(direction: -1 | 1) {
@@ -35,16 +24,9 @@ function scroll(direction: -1 | 1) {
   const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
   const step = card.offsetWidth + gap;
   const cards = Math.max(1, Math.floor((el.clientWidth + gap) / step));
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  el.scrollBy({ left: direction * cards * step, behavior: still ? "instant" : "smooth" });
+  moveBy(direction * cards * step);
 }
 
-let observer: ResizeObserver | undefined;
-onMounted(() => {
-  observer = new ResizeObserver(measure);
-  if (row.value) observer.observe(row.value);
-});
-onUnmounted(() => observer?.disconnect());
 watch(() => props.packs, () => nextTick(measure));
 </script>
 

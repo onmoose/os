@@ -65,6 +65,7 @@ web-ui/
     ├── sshDraft.ts         # the SSH screen's unsaved draft: the save body, and the
     │                       #   sessionStorage copy that survives a reload or the
     │                       #   hosted owner's portal confirm
+    ├── useSideScroll.ts    # a row that scrolls sideways: what is hidden on each side, and moving it
     ├── useInstall.ts       # catalog-app install flow: which copies the caller has
     │                       #   (Install button state), what Install does
     │                       #   (useStartInstall, shared by the detail and pack
