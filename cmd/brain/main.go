@@ -133,11 +133,12 @@ func main() {
 	// request and with a TTL. No baked catalog ships in the image. Env filtering is by
 	// the resolved profile.
 	cat := catalog.NewRemote(catalog.RemoteOptions{
-		BaseURL:         cfg.catalogBaseURL,
-		Environment:     string(prof),
-		AssetCacheDir:   cfg.catalogAssetCacheDir,
-		SnapshotFile:    cfg.catalogSnapshotFile,
-		RefreshInterval: cfg.catalogRefresh,
+		BaseURL:          cfg.catalogBaseURL,
+		Environment:      string(prof),
+		AssetCacheDir:    cfg.catalogAssetCacheDir,
+		SnapshotFile:     cfg.catalogSnapshotFile,
+		ExtraAIProviders: loadDevAIProviders(os.Getenv("MOOSE_DEV_AI_PROVIDERS")),
+		RefreshInterval:  cfg.catalogRefresh,
 	})
 	slog.Info("catalog: remote source",
 		"profile", string(prof), "base_url", cfg.catalogBaseURL, "cache_dir", cfg.catalogAssetCacheDir,
@@ -174,7 +175,7 @@ func main() {
 	// make dev HOSTED=1 sets MOOSE_DEV_PLAIN_HTTP: its dev Caddy serves the
 	// hosted names on :80 only, so the links the box hands out must be http.
 	if envBool("MOOSE_DEV_PLAIN_HTTP", false) {
-		slog.Warn("dev: hosted URLs use plain http (MOOSE_DEV_PLAIN_HTTP)")
+		slog.Warn("dev: hosted URLs use plain http, and no wildcard certificate is ordered (MOOSE_DEV_PLAIN_HTTP)")
 		profile.UseHTTPForDev()
 	}
 	// On hosted, per-app routes and surfaced URLs use the public
@@ -262,9 +263,13 @@ func main() {
 
 	// The TLS policy and the dashboard route, which the brain writes at
 	// startup below and again when Caddy lost its config (#613).
+	// The dev loop (MOOSE_DEV_PLAIN_HTTP) serves plain http on :80 and has no
+	// image that can order the certificate, so it never configures the wildcard
+	// TLS policy, whatever enrollment its seed carries: it must not ask a real
+	// ACME or acme-dns service for anything.
 	edge := caddyEdge{
 		cd:            cd,
-		tls:           prof == profile.Hosted && enrollment.Complete(),
+		tls:           wantWildcardTLS(prof, enrollment, envBool("MOOSE_DEV_PLAIN_HTTP", false)),
 		certSubjects:  profile.CertSubjects(boxID),
 		acmeDNS:       cfg.acmeDNSEndpoint,
 		brainUpstream: cfg.dashboardBrainUpstream,
@@ -482,6 +487,11 @@ func main() {
 	// leaves them empty and keeps its open-on-empty-box /setup.
 	srv := api.NewServer(st, cat, life, bus, authMgr, host, auditor, healthMgr, live, applogs)
 	srv.SetEnvironment(prof, boxID, assertionKey)
+	// moose's AI (hosted only): registers the box's key and makes the moose
+	// account in the background, then serves the keys apps ask for.
+	if infra := startInference(pollCtx, prof, boxID, enrollment, cfg, st, life); infra != nil {
+		srv.SetInference(infra)
+	}
 	srv.SetAllowHostedOnly(cfg.devAllowHostedOnly)
 	srv.SetTrustedProxies(trustedProxies(cfg.trustedProxies))
 	// Same dir EnsureControlPlane reconciles from (above), so the UI image
@@ -727,6 +737,7 @@ type config struct {
 	devAllowHostedOnly     bool
 	profilePath            string
 	seedPath               string
+	updateTargetURL        string
 	acmeDNSEndpoint        string
 	trustedProxies         string
 }
@@ -783,6 +794,9 @@ func loadConfig() config {
 		// only when profile == hosted; absent on appliance. Overridable for tests
 		// and the cloud-lane harness.
 		seedPath: env("MOOSE_SEED_PATH", profile.DefaultSeedPath),
+		// The update-target endpoint, when the seed names none: the same
+		// variable host-agent reads. The origin of the box's AI keys follows it.
+		updateTargetURL: env("MOOSE_UPDATE_TARGET_URL", ""),
 		// Public acme-dns API endpoint the box's Caddy pushes its `_acme-challenge`
 		// TXT to for DNS-01 (C3b). A box-side constant — the same for every box, so
 		// it is not part of the seeded payload (cloud specs/ARCHITECTURE.md
@@ -1793,4 +1807,11 @@ func probeHealthy(status int, allowed []int) bool {
 		}
 	}
 	return false
+}
+
+// wantWildcardTLS is whether the brain configures the wildcard TLS policy: a
+// hosted box with a complete enrollment, and never the dev loop (plainHTTP),
+// which serves http on :80 only and must not order a certificate.
+func wantWildcardTLS(prof profile.Profile, enr profile.EnrollmentCredentials, plainHTTP bool) bool {
+	return prof == profile.Hosted && enr.Complete() && !plainHTTP
 }

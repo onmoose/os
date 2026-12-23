@@ -603,7 +603,7 @@ func TestAIAccountDeleteAfterRebindKeepsNewValues(t *testing.T) {
 	// Rebound to fresh just before the delete.
 	if err := h.st.SetInstanceConfigAndAIBindings("i_ai", []store.InstanceConfig{
 		{AppEnv: "ACME_API_KEY", Value: "sk-fresh", Secret: true}, {AppEnv: "ACME_MODEL", Value: "acme-1"},
-	}, []string{"ai.acme"}, []store.AIBinding{{Slot: "ai.acme", AccountID: fresh.ID}}, nil); err != nil {
+	}, []string{"ai.acme"}, []store.AIBinding{{Slot: "ai.acme", AccountID: fresh.ID}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	h.elevate("pass1")

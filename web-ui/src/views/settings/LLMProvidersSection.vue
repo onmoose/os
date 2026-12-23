@@ -17,7 +17,7 @@
 // instead, because the apps' slots may not fit the other provider.
 import { computed, ref } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { ArrowLeft, Plus } from "lucide-vue-next";
+import { ArrowLeft, ExternalLink, Plus } from "lucide-vue-next";
 import {
   api,
   appNames,
@@ -28,10 +28,12 @@ import {
   type AIAccountSaved,
   type AIProvider,
 } from "@/api";
+import { useMooseAI } from "@/useAntler";
 import { withElevation } from "@/elevate";
-import { COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
+import { ANTLER_ID, COMPATIBLE, OTHER, findProvider, isOther, modelIdProblem, serverModelsBody, withOther } from "@/aiProviders";
 import { errorMessage, fieldClass } from "@/mailProviderForm";
 import Button from "@/components/ui/Button.vue";
+import AIAccountUsage from "@/components/AIAccountUsage.vue";
 import AIProviderLogo from "@/components/AIProviderLogo.vue";
 import AIKeyForm from "@/components/install/AIKeyForm.vue";
 import ServiceGrid from "@/components/install/ServiceGrid.vue";
@@ -42,7 +44,9 @@ const accountsQuery = useQuery({
   queryKey: ["ai-accounts"],
   queryFn: () => api.get<{ accounts: AIAccount[] | null }>("/ai-accounts"),
 });
-const accounts = computed(() => accountsQuery.data.value?.accounts ?? []);
+// The box-level moose account is drawn by its own card below, not as one of
+// the user's accounts: it cannot be edited or deleted here.
+const accounts = computed(() => (accountsQuery.data.value?.accounts ?? []).filter((a) => !a.box_account));
 const isEmpty = computed(() => accountsQuery.isSuccess.value && accounts.value.length === 0);
 
 // The provider list comes from the catalog. Without it only "Other" can be
@@ -110,7 +114,8 @@ const addProvider = ref<AIProvider | null>(null); // set once Continue opens the
 const keyForm = ref<InstanceType<typeof AIKeyForm> | null>(null);
 
 // Every service, in the provider data's order, with My own server last.
-const services = computed(() => withOther(providers.value));
+// Antler has no key to add: it comes with the box's plan.
+const services = computed(() => withOther(providers.value.filter((p) => p.id !== ANTLER_ID)));
 
 function startAdd() {
   adding.value = true;
@@ -217,6 +222,12 @@ const remove = useMutation({
   onError: (e, a) => setRow(rowError, a.id, errorMessage(e)),
 });
 
+// ── Antler ──────────────────────────────────────────────────────────────────
+// A hosted box with a plan has Antler, its own AI (the API and the code call it
+// moose). The card lists the apps that use it; each app picks it, or another
+// service, in its own settings.
+const { moose } = useMooseAI();
+
 function fid(name: string, id = ""): string {
   return `llm-${name}${id ? `-${id}` : ""}`;
 }
@@ -234,6 +245,30 @@ function fid(name: string, id = ""): string {
     </section>
 
     <p v-if="pageNotice" class="text-sm text-muted-foreground">{{ pageNotice }}</p>
+
+    <!-- Antler: the box's own account, drawn like the others. An app picks it
+         in its own settings. -->
+    <section v-if="moose?.offered" class="space-y-3 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <div class="flex flex-wrap items-center gap-3">
+        <AIProviderLogo :provider="findProvider(providers, ANTLER_ID)" />
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-medium">{{ moose.plan_name || "Antler" }}</div>
+          <div v-if="moose.plan_description" class="text-xs text-muted-foreground">{{ moose.plan_description }}</div>
+        </div>
+        <Button
+          v-if="moose.change_plan_url"
+          as="a"
+          variant="secondary"
+          size="sm"
+          :href="moose.change_plan_url"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Change plan <ExternalLink class="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+      <AIAccountUsage :used-by="moose.used_by" />
+    </section>
 
     <!-- Add: the service grid, then the key form, as in the install flow. -->
     <section v-if="adding" class="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
@@ -303,9 +338,6 @@ function fid(name: string, id = ""): string {
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium">{{ a.label }}</div>
               <div class="truncate text-xs text-muted-foreground">{{ detailLine(a) }}</div>
-              <div class="text-xs text-muted-foreground">
-                {{ a.used_by?.length ? `Used by ${appNames(a.used_by)}` : "No app uses it yet" }}
-              </div>
             </div>
             <Button variant="secondary" size="sm" @click="startEdit(a)">Edit</Button>
             <Button
@@ -389,6 +421,8 @@ function fid(name: string, id = ""): string {
               <Button variant="ghost" @click="editFor = null">Cancel</Button>
             </div>
           </div>
+
+          <AIAccountUsage :used-by="a.used_by" />
 
           <p v-if="rowNotice[a.id]" class="text-xs text-muted-foreground">{{ rowNotice[a.id] }}</p>
           <p v-if="rowError[a.id]" class="text-xs text-destructive">{{ rowError[a.id] }}</p>

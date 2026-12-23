@@ -50,9 +50,12 @@ import { useAuth } from "../auth";
 import { useAppInstances, useInstallSubmit } from "../useInstall";
 import { useMailPresets } from "../mailProviderForm";
 import { formatSize } from "../utils";
+import { useMooseAI } from "../useAntler";
 import {
+  ANTLER_ID,
   aiSlots,
   bindingOf,
+  withAntler,
   groupNeed,
   isOther,
   OTHER,
@@ -109,6 +112,7 @@ import FitNotice from "../components/FitNotice.vue";
 import MailAddForm from "../components/install/MailAddForm.vue";
 import MailProviderLogo from "../components/MailProviderLogo.vue";
 import MailServiceGrid from "../components/install/MailServiceGrid.vue";
+import AntlerPanel from "../components/AntlerPanel.vue";
 import AIKeyForm from "../components/install/AIKeyForm.vue";
 import AccountList from "../components/install/AccountList.vue";
 import AIProviderLogo from "../components/AIProviderLogo.vue";
@@ -154,7 +158,23 @@ const providersQuery = useQuery({
   retry: 1,
   refetchOnWindowFocus: false,
 });
-const providers = computed(() => providersQuery.data.value?.providers ?? []);
+// Antler is listed first while the box can use it or needs a plan for it, and is
+// left out otherwise (aiProviders.ts withAntler). Its own read of the accounts
+// shares the cache of the one below, which waits for the slots this list gives.
+const { query: mooseQuery, moose } = useMooseAI();
+const antlerAccountsQuery = useQuery({
+  queryKey: ["ai-accounts"],
+  queryFn: () => api.get<{ accounts: AIAccount[] | null }>("/ai-accounts"),
+  enabled: computed(() => aiSlots(plan.value?.config ?? []).length > 0),
+  refetchOnWindowFocus: false,
+});
+const providers = computed(() =>
+  withAntler(
+    providersQuery.data.value?.providers ?? [],
+    antlerAccountsQuery.data.value?.accounts ?? undefined,
+    moose.value?.needs_plan === true,
+  ),
+);
 
 const configFields = computed(() => plan.value?.config ?? []);
 const requires = computed(() => plan.value?.requires ?? []);
@@ -179,6 +199,7 @@ const ready = computed(
   () =>
     !!plan.value &&
     !(hasAIFields.value && providersQuery.isPending.value) &&
+    !(hasAIFields.value && mooseQuery.isPending.value) &&
     !(needs.value.slots.length > 0 && aiAccountsQuery.isPending.value),
 );
 
@@ -666,6 +687,13 @@ async function continueAI(need: AINeed, page: "base" | "service" | "key" | "serv
     return;
   }
   if (mode === "grid") {
+    // Antler with its account made needs no key form: the account is the pick.
+    const box = pageService.value === ANTLER_ID ? accounts.value.find((a) => a.box_account) : undefined;
+    if (box) {
+      pageAccount.value = box.id;
+      await antlerReady(need);
+      return;
+    }
     aiService.value = { ...aiService.value, [need.step]: pageService.value };
     router.push(to(need.step + SUB_KEY));
     return;
@@ -685,6 +713,47 @@ async function continueAI(need: AINeed, page: "base" | "service" | "key" | "serv
   pageAccount.value = saved.account.id;
   returnToStep(need.step);
 }
+
+// antlerReady picks the box-level Antler account for a need: the plan the page
+// was waiting for has arrived (AntlerPanel.vue), or the account was there when
+// Antler was picked on the grid. The account list was read again before this.
+async function antlerReady(need: AINeed) {
+  const box = accounts.value.find((a) => a.box_account);
+  const pick = box ? choiceFor(need, configFields.value, providers.value, box) : undefined;
+  if (!box || !pick) {
+    pageError.value = { step: step.value, message: `${appName.value} cannot use Antler. Pick another service.` };
+    return;
+  }
+  editServer.value = "";
+  aiChoices.value = withNeedChoice(aiChoices.value, need, pick);
+  declined.value = declined.value.filter((n) => n !== need.step);
+  pageAccount.value = box.id;
+  returnToStep(need.step);
+}
+
+// The panel that waits for a plan unmounts as soon as the account list shows the
+// box account, so it cannot be relied on to say so. The page watches the list
+// instead: when the box account appears while the panel was showing, it is
+// picked for the need on the page.
+const antlerPanelShown = computed(
+  () =>
+    !!aiPage.value &&
+    keyService(aiPage.value.need)?.id === ANTLER_ID &&
+    !accounts.value.some((a) => a.box_account),
+);
+let sawAntlerPanel = false;
+watch(antlerPanelShown, (shown) => {
+  if (shown) sawAntlerPanel = true;
+});
+watch(
+  () => accounts.value.find((a) => a.box_account)?.id,
+  (id) => {
+    if (!id || !sawAntlerPanel) return;
+    sawAntlerPanel = false;
+    const ai = aiPage.value;
+    if (ai && keyService(ai.need)?.id === ANTLER_ID) void antlerReady(ai.need);
+  },
+);
 
 // useOtherService opens the grid, or the key form when one service fits.
 function useOtherService() {
@@ -1097,6 +1166,7 @@ watch(
             :services="needTiles(aiPage.need, providers)"
             :label="`AI service for ${plan.name}`"
           />
+          <AntlerPanel v-else-if="keyService(aiPage.need)?.id === ANTLER_ID && !accounts.some((a) => a.box_account)" />
           <AIKeyForm
             v-else-if="keyService(aiPage.need)"
             ref="keyForm"

@@ -17,12 +17,14 @@
 // (components/Dock.vue), so this doesn't duplicate that with a second slide-over.
 import { computed } from "vue";
 import { RouterLink, RouterView } from "vue-router";
-import { User, Bell, LayoutGrid, Mail, ScrollText, Server, Sparkles, Terminal, Users, Info, type LucideIcon } from "lucide-vue-next";
-import { useAuth } from "@/auth";
+import { CreditCard, User, Bell, LayoutGrid, Mail, ScrollText, Server, Sparkles, Terminal, Users, Info, type LucideIcon } from "lucide-vue-next";
+import { useQuery } from "@tanstack/vue-query";
+import { api, type Billing } from "@/api";
+import { isBoxOwner, isHosted, useAuth } from "@/auth";
 
 const { currentUser } = useAuth();
 
-type NavItem = { to: string; label: string; icon: LucideIcon; adminOnly?: boolean };
+type NavItem = { to: string; label: string; icon: LucideIcon; adminOnly?: boolean; billing?: boolean };
 type NavGroup = { label: string; items: NavItem[] };
 
 // Group and item order is the menu order. "You" holds what the signed-in user
@@ -57,6 +59,7 @@ const groups: NavGroup[] = [
       { to: "/settings/notifications", label: "Notifications", icon: Bell },
       { to: "/settings/ssh", label: "SSH", icon: Terminal },
       { to: "/settings/activity", label: "Activity", icon: ScrollText },
+      { to: "/settings/billing", label: "Billing", icon: CreditCard, billing: true },
       { to: "/settings/system", label: "System", icon: Server },
       { to: "/settings/about", label: "About", icon: Info },
     ],
@@ -65,9 +68,25 @@ const groups: NavGroup[] = [
 
 const isAdmin = computed(() => currentUser.value?.role === "admin");
 
+// Billing is for the owner of a hosted box that the control plane bills. The
+// brain checks the owner again; this only keeps the entry out of everyone else's
+// menu. No refresh: the box already reads on its own schedule, and the page asks
+// for a fresh read when it opens.
+const billingQuery = useQuery({
+  queryKey: ["billing", "nav"],
+  queryFn: () => api.get<Billing>("/billing"),
+  enabled: computed(() => isHosted() && isBoxOwner()),
+  staleTime: 60_000,
+  retry: false,
+});
+const showBilling = computed(() => billingQuery.data.value?.billed === true);
+
 const visibleGroups = computed(() =>
   groups
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.adminOnly || isAdmin.value) }))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((i) => (!i.adminOnly || isAdmin.value) && (!i.billing || showBilling.value)),
+    }))
     .filter((g) => g.items.length > 0),
 );
 

@@ -229,6 +229,10 @@ type Manager struct {
 	// brain bootstrap). Off by default — a box with a registry pulls and
 	// verifies against it as usual. See resolveImages.
 	offlineInstall bool
+	// managed is the inference service the moose AI account asks its keys from
+	// (managedai.go). Nil on a box that has none.
+	managed ManagedAI
+
 	// allowHostedOnly lets a box that is not hosted install a hosted_only app.
 	// Only make dev-app sets it (MOOSE_DEV_ALLOW_HOSTED_ONLY), so a curator can
 	// boot a terminal app on the appliance profile. See placementProfile.
@@ -318,6 +322,9 @@ type Manager struct {
 	// fit check (fit.go # runningRecommended). The catalog's own Detail in
 	// production: it reads the synced snapshot, with no network call.
 	catalogDetail func(id string) (catalog.Detail, error)
+	// aiProviders reads the catalog's AI providers, for the Antler entry
+	// (managedai.go).
+	aiProviders func() ([]catalog.AIProvider, error)
 
 	// checkMu guards checkRunning and checkAgain: one update check runs at a
 	// time, and a check asked for while one runs makes it run once more.
@@ -375,6 +382,7 @@ func NewManager(st *store.Store, cat *catalog.Catalog, host HostDriver, cd Caddy
 	}
 	if cat != nil {
 		m.catalogEntry, m.catalogLoad, m.catalogDetail = cat.Entry, cat.Load, cat.Detail
+		m.aiProviders = cat.AIProviders
 	}
 	return m
 }
@@ -895,10 +903,17 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 	}
 	m.emitState(inst, "absent")
 
+	// issuedKey is the id of the moose AI key this install asked for, so a
+	// rollback can revoke it.
+	var issuedKey string
+
 	// From here, failures roll back.
 	rollback := func(cause error) (store.Instance, error) {
 		slog.Warn("install failed, rolling back",
 			"instance_id", id, "manifest_id", man.ID, "err", cause)
+		if issuedKey != "" && m.managed != nil {
+			m.managed.RevokeKey(context.Background(), issuedKey)
+		}
 		_ = m.teardown(context.Background(), inst, true)
 		// Drop any managed-service db/role provisioned before the failure, while
 		// the grant rows still exist (Delete cascades them away). Empty for a
@@ -954,8 +969,22 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 	// app_env into the target service's environment. The API validated them
 	// against the manifest. On a later rollback the instance Delete cascades them
 	// away. Door-2 / config-less apps pass none.
+	// A binding to the box-level moose account has no key until now: the key is
+	// asked for per instance, and the instance exists since step 3.
+	config, aiBindings, mooseKey, err := m.bindManagedAtInstall(ctx, id, man, config, aiBindings)
+	if err != nil {
+		return rollback(err)
+	}
+	if mooseKey != nil {
+		issuedKey = mooseKey.KeyID
+	}
 	if err := m.store.SetInstanceConfig(id, config); err != nil {
 		return rollback(fmt.Errorf("persist config: %w", err))
+	}
+	if mooseKey != nil {
+		if err := m.store.PutInferenceKey(managedKeyRow(id, *mooseKey)); err != nil {
+			return rollback(fmt.Errorf("persist inference key: %w", err))
+		}
 	}
 
 	// 5c. Provision the manifest's declared managed services (Postgres in v1):
@@ -1281,6 +1310,13 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	// are gone, an install could take a number before its FLUSHDB runs.
 	m.holdValkeyDBs(id, grants)
 	defer m.releaseMoveNames(id)
+	// The inference key, read before Delete cascades its row away.
+	managedKey, keyErr := m.store.GetInferenceKey(id)
+	if keyErr != nil && !errors.Is(keyErr, store.ErrNotFound) {
+		// Going on would delete the row and leave the key live with nobody to
+		// revoke it, so the uninstall stops before it changes anything.
+		return fmt.Errorf("read the app's AI key before uninstalling: %w", keyErr)
+	}
 	_ = m.store.SetState(id, "uninstalling")
 	m.emitState(inst, inst.State)
 	if err := m.teardown(ctx, inst, true); err != nil {
@@ -1288,6 +1324,9 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	}
 	if err := m.store.Delete(id); err != nil {
 		return err
+	}
+	if managedKey.KeyID != "" && m.managed != nil {
+		m.managed.RevokeKey(ctx, managedKey.KeyID)
 	}
 	m.dropServiceGrants(ctx, id, grants)
 	// Return the instance's allocated app-service identity to the host's band

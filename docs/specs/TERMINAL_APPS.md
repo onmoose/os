@@ -27,7 +27,7 @@ What each tool offers today (October 2026):
 
 - **OpenCode:** `opencode web`, a full web UI (file tree, diffs, sessions), with a password option (`OPENCODE_SERVER_PASSWORD`). MIT.
 - **Codex CLI:** `codex app-server` speaks JSON-RPC over WebSocket. Only community web UIs sit on top of it. Apache-2.0. Uses the base image.
-- **Claude Code:** no official local web UI. "Remote Control" (`claude --remote`) drives a session from claude.ai through Anthropic's servers, which is not what we want here. Proprietary license (see # Images). Uses the base image.
+- **Claude Code:** no official local web UI. Its "Remote Control" (`claude --remote-control`) lets the user steer a session on the box from another device, through Anthropic's servers. It needs the claude.ai subscription login, so it is a launch option of the project page, off by default (# Opening the app). Proprietary license (see # Images). Uses the base image.
 - **Grok:** the common `grok-cli` is a community tool (MIT); xAI's own is "Grok Build" (Apache-2.0), which is the one in the catalog. No web UI. Uses the base image.
 - **Pi:** an open-source coding agent (MIT). No web UI. Uses the base image.
 
@@ -97,39 +97,57 @@ One image that every CLI app builds on. It is built and published in `onmoose/ap
 
 ### Opening the app (decided)
 
-Opening the app opens **a new tab at `<slug>.<box>/`**. That page is a **simple HTML page served by the base image**, not the dashboard. It runs next to tmux, so it can see running sessions.
+Opening the app opens **a new tab at `<slug>.<box>/`**. That page is a **simple HTML page served by the base image**, not the dashboard. It runs next to tmux, so it can see running sessions. It shows the app's logo in place of its name when the image has one (`logo.svg` or `logo.png` in `/opt/moose-terminal/`).
 
-**The project page lists:**
+**What each app declares.** Everything the page knows about one app comes from a file in its image, `/opt/moose-terminal/app.yml`: how to check the login, how to log in, where its saved conversations are, and which launch options it has. The base reads it at start. Almost everything app-specific lives there; the one exception is Claude Code's transcript format (its folder naming and its command wrappers), which the base still reads itself. The keys are listed in the `app.yml` section of the `onmoose/app-images` README ([`app.yml`](https://github.com/onmoose/app-images#appyml)), which is the reference. This spec does not copy them. An image with no `app.yml` still works: the page then has no login card and no launch options.
 
-- One level of the `projects` folder: each subfolder is a project.
-- Each extra folder as its own entry.
-- Per row: name, when last used, a dot if a session is running, and a "stop session" button.
+**The page has three parts, top to bottom:**
 
-**Actions:** New folder, and Clone (a pasted URL; a private repo uses the login the user made in the terminal with `gh auth login`). No delete or rename: Files does that, and the agent page is the wrong place to lose a folder.
+- **The login card**, when the app declares an auth status command.
+  - It shows whether the CLI is logged in and how: "Logged in with claude.ai", "Using an API key", or "Not logged in".
+  - **Get login URL** runs the app's login command in a pseudo-terminal (a fake terminal, because most CLIs print their login URL only when a terminal is attached) and shows the URL, and a one-time code when the CLI prints one. The user finishes in their own browser.
+  - Some logins end with the browser showing a code. The page then shows a field to **paste the code** back, and types it at the CLI's prompt. The page shows "Signing in..." while the CLI checks it.
+  - When the user is logged in with the account method (not an API key), the button becomes **Disconnect**, if the app declares a logout command. A user with an API key can still start the account login.
+  - A login that is not finished after 10 minutes is dropped, and the button comes back.
+- **Projects**, one panel for each project. A project is a folder the user adds with **Add project** (a folder picker over `projects/`, with New folder), or one of the extra folders. A panel has:
+  - An **Open terminal** link, which starts a new session in that folder.
+  - The project's sessions, newest first: the running ones (marked "Running", and "Remote" for a remote one), then the saved conversations of the CLI that no running session holds. Opening a saved conversation resumes it in the CLI. This is read from the CLI's own files, so a conversation started in the terminal shows up too.
+  - **New session**. With launch options, it opens a small form with one toggle for each option and a Start button. With none, it is one button.
+- **Add project**, at the bottom.
+
+**Launch options.** An option is a toggle that adds a flag to the CLI's command, for example `--remote-control` for Claude Code. **Every toggle is off by default.** Remote control is not on unless the user turns it on: moose is closed by default, and some of these services keep the transcript on the vendor's servers while a session is connected. An option is offered only when the login meets its `requires_auth`. Claude Code's remote control needs the `claude.ai` subscription login, so with an API key (for example one the brain injected) the toggle is hidden. A start that asks for an option that is not available fails with an error, and never starts a session without it. The page only sends option ids. The flags come from `app.yml`, so a request cannot add a flag. An option can also name a `prepare` command that runs before the start (for example to answer the CLI's first-run questions, or to get a pairing code), and mark itself `remote`. A remote session is started in the background, with no new tab, and the page shows the pairing code the `prepare` command printed.
+
+**The `/status` endpoint.** The page polls `GET /status` every 3 seconds, only when the app declares auth or launch options. It returns the login state (`loggedIn` and `method`) and, while a login is running, its state, URL and code. The page updates the login card and shows or hides the launch toggles from it, so a toggle appears as soon as the login meets its `requires_auth`.
 
 **URL contract:**
 
 | Path | What it does |
 |---|---|
 | `/` | The project page. |
-| `/p/<folder>/<path>` | The terminal, in that folder, attached to that folder's tmux session. |
-| `/clone?repo=<url>&into=<folder>` | Shows the clone page with the repo filled in. The clone runs only when the user clicks Clone (a form sent from the app's own page), so a link on another website cannot start a clone with the user's login. It clones inside the app with the user's own terminal login, then opens the new folder. |
+| `/status` | The login state and the running login, as JSON (above). |
+| `/logo` | The app's logo, when the image has one. |
+| `/p/<folder>/<path>` | The terminal, in that folder. With no query, it starts a new session. `?t=<session>` joins a running session. `?s=<conversation id>` resumes a saved conversation, or joins it when it is already running. |
+| `/browse`, and form posts to `/folders`, `/projects`, `/start`, `/login`, `/login-code`, `/logout` | What the page's own buttons use. Every POST must come from the app's own page (a same-origin check), so a form on another website cannot post to them. A link to `/p/<folder>/<path>` is different: opening it does start a session, the same as the user opening that terminal. ttyd's WebSocket also checks the origin, so only the app's own page can attach. The app sits behind the box login, and only its owner can open it (# Security and access). |
 
 The start script checks every path itself: it must be inside a mounted folder (`/moose/projects` or `/moose/extra/<Name>`), with no `..` and no symlink that leads out. The URL is never trusted.
 
 **Sessions:**
 
-- One tmux session per folder. Two tabs on the same project show the same session.
-- Closing a tab leaves the agent running. Reopening the URL reattaches. Project URLs can be bookmarked.
-- **No cap on sessions in v1.** Each agent uses roughly 200 to 400 MB, but sessions run only when the user starts one, the page has a stop button, and the box already warns on RAM pressure (#597). A later change can refuse a new session when `MemAvailable` in `/proc/meminfo` is low; it needs no brain work.
+- **A project can have several sessions.** Each is its own tmux session, so it survives a closed tab, and each is its own conversation of the CLI. Two tabs on the same session show the same terminal.
+- Closing a tab leaves the agent running. Reopening the session's link reattaches. A session link can be bookmarked while the session runs.
+- When the CLI exits (an exit key, `/exit`, a crash), its session ends. There is no shell left behind it.
+- **There is no stop button.** The user ends a session by quitting the CLI, and a session also ends when the container restarts.
+- **No cap on sessions in v1.** Each agent uses roughly 200 to 400 MB, but sessions run only when the user starts one, and the box already warns on RAM pressure (#597). A later change can refuse a new session when `MemAvailable` in `/proc/meminfo` is low; it needs no brain work.
 
-**The terminal page:** a "Back to projects" link, and a key bar for Esc, Ctrl, Tab and arrows on phones.
+**The terminal page:** a "Projects" link back, and a key bar for Esc, Ctrl, Tab and arrows on phones.
 
-**Later:** "Open with <app>" on folders in the dashboard's Files page (`FILES.md`), as a plain link to `<slug>.<box>/p/<folder>/<path>`.
+**Session ended.** When the CLI exits, the terminal page is replaced by a **Session ended** page. It has two buttons. **Close window** closes the tab, and when the browser refuses (a tab that was not opened by a link), a note says the user can close it by hand and links back to the projects. **Open the terminal** starts a plain shell in the same folder, which the panel lists as "Terminal". This is the only way to get a shell, so a shell never appears by surprise. A tab that only lost its network, or was detached, does not show this page: it reconnects.
+
+**Not built:** cloning a repository from the page. The user runs `git clone` (or `gh repo clone`) in the terminal, with the login they made there. **Later:** "Open with <app>" on folders in the dashboard's Files page (`FILES.md`), as a plain link to `<slug>.<box>/p/<folder>/<path>`.
 
 ## The agent CLIs
 
-- **Logging in to the AI (decided: both).** If the user binds an account from the existing **AI services** integration at install, the brain injects the key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) and no login is needed. Without one, the first run shows the CLI's own login, which covers subscriptions (Claude Pro/Max, ChatGPT plans). The AI step is optional.
+- **Logging in to the AI (decided: both).** If the user binds an account from the existing **AI services** integration at install, the brain injects the key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) and no login is needed. Without one, the user logs in with the **login card** on the project page (# Opening the app), or with the CLI's own login in the terminal. Both cover subscriptions (Claude Pro/Max, ChatGPT plans). The AI step is optional.
 - **The CLI's home folder** (`~/.claude`, `~/.codex`: logins, settings, history) lives in the instance state dir. It survives restarts and is deleted on uninstall. Project files never live there.
 - **Updates (decided: catalog releases).** Self-update is turned off. New CLI versions ship as catalog releases, so versions are pinned and update notes show in the dashboard. `onmoose/app-images`'s weekly Renovate bumps rebuild the images, and the catalog picks up the new digest.
 - **Previewing a dev server** the agent starts (`npm run dev` on port 3000): needed, parked for v2. It needs per-port routes (for example `3000-claude.<box>`) through Caddy and forward-auth.

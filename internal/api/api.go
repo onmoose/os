@@ -89,6 +89,11 @@ type Server struct {
 	// SetTrustedProxies; nil means "trust nothing", so every request keys on its
 	// peer address.
 	trustedProxies []netip.Prefix
+
+	// inference is the box's relationship with the AI service behind the moose
+	// account (inferenceaccess.go). Nil on the appliance and on a hosted box
+	// that has no cloud origin, which is a box with no moose account.
+	inference InferenceAccess
 }
 
 func NewServer(
@@ -257,6 +262,8 @@ func (s *Server) registerAll(api huma.API) {
 	s.registerMail(api)
 	s.registerAIProviders(api)
 	s.registerAIAccounts(api)
+	s.registerInferenceAccess(api)
+	s.registerBilling(api)
 	s.registerSystem(api)
 	s.registerSystemUpdate(api)
 	s.registerFirstRun(api)

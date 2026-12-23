@@ -15,12 +15,14 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/onmoose/os/internal/audit"
 	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/catalog"
+	"github.com/onmoose/os/internal/inference"
 	"github.com/onmoose/os/internal/lifecycle"
 	"github.com/onmoose/os/internal/manifest"
 	"github.com/onmoose/os/internal/store"
@@ -88,6 +90,20 @@ type AppAIBindingDTO struct {
 	// Models are the model ids the app was given, by model setting
 	// (model.chat, models.embedding).
 	Models map[string][]string `json:"models,omitempty"`
+	// BoxAccount is true when the account is the box-level moose account. It
+	// belongs to the box, so Mine is true for every user and AccountLabel is
+	// set.
+	BoxAccount bool `json:"box_account,omitempty"`
+	// Message is the AI service's last error for this app, in plain words, or
+	// empty when it has none. It is set only for the box-level moose account.
+	Message string `json:"message,omitempty"`
+	// Code is that error's code (for example antler_required or
+	// usage_window_reached), so the page can add what the code needs: a link to
+	// the account, or the time a used-up window opens again.
+	Code string `json:"code,omitempty"`
+	// OpensAt is when the app may ask again, RFC 3339 UTC, for a used-up window
+	// whose refusal said so.
+	OpensAt string `json:"opens_at,omitempty"`
 }
 
 // RequiresGroupDTO is one "at least one of" group the brain checks
@@ -191,7 +207,18 @@ func (s *Server) appAIBindings(caller auth.Identity, instanceID string) ([]AppAI
 			return nil, err
 		}
 		dto := AppAIBindingDTO{Slot: b.Slot, AccountID: b.AccountID, ProviderID: acct.ProviderID, Models: b.Models}
-		if acct.OwnerUserID == caller.User.ID {
+		if acct.ID == store.BoxAIAccountID {
+			dto.BoxAccount, dto.Mine, dto.AccountLabel = true, true, s.antlerLabel()
+			// A refusal for a used-up window that has opened since is stale: the
+			// next check will say what is true now, and until then nothing shows.
+			if k, err := s.store.GetInferenceKey(instanceID); err == nil && k.ErrorCode != "" &&
+				(k.ErrorOpensAt.IsZero() || k.ErrorOpensAt.After(time.Now())) {
+				dto.Message, dto.Code = inference.Message(k.ErrorCode), k.ErrorCode
+				if !k.ErrorOpensAt.IsZero() {
+					dto.OpensAt = k.ErrorOpensAt.UTC().Format(time.RFC3339)
+				}
+			}
+		} else if acct.OwnerUserID == caller.User.ID {
 			dto.Mine = true
 			dto.AccountLabel = acct.Label
 		}
@@ -296,7 +323,7 @@ func (s *Server) updateAppConfig(ctx context.Context, in *struct {
 			return nil, huma.Error500InternalServerError("catalog read failed", err)
 		}
 	}
-	account := func(accountID string) (store.AIAccount, error) { return s.ownAIAccount(caller, accountID) }
+	account := func(accountID string) (store.AIAccount, error) { return s.usableAIAccount(caller, accountID) }
 	// Resolve now for the 422s the user can act on. The job resolves again
 	// under the app's lock, from the values, bindings and account rows as they
 	// are at commit time, so an account edited or deleted in between cannot
@@ -335,7 +362,7 @@ func configResolver(fields map[string]string, bindings []AIBindingBody, account 
 			// the job's error.
 			return lifecycle.ConfigChange{}, err
 		}
-		return lifecycle.ConfigChange{Values: res.cfg, Slots: res.slots, Bindings: res.bindings}, nil
+		return lifecycle.ConfigChange{Values: res.cfg, Slots: res.slots, Bindings: res.bindings, ManagedPicks: res.picks}, nil
 	}
 }
 
