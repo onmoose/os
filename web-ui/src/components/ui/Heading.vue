@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// Shared display heading — Instrument Serif (font-display), the Oatmeal heading
-// idiom, written fresh from Tailwind utilities. `level` sets both the semantic
-// tag (h1/h2/h3) and the size; `tracking-tight` + the display serif give the
-// calm, branded look shared with cloud. Colour from the olive tokens.
+// Shared heading. `level` sets the semantic tag (h1/h2/h3) and the default look
+// (docs/specs/DESIGN.md # Type). Level 1 is the "moose" wordmark, the only use of
+// font-display here. Another h1, or an h2 that titles a section, passes `class`.
 import { computed, type HTMLAttributes } from "vue";
 import { cn } from "@/lib/utils";
 
@@ -11,16 +10,16 @@ const props = withDefaults(
   { level: 2 },
 );
 
-const sizes: Record<NonNullable<typeof props.level>, string> = {
-  // Level 1 is the hero/wordmark size (the auth-screen "moose" wordmark).
-  1: "text-[2.75rem] leading-none",
-  2: "text-2xl/8",
-  3: "text-xl/7",
+const styles: Record<NonNullable<typeof props.level>, string> = {
+  // The auth-screen wordmark.
+  1: "font-display text-[2.75rem] leading-none font-bold tracking-tight",
+  // Page title.
+  2: "text-[2rem]/10 font-medium",
+  // Section title.
+  3: "text-lg/[1.4375rem] font-bold",
 };
 
-const classes = computed(() =>
-  cn("font-display tracking-tight text-foreground", sizes[props.level], props.class),
-);
+const classes = computed(() => cn("text-foreground", styles[props.level], props.class));
 </script>
 
 <template>

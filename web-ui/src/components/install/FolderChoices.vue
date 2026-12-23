@@ -88,7 +88,7 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
         <label
           v-for="opt in options(f)"
           :key="opt"
-          class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent"
+          class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm hover:border-foreground/30 has-checked:border-selection has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-selection"
         >
           <input
             type="radio"
@@ -105,7 +105,7 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
       <fieldset :aria-label="`Where the ${folderName(f.folder)} folder points`" class="space-y-2">
         <label
           class="relative flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm"
-          :class="f.optional ? 'cursor-pointer hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent' : ''"
+          :class="f.optional ? 'cursor-pointer hover:border-foreground/30 has-checked:border-selection has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-selection' : ''"
         >
           <input
             v-if="f.optional"
@@ -131,7 +131,7 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
         </label>
         <label
           v-if="f.optional"
-          class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent"
+          class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm hover:border-foreground/30 has-checked:border-selection has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-selection"
         >
           <input
             type="radio"

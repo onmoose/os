@@ -29,7 +29,7 @@ const apps = computed(() => props.pack.apps ?? []);
       <StoreArt :url="pack.illustration_url" :apps="apps" size="sm" />
     </RouterLink>
     <div class="flex flex-1 flex-col gap-2 p-5">
-      <RouterLink :to="to" class="font-display text-2xl/8 tracking-tight text-foreground">{{ pack.title }}</RouterLink>
+      <RouterLink :to="to" class="text-lg/[1.4375rem] font-bold text-foreground">{{ pack.title }}</RouterLink>
       <p v-if="pack.description" class="text-sm/6 text-muted-foreground">{{ pack.description }}</p>
       <div class="mt-auto flex items-center justify-between gap-3 pt-3">
         <div class="flex min-w-0 flex-wrap gap-1.5">

@@ -131,11 +131,11 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   color: var(--color-muted-foreground);
   border: 1px solid var(--color-border);
   background: var(--color-card);
-  border-radius: var(--radius);
+  border-radius: 999px;
   cursor: pointer;
 }
 .bell:hover { background: var(--color-muted); }
-.bell.active { background: var(--color-muted); border-color: var(--color-olive-300); }
+.bell.active { background: var(--color-muted); border-color: color-mix(in srgb, var(--color-foreground) 20%, transparent); }
 .badge {
   position: absolute;
   top: -6px;
@@ -144,11 +144,11 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   height: 1rem;
   padding: 0 3px;
   font-size: 0.62rem;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1rem;
   text-align: center;
-  color: var(--color-olive-50);
-  background: var(--color-destructive);
+  color: var(--color-accent-foreground);
+  background: var(--color-badge);
   border: 1px solid var(--color-background);
   border-radius: 999px;
 }
@@ -162,8 +162,8 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   overflow-y: auto;
   background: var(--color-card);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--shadow-pop);
   z-index: 50;
 }
 .inbox-head {
@@ -181,7 +181,7 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   border: none;
   background: none;
   padding: 0;
-  color: var(--color-accent);
+  color: var(--color-link);
   font-size: 0.78rem;
   cursor: pointer;
 }
@@ -204,11 +204,11 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   cursor: pointer;
 }
 .row:hover { background: var(--color-muted); }
-/* Unread lacks a distinct hue in the monochrome palette; the bold summary and
-   colored severity dot carry the signal, with a light olive resting tint. */
+/* An unread row has a quiet resting fill; the bold summary and the coloured
+   severity dot carry the rest of the signal. */
 .row.unread { background: var(--color-muted); }
-.row.unread:hover { background: var(--color-olive-200); }
-.row.unread .row-summary { font-weight: 600; }
+.row.unread:hover { background: var(--color-tag); }
+.row.unread .row-summary { font-weight: 700; }
 .dot {
   flex: 0 0 8px;
   width: 8px;
@@ -230,7 +230,7 @@ onUnmounted(() => document.removeEventListener("click", onDocClick));
   padding: 0;
   border: none;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-link);
   font: inherit;
   cursor: pointer;
 }

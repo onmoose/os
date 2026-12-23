@@ -118,7 +118,7 @@ const menuOpen = ref(false);
         running
           ? 'border-border bg-card group-hover/tile:shadow-md'
           : failed
-            ? 'border-amber-400 bg-amber-50 opacity-90'
+            ? 'border-warning/40 bg-warning/10 opacity-90'
             : 'border-border bg-card opacity-50',
       ]"
       :title="running ? `Open ${instance.name}` : `${instance.name} is ${instance.state}`"
@@ -129,7 +129,7 @@ const menuOpen = ref(false);
       />
       <AlertTriangle
         v-else-if="needsSetup"
-        class="absolute right-3 top-3 size-4 text-amber-600"
+        class="absolute right-3 top-3 size-4 text-warning"
         aria-label="Needs setup"
       />
       <span
@@ -175,7 +175,7 @@ const menuOpen = ref(false);
       <!-- Status caption under the logo, revealed on hover of the tile. -->
       <div
         v-if="failed"
-        class="text-xs text-amber-700 opacity-0 transition group-hover/tile:opacity-100"
+        class="text-xs text-warning opacity-0 transition group-hover/tile:opacity-100"
       >
         Failed
       </div>
@@ -193,7 +193,7 @@ const menuOpen = ref(false);
     <RouterLink
       v-if="needsSetup && !failed && canControl"
       :to="`/settings/apps/${instance.id}`"
-      class="text-xs text-amber-700 underline underline-offset-2 hover:text-foreground"
+      class="text-xs text-warning underline underline-offset-2 hover:text-foreground"
     >
       Needs setup
     </RouterLink>
@@ -201,13 +201,13 @@ const menuOpen = ref(false);
     <!-- A failed update: the banner, until a controller closes it (#634). -->
     <div
       v-if="banner && canControl"
-      class="flex w-full items-start gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-left text-xs text-amber-800"
+      class="flex w-full items-start gap-1 rounded-lg border border-warning/40 bg-warning/10 px-2 py-1 text-left text-xs text-warning"
       role="status"
     >
       <RouterLink :to="`/settings/apps/${instance.id}`" class="min-w-0 flex-1 hover:underline">{{ failureBanner(instance) }}</RouterLink>
       <button
         type="button"
-        class="shrink-0 cursor-pointer rounded p-0.5 hover:bg-amber-100"
+        class="shrink-0 cursor-pointer rounded p-0.5 hover:bg-warning/10"
         aria-label="Close"
         :disabled="ack.isPending.value"
         @click="ack.mutate()"

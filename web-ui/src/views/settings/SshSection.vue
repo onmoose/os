@@ -455,7 +455,7 @@ const saving = computed(() => save.isPending.value);
 
       <p v-if="restored" class="text-sm">
         Unsaved changes restored.
-        <button type="button" class="text-accent underline-offset-2 hover:underline" @click="discard">
+        <button type="button" class="text-link underline-offset-2 hover:underline" @click="discard">
           Discard
         </button>
       </p>
@@ -651,7 +651,7 @@ const saving = computed(() => save.isPending.value);
                 required
                 spellcheck="false"
                 placeholder="ssh-ed25519 AAAA… you@laptop"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-xs outline-none focus:border-accent"
+                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-xs outline-none focus:border-selection"
               ></textarea>
             </label>
             <div class="flex flex-wrap items-end gap-3">
@@ -662,7 +662,7 @@ const saving = computed(() => save.isPending.value);
                   :readonly="checkingKey"
                   type="text"
                   placeholder="Laptop"
-                  class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+                  class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
                 />
               </label>
               <Button

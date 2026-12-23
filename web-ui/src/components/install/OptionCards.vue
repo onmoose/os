@@ -66,8 +66,8 @@ function isSelected(id: string) {
 
 const cardClass =
   "relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-left " +
-  "transition-colors hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 " +
-  "focus-visible:outline-accent";
+  "transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-selection";
 </script>
 
 <template>
@@ -80,7 +80,7 @@ const cardClass =
         type="search"
         :aria-label="`Search ${label.toLowerCase()}`"
         placeholder="Search"
-        class="col-start-1 row-start-1 block w-full rounded-md bg-card py-1.5 pr-3 pl-9 text-base text-foreground outline-1 -outline-offset-1 outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 focus:outline-accent sm:text-sm/6"
+        class="col-start-1 row-start-1 block w-full rounded-md bg-card py-1.5 pr-3 pl-9 text-base text-foreground outline-1 -outline-offset-1 outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 focus:outline-selection sm:text-sm/6"
       />
       <Search
         class="pointer-events-none col-start-1 row-start-1 ml-3 size-4 self-center text-muted-foreground"
@@ -100,7 +100,7 @@ const cardClass =
         :role="multiple ? undefined : 'radio'"
         :aria-checked="multiple ? undefined : isSelected(o.id)"
         :aria-pressed="multiple ? isSelected(o.id) : undefined"
-        :class="[cardClass, isSelected(o.id) ? 'border-accent outline-1 -outline-offset-2 outline-accent' : 'border-border']"
+        :class="[cardClass, isSelected(o.id) ? 'border-selection outline-1 -outline-offset-2 outline-selection' : 'border-border']"
         @click="emit('pick', o.id)"
       >
         <!-- Only lists with an icon (providers, accounts) keep the space for
@@ -114,7 +114,7 @@ const cardClass =
           <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ o.label }}</span>
           <span v-if="o.description" class="block text-sm wrap-anywhere text-muted-foreground">{{ o.description }}</span>
         </span>
-        <Check v-if="isSelected(o.id)" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+        <Check v-if="isSelected(o.id)" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>
 
       <!-- An action card at the end of the grid, like "Add an account". -->
@@ -131,7 +131,7 @@ const cardClass =
       <div class="relative flex justify-center">
         <button
           type="button"
-          class="inline-flex cursor-pointer items-center gap-x-1.5 rounded-full bg-card px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-foreground shadow-xs inset-ring inset-ring-border hover:bg-muted"
+          class="inline-flex cursor-pointer items-center gap-x-1.5 rounded-full bg-card px-3 py-1.5 text-sm font-medium whitespace-nowrap text-foreground shadow-xs inset-ring inset-ring-border hover:bg-panel"
           :aria-expanded="expanded"
           @click="toggleMore"
         >

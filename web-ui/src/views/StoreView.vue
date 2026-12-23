@@ -37,7 +37,7 @@
 // beside the heading, never in the browse grid (DASHBOARD.md # Door-2). Members
 // never see it.
 //
-// All colour flows from the olive semantic tokens (style.css).
+// All colour flows from the semantic tokens (style.css).
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { Search, PackageOpen, Sparkles } from "lucide-vue-next";
@@ -284,7 +284,7 @@ function clearFilters() {
               type="search"
               placeholder="Search apps…"
               aria-label="Search apps"
-              class="w-full rounded-full border border-border bg-card py-2 pl-10 pr-4 text-sm outline-none placeholder:text-muted-foreground focus:border-accent"
+              class="w-full rounded-full border border-border bg-card py-2 pl-10 pr-4 text-sm outline-none placeholder:text-muted-foreground focus:border-selection"
             />
           </div>
         </div>
@@ -321,7 +321,7 @@ function clearFilters() {
         class="rounded-2xl border border-dashed border-border py-16 text-center"
       >
         <PackageOpen class="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
-        <h3 class="mt-3 text-sm font-semibold text-foreground">No apps in the catalog yet</h3>
+        <h3 class="mt-3 text-sm font-bold text-foreground">No apps in the catalog yet</h3>
         <p class="mt-1 text-sm text-muted-foreground">Check back soon — the catalog is still filling out.</p>
       </div>
 
@@ -345,7 +345,7 @@ function clearFilters() {
             <div class="flex flex-col gap-3">
               <form
                 role="search"
-                class="relative flex items-center rounded-full border border-border bg-card p-1.5 pl-11 focus-within:border-accent"
+                class="relative flex items-center rounded-full border border-border bg-card p-1.5 pl-11 focus-within:border-selection"
                 @submit.prevent="suggest(query)"
               >
                 <Search
@@ -402,7 +402,7 @@ function clearFilters() {
             v-show="mode === 'home'"
             class="flex flex-col gap-6"
           >
-            <Heading :level="2">{{ packHeading(sec) }}</Heading>
+            <Heading :level="2" class="text-lg/[1.4375rem] font-bold">{{ packHeading(sec) }}</Heading>
             <div :class="packGrid(sec)">
               <StorePackCard v-for="p in sec.packs ?? []" :key="p.id" :pack="p" />
             </div>
@@ -440,7 +440,7 @@ function clearFilters() {
           <div v-if="packedGroupRows.length" class="flex flex-col gap-12">
             <div v-for="(row, i) in packedGroupRows" :key="i" class="grid gap-x-6 gap-y-10 sm:grid-cols-4">
               <div v-for="g in row" :key="g.category" class="flex flex-col gap-4" :class="groupSpan(g.apps)">
-                <h3 class="text-base font-semibold text-foreground">{{ g.label }}</h3>
+                <h3 class="text-base font-bold text-foreground">{{ g.label }}</h3>
                 <div class="grid grid-cols-2 gap-x-6 gap-y-8" :class="groupCols(g.apps)">
                   <StoreAppCard v-for="c in g.apps" :key="c.id" :app="c" />
                 </div>
@@ -451,7 +451,7 @@ function clearFilters() {
 
         <!-- Featured row: the fallback when there is no spotlight and no group. -->
         <section v-else-if="featured.length" class="space-y-4">
-          <h3 class="flex items-center gap-2 text-base font-semibold text-foreground">
+          <h3 class="flex items-center gap-2 text-base font-bold text-foreground">
             <Sparkles class="size-4 text-accent" aria-hidden="true" />
             Featured
           </h3>

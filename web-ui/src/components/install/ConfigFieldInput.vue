@@ -21,7 +21,7 @@ const helpId = computed(() => `${id.value}-help`);
 const inputClass =
   "block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 " +
   "outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 " +
-  "focus:outline-accent sm:text-sm/6";
+  "focus:outline-selection sm:text-sm/6";
 </script>
 
 <template>
@@ -33,10 +33,10 @@ const inputClass =
       <span class="mt-0.5 font-mono text-xs text-muted-foreground">Sets {{ field.app_env }}</span>
     </span>
     <div
-      class="group relative inline-flex w-11 shrink-0 rounded-full bg-olive-200 p-0.5 inset-ring inset-ring-olive-950/5 outline-offset-2 outline-accent transition-colors duration-200 ease-in-out has-checked:bg-accent has-focus-visible:outline-2"
+      class="group relative inline-flex w-11 shrink-0 rounded-full bg-tag p-0.5 inset-ring inset-ring-foreground/5 outline-offset-2 outline-selection transition-colors duration-200 ease-in-out has-checked:bg-accent has-focus-visible:outline-2"
     >
       <span
-        class="size-5 rounded-full bg-card shadow-xs ring-1 ring-olive-950/5 transition-transform duration-200 ease-in-out group-has-checked:translate-x-5"
+        class="size-5 rounded-full bg-card shadow-xs ring-1 ring-foreground/5 transition-transform duration-200 ease-in-out group-has-checked:translate-x-5"
       />
       <input
         :id="id"

@@ -48,8 +48,8 @@ async function onKey(e: KeyboardEvent, id: string) {
 }
 
 const tileClass = (on: boolean) => [
-  "relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-left transition-colors hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-  on ? "border-accent outline-1 -outline-offset-2 outline-accent" : "border-border",
+  "relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-left transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection",
+  on ? "border-selection outline-1 -outline-offset-2 outline-selection" : "border-border",
 ];
 const gridClass = "grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3";
 </script>
@@ -77,7 +77,7 @@ const gridClass = "grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3
               <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ p.label }}</span>
               <span v-if="p.personal" class="block text-sm text-muted-foreground">For personal use</span>
             </span>
-            <Check v-if="selected === p.id" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+            <Check v-if="selected === p.id" class="size-4 shrink-0 text-selection" aria-hidden="true" />
           </button>
         </div>
       </div>

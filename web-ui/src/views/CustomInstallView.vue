@@ -80,10 +80,10 @@ const USE_CASE_FOLDERS = ["photos", "documents", "movies", "music", "notes", "do
 const folderLabel = (f: string) => f.charAt(0).toUpperCase() + f.slice(1);
 
 // Shared field chrome — one source of truth for the form inputs/selects/textarea
-// so every field reads the same (inset olive-background fill on the card, olive
-// focus ring). Small inline controls (folder rows) use a compact variant below.
+// so every field reads the same (inset page-background fill on the card,
+// selection-colour focus border). Small inline controls (folder rows) use a compact variant below.
 const fieldClass =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent";
+  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-selection";
 
 const slug = computed(() =>
   name.value
@@ -271,7 +271,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
     <!-- 1. Compose: paste or upload -->
     <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div>
-        <h3 class="text-sm font-semibold text-foreground">Compose file</h3>
+        <h3 class="text-sm font-bold text-foreground">Compose file</h3>
         <p class="mt-1 text-xs text-muted-foreground">Paste your <code>docker-compose.yml</code>, or upload a file.</p>
       </div>
       <textarea
@@ -300,7 +300,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
 
     <!-- 2. Details: name + main service + port -->
     <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-      <h3 class="text-sm font-semibold text-foreground">Details</h3>
+      <h3 class="text-sm font-bold text-foreground">Details</h3>
 
       <!-- App name + live URL preview -->
       <div class="space-y-1.5">
@@ -347,7 +347,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
     <!-- 3. Permissions — form toggles/rows, or the Edit-as-YAML escape hatch -->
     <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold text-foreground">Permissions</h3>
+        <h3 class="text-sm font-bold text-foreground">Permissions</h3>
         <button
           type="button"
           class="text-xs text-muted-foreground transition-colors hover:text-foreground"
@@ -420,7 +420,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
             <select
               v-model="f.folder"
               aria-label="Source folder"
-              class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-accent"
+              class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-selection"
             >
               <option v-for="uc in USE_CASE_FOLDERS" :key="uc" :value="uc">{{ folderLabel(uc) }}</option>
             </select>
@@ -429,12 +429,12 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
               v-model="f.target"
               placeholder="/path/in/container"
               aria-label="Destination path"
-              class="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
+              class="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-none focus:border-selection"
             />
             <select
               v-model="f.mode"
               aria-label="Mode"
-              class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-accent"
+              class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-selection"
             >
               <option value="read">read</option>
               <option value="write">write</option>
@@ -484,7 +484,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
     </section>
 
     <!-- TOFU / no-auto-update honesty note -->
-    <p class="flex gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+    <p class="flex gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
       <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <span>
         moose pins the <strong>exact image it pulls now</strong> and won't change it underneath you — a custom app

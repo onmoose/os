@@ -41,8 +41,8 @@ async function onKey(e: KeyboardEvent, i: number) {
 }
 
 const rowClass = (on: boolean) => [
-  "relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-  on ? "border-accent outline-1 -outline-offset-2 outline-accent" : "border-border",
+  "relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection",
+  on ? "border-selection outline-1 -outline-offset-2 outline-selection" : "border-border",
 ];
 </script>
 
@@ -66,7 +66,7 @@ const rowClass = (on: boolean) => [
           <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ r.label }}</span>
           <span v-if="r.detail" class="block text-sm text-muted-foreground">{{ r.detail }}</span>
         </span>
-        <Check v-if="selected === r.id" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+        <Check v-if="selected === r.id" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>
       <button
         v-if="noneLabel"
@@ -83,13 +83,13 @@ const rowClass = (on: boolean) => [
           <CircleSlash class="size-5 stroke-[1.5]" aria-hidden="true" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-medium text-foreground">{{ noneLabel }}</span>
-        <Check v-if="selected === NONE" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+        <Check v-if="selected === NONE" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>
     </div>
     <div class="border-t border-border pt-4">
       <button
         type="button"
-        class="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+        class="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-link hover:underline"
         @click="emit('other')"
       >
         {{ otherLabel }} <ArrowRight class="size-4" aria-hidden="true" />

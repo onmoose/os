@@ -415,7 +415,7 @@ function problemOf(m: ModelSetting): string {
 const inputClass =
   "block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 " +
   "outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 " +
-  "focus:outline-accent sm:text-sm/6";
+  "focus:outline-selection sm:text-sm/6";
 </script>
 
 <template>
@@ -453,7 +453,7 @@ const inputClass =
           />
           <component :is="fallbackIcon(editing.provider)" v-else class="size-4 stroke-[1.5]" aria-hidden="true" />
         </span>
-        <h4 class="text-sm font-semibold text-foreground">{{ editing.provider.name }}</h4>
+        <h4 class="text-sm font-bold text-foreground">{{ editing.provider.name }}</h4>
       </div>
 
       <p v-if="replaces" class="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
@@ -496,7 +496,7 @@ const inputClass =
           <template v-if="!adding && editing.provider.id !== ANTLER_ID" #extra>
             <button
               type="button"
-              class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-4 py-3.5 text-left hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              class="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-4 py-3.5 text-left hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection"
               @click="startAdd(editing.provider, true)"
             >
               <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">

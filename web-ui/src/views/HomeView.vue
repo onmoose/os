@@ -123,7 +123,7 @@ const empty = computed(() => household.value.length === 0 && yours.value.length 
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--color-olive-50);
+  color: var(--color-accent-foreground);
   background: var(--color-muted-foreground);
 }
 .health-sev[data-sev="warning"] { background: var(--color-warning); }

@@ -273,7 +273,7 @@ function fid(name: string, id = ""): string {
     <!-- Add: the service grid, then the key form, as in the install flow. -->
     <section v-if="adding" class="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <template v-if="!addProvider">
-        <h3 id="add-ai-service" class="text-sm font-semibold text-foreground">Which AI service?</h3>
+        <h3 id="add-ai-service" class="text-sm font-bold text-foreground">Which AI service?</h3>
         <p v-if="providersQuery.isPending.value" class="text-sm text-muted-foreground">Loading…</p>
         <template v-else>
           <ServiceGrid v-model="addService" :services="services" label="AI service" />
@@ -290,7 +290,7 @@ function fid(name: string, id = ""): string {
       <template v-else>
         <div class="flex items-center gap-2.5">
           <AIProviderLogo :provider="addProvider" />
-          <h3 class="text-sm font-semibold text-foreground">
+          <h3 class="text-sm font-bold text-foreground">
             {{ isOther(addProvider) ? "Your own server" : `Your ${addProvider.name} key` }}
           </h3>
         </div>
@@ -312,7 +312,7 @@ function fid(name: string, id = ""): string {
       class="flex min-h-[20rem] items-center justify-center rounded-2xl border border-border bg-card px-6 py-12"
     >
       <div class="text-center">
-        <h3 class="text-sm font-semibold text-foreground">No AI service accounts</h3>
+        <h3 class="text-sm font-bold text-foreground">No AI service accounts</h3>
         <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
           Add an account, and the apps that need an AI service can use it. You can also add one while you install an
           app.

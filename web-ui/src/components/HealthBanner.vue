@@ -96,7 +96,7 @@ watch(
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--color-olive-50);
+  color: var(--color-accent-foreground);
 }
 .banner[data-sev="error"] .sev { background: var(--color-warning); }
 .banner[data-sev="critical"] .sev { background: var(--color-destructive); }

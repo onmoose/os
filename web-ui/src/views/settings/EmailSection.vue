@@ -223,7 +223,7 @@ function fid(form: "new" | "edit", name: string, rowID = ""): string {
         class="pointer-events-none absolute bottom-0 right-0 w-[30%] opacity-30"
       />
       <div class="relative text-center">
-        <h3 class="text-sm font-semibold text-foreground">No email accounts</h3>
+        <h3 class="text-sm font-bold text-foreground">No email accounts</h3>
         <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
           Add the account your apps will send from, and they can start sending password resets, reminders and invites.
         </p>

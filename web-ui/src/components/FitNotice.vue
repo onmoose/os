@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What the App page and the install pages say when an app does not fit this
-// box's memory or CPU (#599). Nothing is drawn when it fits. A yellow alert
+// box's memory or CPU (#599). Nothing is drawn when it fits. A warning alert
 // with a title and a description (Tailwind UI # Alerts # With description).
 // On the App page it is its own block above the price panel, in the right
 // column.
@@ -38,7 +38,7 @@ const upgradeURL = computed(() => upgradeBoxURL());
       :href="upgradeURL"
       target="_blank"
       rel="noopener"
-      class="inline-block font-medium text-yellow-800 underline hover:text-yellow-900"
+      class="inline-block font-medium text-warning underline hover:text-foreground"
     >
       Upgrade your box
     </a>

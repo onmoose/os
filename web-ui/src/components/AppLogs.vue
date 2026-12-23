@@ -54,7 +54,7 @@ function jumpToLatest() {
   <!-- In fill mode the caller sizes this root (e.g. min-h-[400px] max-h-[70vh]);
        the inner scroller flexes to fill it and scrolls. The root itself needs no
        min-h-0 — adding one here would collide with the caller's min-height. -->
-  <div class="relative flex flex-col rounded-lg border border-border bg-muted/40">
+  <div class="relative flex flex-col rounded-lg border border-border bg-muted">
     <div
       ref="scroller"
       class="overflow-y-auto px-3 py-2 font-mono text-xs leading-relaxed"
@@ -65,10 +65,10 @@ function jumpToLatest() {
         {{ connected ? "Waiting for log output…" : "Connecting…" }}
       </p>
       <template v-for="(l, i) in lines" :key="i">
-        <div v-if="l.lost" class="py-1 text-center text-[0.7rem] uppercase tracking-wide text-amber-600">
+        <div v-if="l.lost" class="py-1 text-center text-[0.7rem] uppercase tracking-wide text-warning">
           Some earlier lines were dropped
         </div>
-        <div v-else class="whitespace-pre-wrap break-all" :class="l.stream === 'stderr' ? 'text-red-600' : 'text-foreground'">
+        <div v-else class="whitespace-pre-wrap break-all" :class="l.stream === 'stderr' ? 'text-destructive' : 'text-foreground'">
           {{ l.line }}
         </div>
       </template>
@@ -76,7 +76,7 @@ function jumpToLatest() {
 
     <button
       v-if="!atBottom"
-      class="absolute bottom-2 right-3 rounded-full border border-border bg-card px-2.5 py-1 text-[0.7rem] shadow hover:bg-muted"
+      class="absolute bottom-2 right-3 rounded-full border border-border bg-card px-2.5 py-1 text-[0.7rem] shadow hover:bg-panel"
       @click="jumpToLatest"
     >
       Jump to latest

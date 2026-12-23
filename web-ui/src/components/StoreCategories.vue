@@ -57,7 +57,7 @@ const showToggle = computed(
 
 <template>
   <section v-if="groups.length" class="flex flex-col gap-6">
-    <Heading :level="2">{{ section.title || "Categories" }}</Heading>
+    <Heading :level="2" class="text-lg/[1.4375rem] font-bold">{{ section.title || "Categories" }}</Heading>
     <div class="flex gap-2 overflow-x-auto">
       <button
         v-for="g in groups"

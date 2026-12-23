@@ -238,11 +238,11 @@ function diskBar(d: DiskSpace): number {
   color: var(--color-muted-foreground);
   border: 1px solid var(--color-border);
   background: var(--color-card);
-  border-radius: var(--radius);
+  border-radius: 999px;
   cursor: pointer;
 }
 .live-btn:hover { background: var(--color-muted); }
-.live-btn.active { background: var(--color-muted); border-color: var(--color-olive-300); }
+.live-btn.active { background: var(--color-muted); border-color: color-mix(in srgb, var(--color-foreground) 20%, transparent); }
 
 .panel {
   position: absolute;
@@ -251,8 +251,8 @@ function diskBar(d: DiskSpace): number {
   width: 280px;
   background: var(--color-card);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  border-radius: var(--radius-3xl);
+  box-shadow: var(--shadow-pop);
   z-index: 50;
   padding: 0.5rem 0.85rem 0.7rem;
 }

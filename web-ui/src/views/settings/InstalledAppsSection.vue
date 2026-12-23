@@ -68,9 +68,9 @@ function readableState(state: string): string {
 }
 
 const dotClass: Record<StatusDot, string> = {
-  green: "bg-emerald-500",
+  green: "bg-success",
   gray: "bg-muted-foreground",
-  amber: "bg-amber-500",
+  amber: "bg-warning",
 };
 
 // Same three-way access label as AppTile's globe badge and the detail page's

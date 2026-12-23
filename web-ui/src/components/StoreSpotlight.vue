@@ -38,11 +38,11 @@ const brokenIcon = ref(false);
     </div>
 
     <div class="flex flex-col gap-1">
-      <span class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-accent">
+      <span class="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-accent">
         <Sparkles class="size-3.5" aria-hidden="true" />
         Spotlight
       </span>
-      <span class="text-lg font-semibold text-foreground">{{ app.name }}</span>
+      <span class="text-lg font-bold text-foreground">{{ app.name }}</span>
       <span v-if="app.short_description" class="text-sm text-muted-foreground">{{ app.short_description }}</span>
     </div>
   </RouterLink>

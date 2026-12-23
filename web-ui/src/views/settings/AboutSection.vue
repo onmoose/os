@@ -13,14 +13,14 @@ import { RouterLink } from "vue-router";
       <p class="text-sm text-muted-foreground">
         A home-server OS for people who want to own their data without becoming sysadmins.
       </p>
-      <RouterLink to="/settings/system" class="block text-sm text-accent hover:underline">
+      <RouterLink to="/settings/system" class="block text-sm text-link hover:underline">
         Version and updates →
       </RouterLink>
       <a
         href="https://github.com/onmoose/os"
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-block text-sm text-accent hover:underline"
+        class="inline-block text-sm text-link hover:underline"
       >
         Project on GitHub →
       </a>

@@ -212,7 +212,7 @@ const doResetPassword = useMutation({
           <input
             v-model="newName"
             placeholder="First name"
-            class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+            class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
             autocomplete="off"
             @keydown.enter="!create.isPending.value && newName.trim() && newPassword && create.mutate()"
           />
@@ -220,13 +220,13 @@ const doResetPassword = useMutation({
             v-model="newPassword"
             type="password"
             placeholder="Password"
-            class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+            class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
             autocomplete="new-password"
             @keydown.enter="!create.isPending.value && newName.trim() && newPassword && create.mutate()"
           />
           <select
             v-model="newRole"
-            class="rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+            class="rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
           >
             <option value="member">Member</option>
             <option value="admin">Admin</option>
@@ -272,7 +272,7 @@ const doResetPassword = useMutation({
             <!-- Role -->
             <select
               :value="u.role"
-              class="rounded-lg border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent disabled:opacity-50"
+              class="rounded-lg border border-border bg-background px-2 py-1 text-sm outline-none focus:border-selection disabled:opacity-50"
               :disabled="changeRole.isPending.value"
               @change="(e) => changeRole.mutate({ id: u.id, role: (e.target as HTMLSelectElement).value })"
             >
@@ -308,7 +308,7 @@ const doResetPassword = useMutation({
             <input
               v-model="renameValue"
               placeholder="First name"
-              class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+              class="min-w-28 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
               autocomplete="off"
               @keydown.enter="renameValue.trim() && rename.mutate({ id: u.id, name: renameValue.trim() })"
             />
@@ -350,7 +350,7 @@ const doResetPassword = useMutation({
               v-model="resetPasswordValue"
               type="password"
               placeholder="New password"
-              class="min-w-40 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+              class="min-w-40 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
               autocomplete="new-password"
               @keydown.enter="!doResetPassword.isPending.value && resetPasswordValue && doResetPassword.mutate({ id: u.id, password: resetPasswordValue })"
             />

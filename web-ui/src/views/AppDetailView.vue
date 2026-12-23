@@ -267,7 +267,7 @@ watch(shots, (list) => {
         </div>
 
         <div class="min-w-0 flex-1">
-          <h1 class="text-xl font-semibold">{{ app.name }}</h1>
+          <h1 class="text-xl font-bold">{{ app.name }}</h1>
           <p v-if="app.short_description" class="mt-0.5 text-sm text-muted-foreground">
             {{ app.short_description }}
           </p>
@@ -345,7 +345,7 @@ watch(shots, (list) => {
             v-for="(src, i) in shots"
             :key="src"
             type="button"
-            class="shrink-0 cursor-pointer snap-start rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            class="shrink-0 cursor-pointer snap-start rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             :aria-label="`View ${app.name} screenshot ${i + 1} full screen`"
             @click="openShot(i)"
           >
@@ -539,10 +539,10 @@ watch(shots, (list) => {
             </dl>
 
             <div v-if="hasLinks" class="space-y-1.5 border-t border-border pt-3">
-              <a v-if="homepageUrl" :href="homepageUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Website</a>
-              <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Source code</a>
-              <a v-if="supportUrl" :href="supportUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Support</a>
-              <a v-if="changelogUrl" :href="changelogUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Changelog</a>
+              <a v-if="homepageUrl" :href="homepageUrl" target="_blank" rel="noopener noreferrer" class="block text-link hover:underline">Website</a>
+              <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer" class="block text-link hover:underline">Source code</a>
+              <a v-if="supportUrl" :href="supportUrl" target="_blank" rel="noopener noreferrer" class="block text-link hover:underline">Support</a>
+              <a v-if="changelogUrl" :href="changelogUrl" target="_blank" rel="noopener noreferrer" class="block text-link hover:underline">Changelog</a>
             </div>
           </section>
         </aside>
@@ -559,7 +559,7 @@ watch(shots, (list) => {
 .markdown-body :deep(h1),
 .markdown-body :deep(h2),
 .markdown-body :deep(h3) {
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.3;
   margin: 1.25rem 0 0.5rem;
 }
@@ -572,7 +572,7 @@ watch(shots, (list) => {
 .markdown-body :deep(ul) { list-style: disc; }
 .markdown-body :deep(ol) { list-style: decimal; }
 .markdown-body :deep(li) { margin: 0.25rem 0; }
-.markdown-body :deep(a) { color: var(--color-accent); text-decoration: underline; }
+.markdown-body :deep(a) { color: var(--color-link); text-decoration: underline; }
 .markdown-body :deep(code) {
   font-family: ui-monospace, monospace;
   font-size: 0.85em;
@@ -583,9 +583,9 @@ watch(shots, (list) => {
 .markdown-body :deep(pre) {
   background: var(--color-muted);
   padding: 0.75rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 .markdown-body :deep(pre code) { background: none; padding: 0; }
-.markdown-body :deep(strong) { font-weight: 600; }
+.markdown-body :deep(strong) { font-weight: 700; }
 </style>

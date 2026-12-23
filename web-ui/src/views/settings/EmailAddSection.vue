@@ -77,7 +77,7 @@ async function submit() {
     <!-- Step 1: pick a service -->
     <section v-if="!presetID" class="space-y-3">
       <div class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <h3 class="text-sm font-semibold text-foreground">Which email service?</h3>
+        <h3 class="text-sm font-bold text-foreground">Which email service?</h3>
         <p v-if="presets.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
         <!-- The list is server-side, and "Custom server" is one of its
              entries, so a failed load leaves nothing to click. Say so and
@@ -99,7 +99,7 @@ async function submit() {
       <div class="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
         <div class="flex items-center gap-2.5">
           <MailProviderLogo :id="preset.id" :label="preset.label" size="inline" />
-          <h3 class="text-sm font-semibold text-foreground">
+          <h3 class="text-sm font-bold text-foreground">
             {{ preset.id === "custom" ? "Your email server" : `Your ${preset.account_name || preset.label} account` }}
           </h3>
         </div>

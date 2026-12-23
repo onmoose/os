@@ -16,7 +16,7 @@ const choice = defineModel<"later" | "setup">({ required: true });
       <label
         v-for="opt in (['later', 'setup'] as const)"
         :key="opt"
-        class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent"
+        class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm hover:border-foreground/30 has-checked:border-selection has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-selection"
       >
         <input v-model="choice" type="radio" name="optional-offer" :value="opt" class="accent-accent" />
         <span v-if="opt === 'later'">Not now</span>

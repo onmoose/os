@@ -630,7 +630,7 @@ const saveConfig = useMutation({
         </div>
 
         <div class="min-w-0 flex-1">
-          <h1 class="text-xl font-semibold">{{ app.name }}</h1>
+          <h1 class="text-xl font-bold">{{ app.name }}</h1>
           <p v-if="detail?.short_description" class="mt-0.5 text-sm text-muted-foreground">
             {{ detail.short_description }}
           </p>
@@ -832,7 +832,7 @@ const saveConfig = useMutation({
           </div>
           <div
             v-if="appUpdate?.failed_version && !updating"
-            class="flex w-full items-start gap-2 border-t border-border pt-3 text-xs text-amber-700"
+            class="flex w-full items-start gap-2 border-t border-border pt-3 text-xs text-warning"
           >
             <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
             <span>
@@ -912,7 +912,7 @@ const saveConfig = useMutation({
           >
             <SelectTrigger
               aria-label="Email account"
-              class="inline-flex w-56 max-w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-background px-2 py-1 text-left text-sm outline-none focus:border-accent disabled:cursor-default disabled:opacity-50"
+              class="inline-flex w-56 max-w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-background px-2 py-1 text-left text-sm outline-none focus:border-selection disabled:cursor-default disabled:opacity-50"
             >
               <span class="flex min-w-0 items-center gap-2">
                 <span v-if="boundProvider" class="flex size-5 shrink-0 items-center justify-center">
@@ -1011,7 +1011,7 @@ const saveConfig = useMutation({
         <!-- Needs setup: what the brain says is missing, next to the pickers. -->
         <div
           v-if="configQuery.data.value?.needs_setup"
-          class="flex gap-2 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          class="flex gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning"
           role="status"
         >
           <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -1110,7 +1110,7 @@ const saveConfig = useMutation({
                     type="password"
                     autocomplete="off"
                     placeholder="Enter a new value"
-                    class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+                    class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
                   />
                   <Button type="button" variant="ghost" size="sm" @click="cancelReplace(f.app_env)">Cancel</Button>
                 </div>
@@ -1120,7 +1120,7 @@ const saveConfig = useMutation({
               <select
                 v-else-if="f.type === 'enum'"
                 v-model="edits[f.app_env]"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
               >
                 <option v-if="!f.required" value="">None</option>
                 <option v-for="opt in (f.options ?? [])" :key="opt" :value="opt">{{ opt }}</option>
@@ -1143,7 +1143,7 @@ const saveConfig = useMutation({
                 v-else
                 v-model="edits[f.app_env]"
                 type="text"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
               />
             </div>
           </div>

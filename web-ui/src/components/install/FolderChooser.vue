@@ -187,7 +187,7 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
         v-model="newName"
         type="text"
         autocomplete="off"
-        class="block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 outline-border focus:outline-2 focus:-outline-offset-2 focus:outline-accent sm:text-sm/6"
+        class="block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 outline-border focus:outline-2 focus:-outline-offset-2 focus:outline-selection sm:text-sm/6"
       />
       <p v-if="nameError" class="text-sm text-destructive" role="alert">{{ nameError }}</p>
       <div class="flex gap-2">

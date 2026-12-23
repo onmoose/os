@@ -52,15 +52,15 @@ function onKey(e: KeyboardEvent, i: number) {
       :aria-checked="selected === s.id"
       :tabindex="i === focusIndex ? 0 : -1"
       :class="[
-        'relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-left transition-colors hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-        selected === s.id ? 'border-accent outline-1 -outline-offset-2 outline-accent' : 'border-border',
+        'relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-left transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection',
+        selected === s.id ? 'border-selection outline-1 -outline-offset-2 outline-selection' : 'border-border',
       ]"
       @click="selected = s.id"
       @keydown="onKey($event, i)"
     >
       <AIProviderLogo :provider="s" />
       <span class="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground">{{ s.name }}</span>
-      <Check v-if="selected === s.id" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+      <Check v-if="selected === s.id" class="size-4 shrink-0 text-selection" aria-hidden="true" />
     </button>
   </div>
 </template>

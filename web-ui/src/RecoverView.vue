@@ -111,7 +111,7 @@ function done() {
 
 <style>
 /* Recovery-specific styles (auth base styles live in style.css). Colors on
-   .back-link / .ack come from the olive semantic tokens; the Copy button is now
+   .back-link / .ack come from the semantic tokens; the Copy button is now
    the shared <Button variant="secondary">, not a .auth CSS rule. */
 .auth .back-link { align-self: center; color: var(--color-muted-foreground); font-size: 0.85rem; text-decoration: none; margin-top: 0.25rem; }
 .auth .back-link:hover { color: var(--color-foreground); }

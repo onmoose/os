@@ -200,7 +200,7 @@ function exportJson() {
             <td class="whitespace-nowrap px-4 py-2">
               <span
                 class="rounded-full px-2 py-0.5 text-xs"
-                :class="e.success ? 'bg-emerald-500/10 text-emerald-600' : 'bg-destructive/10 text-destructive'"
+                :class="e.success ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'"
               >
                 {{ e.success ? "OK" : "Failed" }}
               </span>

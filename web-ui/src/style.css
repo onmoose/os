@@ -1,61 +1,69 @@
 /* Tailwind 4 entry (WEB_UI.md: CSS-based config via @theme, no tailwind.config.js).
-   The @theme block is the Oatmeal design system — the olive palette + Inter /
-   Instrument Serif — shared verbatim with cloud (internal/web/tailwind/input.css)
-   so the two moose surfaces match exactly (DECISIONS.md 2026-07-01). The app's
-   existing shadcn-vue semantic tokens (background, foreground, accent, …) are
-   repointed onto olive values here, so the whole UI recolors from this one file.
-   Light theme only for now; the dark-mode trigger is a downstream decision.
-   The @font-face declarations for Inter / Instrument Serif live in a separate
-   file (assets/fonts/fonts.css, imported from main.ts) — Tailwind's Lightning CSS
-   transform drops the first @font-face in this entry, so they can't live here. */
+   The @theme block holds every design token of the dashboard. docs/specs/DESIGN.md
+   is the source of truth for the values and their use, so change both together.
+   Screens use these tokens, never a raw hex value or a Tailwind palette colour.
+   Light theme only for now (DESIGN.md # Dark mode).
+   The @font-face declarations live in a separate file (assets/fonts/fonts.css,
+   imported from main.ts): Tailwind's Lightning CSS transform drops the first
+   @font-face in this entry, so they can't live here. */
 @import "tailwindcss";
 
-@theme {
-  /* Olive palette (OKLCH) — lifted verbatim from cloud's input.css. */
-  --color-olive-50: oklch(98.8% 0.003 106.5);
-  --color-olive-100: oklch(96.6% 0.005 106.5);
-  --color-olive-200: oklch(93% 0.007 106.5);
-  --color-olive-300: oklch(88% 0.011 106.6);
-  --color-olive-400: oklch(73.7% 0.021 106.9);
-  --color-olive-500: oklch(58% 0.031 107.3);
-  --color-olive-600: oklch(46.6% 0.025 107.3);
-  --color-olive-700: oklch(39.4% 0.023 107.4);
-  --color-olive-800: oklch(28.6% 0.016 107.4);
-  --color-olive-900: oklch(22.8% 0.013 107.4);
-  --color-olive-950: oklch(15.3% 0.006 107.1);
+/* `static` emits every variable, also the ones only a component's <style> block
+   reads through var(). */
+@theme static {
+  --color-background: #f1ebe7;
+  --color-foreground: #000000;
+  --color-card: #ffffff;
+  --color-card-foreground: #000000;
+  --color-panel: #fbf8f6;
 
-  --font-sans: "Inter", system-ui, sans-serif;
-  --font-display: "Instrument Serif", serif;
+  /* muted, tag, border and muted-foreground are see-through black. Do not use
+     them where something must cover what is under it. */
+  --color-muted: #0000000d;
+  --color-tag: #0000001a;
+  --color-muted-foreground: #00000099;
+  --color-border: #0000001a;
 
-  /* Semantic tokens repointed onto olive. The app's ~1,000 utility references
-     (bg-background, text-muted-foreground, …) recolor from these lines alone.
-     The accent is monochrome dark olive — Oatmeal has no separate accent hue;
-     cloud's CTAs are bg-olive-950 hover:bg-olive-800 (matched here). */
-  --color-background: var(--color-olive-100);
-  --color-foreground: var(--color-olive-950);
-  --color-card: var(--color-olive-50);
-  --color-card-foreground: var(--color-olive-950);
-  --color-muted: var(--color-olive-100);
-  --color-muted-foreground: var(--color-olive-600);
-  --color-border: var(--color-olive-200);
-  --color-accent: var(--color-olive-900);
-  --color-accent-foreground: var(--color-olive-50);
+  --color-accent: #000000;
+  --color-accent-foreground: #ffffff;
+  --color-accent-hover: #262626;
+  --color-link: #1f5cc4;
+  --color-selection: #2f6fe4;
 
-  /* Status colors — olive is monochrome and has no red/amber/blue/green, and
-     cloud itself keeps red for errors (bg-red-50 text-red-800). Retuned to OKLCH
-     so they sit in the same color space, muted to read as olive-adjacent rather
-     than pure signal colors. destructive/success back error and success states;
-     info/warning back the remaining notification + health severities
-     (NOTIFICATIONS.md # Severities: info | warning | error | critical) so every
-     severity stays distinguishable without leaving the palette. error and
-     critical both map to destructive — red reads as "bad" for both; the row
-     label carries the finer distinction. */
-  --color-destructive: oklch(48% 0.16 27);
-  --color-warning: oklch(54% 0.13 70);
-  --color-info: oklch(52% 0.12 245);
-  --color-success: oklch(48% 0.11 150);
+  --color-glass: #ffffff80;
+  --color-glass-hover: #ffffffb3;
+  --color-glass-strong: #ffffffd9;
 
-  --radius: 0.75rem;
+  /* Status colours are dark enough to be text on their own light tint.
+     Notification and health severities: error and critical both map to
+     destructive, and the row label carries the finer distinction. */
+  --color-destructive: #b3261e;
+  --color-warning: #855000;
+  --color-info: #1a5fa8;
+  --color-success: #1d6b37;
+  --color-badge: #1f7a3d;
+
+  --color-wall-1: #b88fa3;
+  --color-wall-2: #f3c3a3;
+  --color-wall-3: #c6cbe6;
+  --color-wall-4: #f4e7d2;
+
+  --font-sans: "Google Sans", system-ui, sans-serif;
+  --font-display: "Geom", "Google Sans", system-ui, sans-serif;
+
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.75rem;
+  --radius-4xl: 2rem;
+
+  --shadow-pop: 0 30px 80px -20px #0000004d;
+  --shadow-dialog: 0 40px 100px -20px #00000059;
+  --shadow-tile: 0 2px 6px #0000000f, 0 16px 32px -12px #00000040;
+
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.5, 1);
+  --ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 html,
@@ -65,21 +73,19 @@ body,
 }
 
 /* Shared auth-screen composition (Login.vue + Setup.vue + its steps +
-   RecoverView.vue all inherit these classes). Restructured to the Oatmeal
-   composition — olive-50 card panels, rounded-full inputs — so every auth surface
-   adopts the theme from this one block (issue #260 restructure). No raw hex: colors
-   come from the olive semantic tokens above. The pill submit buttons and the display
-   wordmark are the shared `components/ui/Button.vue` / `Heading.vue` idioms (#261),
-   so their styling is not duplicated here. */
+   RecoverView.vue all inherit these classes): white card panels and pill inputs, so
+   every auth surface follows the tokens from this one block. No raw hex. The pill
+   submit buttons and the wordmark are the shared `components/ui/Button.vue` /
+   `Heading.vue` idioms, so their styling is not repeated here. */
 .auth { max-width: 26rem; margin: 4rem auto; padding: 0 1.5rem; }
-.auth form, .auth .card { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 1rem; padding: 1.75rem; display: flex; flex-direction: column; gap: 1rem; }
-.auth h2 { margin: 0 0 0.25rem; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.01em; color: var(--color-foreground); }
+.auth form, .auth .card { background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-xl); padding: 1.75rem; display: flex; flex-direction: column; gap: 1rem; }
+.auth h2 { margin: 0 0 0.25rem; font-size: 1.125rem; line-height: 1.4375rem; font-weight: 700; color: var(--color-foreground); }
 .auth label { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.875rem; font-weight: 500; color: var(--color-foreground); }
 .auth input, .auth select { border: 1px solid var(--color-border); border-radius: 9999px; padding: 0.55rem 1rem; font-size: 0.9rem; background: var(--color-card); color: var(--color-foreground); outline: none; }
-.auth input:focus, .auth select:focus { border-color: var(--color-accent); }
+.auth input:focus, .auth select:focus { border-color: var(--color-selection); }
 .auth .error { color: var(--color-destructive); font-size: 0.85rem; margin: 0; }
 .auth .hint { color: var(--color-muted-foreground); font-size: 0.8rem; margin: 0; }
-.auth .recovery { background: var(--color-muted); border: 1px solid var(--color-border); border-radius: 0.75rem; padding: 0.75rem; font-family: ui-monospace, monospace; font-size: 0.9rem; word-break: break-all; color: var(--color-foreground); }
+.auth .recovery { background: var(--color-muted); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 0.75rem; font-family: ui-monospace, monospace; font-size: 0.9rem; word-break: break-all; color: var(--color-foreground); }
 .auth .recovery-row { display: flex; align-items: stretch; gap: 0.5rem; }
 .auth .recovery-row .recovery { flex: 1; }
 /* First-run wizard controls (Setup.vue steps). */
@@ -90,7 +96,7 @@ body,
 .auth .hint.warn { color: var(--color-destructive); }
 .auth .hint.details { display: flex; flex-direction: column; gap: 0.4rem; }
 .auth .hint.details ul { margin: 0; padding-left: 1.1rem; }
-.auth button.link { align-self: flex-start; background: none; border: none; color: var(--color-accent); font-size: 0.8rem; cursor: pointer; padding: 0; }
+.auth button.link { align-self: flex-start; background: none; border: none; color: var(--color-link); font-size: 0.8rem; cursor: pointer; padding: 0; }
 .auth button.link:hover { text-decoration: underline; }
 
 body {

@@ -152,7 +152,7 @@ defineExpose({ valid, save, pending: create.isPending });
 const inputClass =
   "mt-2 block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 " +
   "outline-border placeholder:text-muted-foreground focus:outline-2 focus:-outline-offset-2 " +
-  "focus:outline-accent sm:text-sm/6";
+  "focus:outline-selection sm:text-sm/6";
 </script>
 
 <template>
@@ -222,7 +222,7 @@ const inputClass =
       :placeholder="other ? 'Name this server (optional)' : 'Name this key (optional)'"
       :aria-label="other ? 'Name this server (optional)' : 'Name this key (optional)'"
       autocomplete="off"
-      class="block w-full border-0 border-b border-border bg-transparent px-0 py-1.5 text-base text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none sm:text-sm/6"
+      class="block w-full border-0 border-b border-border bg-transparent px-0 py-1.5 text-base text-foreground placeholder:text-muted-foreground focus:border-selection focus:outline-none sm:text-sm/6"
     />
 
     <p v-if="household && appName" class="text-sm text-muted-foreground">

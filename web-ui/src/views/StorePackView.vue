@@ -48,7 +48,7 @@ const notFound = computed(() => packQuery.error.value instanceof ApiError && pac
     <template v-else-if="pack">
       <header class="grid gap-8 lg:grid-cols-[1fr_20rem] lg:items-center">
         <div class="flex min-w-0 flex-col gap-4">
-          <Heading :level="1" class="text-balance">{{ pack.title }}</Heading>
+          <Heading :level="1" class="font-sans text-[2rem]/10 font-medium tracking-normal text-balance">{{ pack.title }}</Heading>
           <p v-if="pack.description" class="text-lg/8 text-muted-foreground">{{ pack.description }}</p>
         </div>
         <div class="grid aspect-[4/3] place-items-center overflow-hidden rounded-3xl border border-border bg-card">
@@ -57,7 +57,7 @@ const notFound = computed(() => packQuery.error.value instanceof ApiError && pac
       </header>
 
       <section class="flex flex-col gap-4">
-        <h2 class="text-base font-semibold text-foreground">In this pack</h2>
+        <h2 class="text-base font-bold text-foreground">In this pack</h2>
         <p class="text-sm text-muted-foreground">Install the apps one at a time. Each one asks only what it needs.</p>
         <ul class="flex flex-col divide-y divide-border rounded-3xl border border-border bg-card">
           <StorePackApp v-for="a in apps" :key="a.id" :app="a" />

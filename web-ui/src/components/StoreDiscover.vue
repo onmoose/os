@@ -81,14 +81,14 @@ watch(
 
 <template>
   <section v-if="pages.length" class="flex flex-col gap-6">
-    <Heading :level="2">{{ title }}</Heading>
+    <Heading :level="2" class="text-lg/[1.4375rem] font-bold">{{ title }}</Heading>
     <div
       ref="track"
       role="region"
       aria-roledescription="carousel"
       :aria-label="title"
       :tabindex="pages.length > 1 ? 0 : undefined"
-      class="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-3xl outline-offset-4 [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-scrollbar]:hidden"
+      class="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-3xl outline-offset-4 [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-selection [&::-webkit-scrollbar]:hidden"
       @scroll="onScroll"
       @keydown="onKey"
     >
@@ -106,7 +106,7 @@ watch(
           :class="p.sides.length ? 'lg:col-span-2' : 'lg:col-span-3'"
         >
           <div class="flex min-w-0 flex-1 flex-col justify-center gap-3 p-6 sm:p-8">
-            <h3 class="break-words font-display text-4xl/10 tracking-tight text-foreground">
+            <h3 class="break-words font-display text-4xl/10 font-bold tracking-tight text-foreground">
               <RouterLink :to="appHref(p.hero.app)">{{ headline(p.hero) }}</RouterLink>
             </h3>
             <p v-if="blurb(p.hero)" class="max-w-md text-base/7 text-muted-foreground">{{ blurb(p.hero) }}</p>
@@ -131,10 +131,10 @@ watch(
             class="group flex flex-1 items-center gap-4 overflow-hidden rounded-3xl border border-border bg-card p-5 transition hover:shadow-md"
           >
             <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-              <h3 class="font-display text-2xl/8 tracking-tight text-foreground">{{ headline(s) }}</h3>
+              <h3 class="text-lg/[1.4375rem] font-bold text-foreground">{{ headline(s) }}</h3>
               <p v-if="blurb(s)" class="line-clamp-2 text-sm/6 text-muted-foreground">{{ blurb(s) }}</p>
               <span
-                class="mt-1.5 inline-flex items-center justify-center self-start rounded-full bg-accent px-3 py-1 text-sm/7 font-medium text-accent-foreground group-hover:bg-olive-800"
+                class="mt-1.5 inline-flex items-center justify-center self-start rounded-full bg-accent px-3 py-1 text-sm/7 font-medium text-accent-foreground group-hover:bg-accent-hover"
               >Install</span>
             </div>
             <div class="grid size-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-muted sm:size-24">
@@ -153,7 +153,7 @@ watch(
         :aria-label="`Show slide ${i + 1}`"
         :aria-current="i === current ? 'true' : 'false'"
         class="cursor-pointer rounded-full transition-all"
-        :class="i === current ? 'h-2 w-6 bg-accent' : 'size-2 bg-olive-300 hover:bg-olive-500'"
+        :class="i === current ? 'h-2 w-6 bg-accent' : 'size-2 bg-tag hover:bg-muted-foreground'"
         @click="go(i)"
       />
     </div>

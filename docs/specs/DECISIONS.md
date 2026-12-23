@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-23 — The dashboard moves from Oatmeal / olive to its own style
+
+**Previously:** The dashboard and cloud shared one design system, Oatmeal (olive palette, Inter and Instrument Serif), so the two surfaces matched exactly (2026-07-01).
+**Now:** The dashboard uses the style in `DESIGN.md`: black, white and see-through controls on a warm ground, Google Sans and Geom, rounder corners. Cloud will follow later, and until then the two surfaces do not match. The dashboard goes first. The change lands in steps: tokens, fonts and colours first, then the shared parts and the screens. Fonts stay self-hosted.
+**Why:** The designer's prototype gives the dashboard a look made for a home screen of apps, where the apps carry the colour. Waiting until both surfaces can change at once would hold the dashboard back.
+**Affected docs:** `DESIGN.md`, `WEB_UI.md` # Styling, `docs/dev/web-ui.md`, `docs/README.md`, `docs/architecture.md`.
+
 ## 2026-12-19 — An app on Antler keeps the model it was set up with (#710)
 
 **Previously:** The box wrote the model that came with an app's key into the app, and ignored the model the request named, so the model an app was set up with was replaced whenever a key was issued.

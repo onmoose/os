@@ -42,13 +42,13 @@ const { toasts } = useToasts();
   align-items: flex-start;
   gap: 0.6rem;
   padding: 0.6rem 0.85rem;
-  border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-pop);
   pointer-events: auto;
 }
-/* Tinted panels: the muted status token mixed into the card surface for the fill
-   and border, the solid token for the accent stripe and text — so the toasts sit
-   in the olive palette while error/success stay legible signals. */
+/* Tinted panels: the status token mixed into the card surface for the fill
+   and border, the solid token for the accent stripe and text, so error and
+   success stay legible signals. */
 .toast[data-variant="error"] {
   background: color-mix(in oklch, var(--color-destructive) 12%, var(--color-card));
   border: 1px solid color-mix(in oklch, var(--color-destructive) 35%, var(--color-card));

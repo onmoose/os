@@ -51,7 +51,7 @@ function submit() {
         type="password"
         placeholder="Password"
         autocomplete="current-password"
-        class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+        class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
       />
       <p v-if="elevateError" class="text-xs text-destructive">{{ elevateError }}</p>
       <div class="flex justify-end gap-2">

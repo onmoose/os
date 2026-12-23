@@ -62,7 +62,7 @@ function cancelPwChange() {
             type="password"
             autocomplete="current-password"
             required
-            class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+            class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
           />
         </label>
         <label class="block space-y-1">
@@ -72,7 +72,7 @@ function cancelPwChange() {
             type="password"
             autocomplete="new-password"
             required
-            class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+            class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-selection"
           />
         </label>
         <p v-if="pwError" class="text-xs text-destructive">{{ pwError }}</p>

@@ -30,7 +30,7 @@ const nothing = computed(() => props.apps.length === 0 && props.packs.length ===
 
 <template>
   <section class="space-y-4">
-    <h3 v-if="mode === 'category'" class="text-base font-semibold text-foreground">{{ label }}</h3>
+    <h3 v-if="mode === 'category'" class="text-base font-bold text-foreground">{{ label }}</h3>
 
     <p v-if="loading" class="text-sm text-muted-foreground">Loading…</p>
     <p v-else-if="error !== null" class="text-sm text-destructive">Couldn't load the catalog. {{ error }}</p>
@@ -38,11 +38,11 @@ const nothing = computed(() => props.apps.length === 0 && props.packs.length ===
     <div v-else-if="nothing" class="rounded-2xl border border-dashed border-border py-16 text-center">
       <SearchX class="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
       <template v-if="mode === 'category'">
-        <h3 class="mt-3 text-sm font-semibold text-foreground">No apps in this category</h3>
+        <h3 class="mt-3 text-sm font-bold text-foreground">No apps in this category</h3>
         <Button variant="secondary" size="sm" class="mt-4" @click="$emit('clear')">Back to recommended</Button>
       </template>
       <template v-else>
-        <h3 class="mt-3 text-sm font-semibold text-foreground">Nothing matches your search</h3>
+        <h3 class="mt-3 text-sm font-bold text-foreground">Nothing matches your search</h3>
         <p class="mt-1 text-sm text-muted-foreground">Try a different search term or category.</p>
         <Button variant="secondary" size="sm" class="mt-4" @click="$emit('clear')">Clear search</Button>
       </template>
@@ -50,13 +50,13 @@ const nothing = computed(() => props.apps.length === 0 && props.packs.length ===
 
     <template v-else>
       <template v-if="apps.length">
-        <h4 v-if="both" class="text-sm font-semibold text-muted-foreground">Apps</h4>
+        <h4 v-if="both" class="text-sm font-bold text-muted-foreground">Apps</h4>
         <div class="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
           <StoreAppCard v-for="c in apps" :key="c.id" :app="c" />
         </div>
       </template>
       <template v-if="packs.length">
-        <h4 v-if="both" class="pt-4 text-sm font-semibold text-muted-foreground">Packs</h4>
+        <h4 v-if="both" class="pt-4 text-sm font-bold text-muted-foreground">Packs</h4>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <StorePackCard v-for="p in packs" :key="p.id" :pack="p" />
         </div>

@@ -1,10 +1,8 @@
 <script setup lang="ts">
-// Shared pill button — the Oatmeal element idiom (rounded-full, olive ink fill),
-// written fresh from Tailwind utilities (NOT transcribed from Oatmeal's
-// button.tsx; the licence permits the pattern in our End Product, not the source).
-// One source of truth for the app's primary/secondary/ghost buttons; every colour
-// flows from the olive semantic tokens (WEB_UI.md # Styling). Native button attrs
-// (type, disabled, @click, …) fall through to the root <button>.
+// Shared pill button, written fresh from Tailwind utilities. One source of truth
+// for the app's primary/secondary/ghost buttons; every colour comes from the
+// semantic tokens (docs/specs/DESIGN.md). Native button attrs (type, disabled,
+// @click, …) fall through to the root <button>.
 import { computed, type Component, type HTMLAttributes } from "vue";
 import { cn } from "@/lib/utils";
 
@@ -19,12 +17,11 @@ const props = withDefaults(
 );
 
 const base =
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-60";
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selection focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-60";
 
-// Hover lightens the ink fill (olive-900 → olive-800), matching cloud's
-// bg-olive-950 hover:bg-olive-800 CTAs — the one intentional literal-olive hover.
+// Hover lightens the black fill (DESIGN.md: accent-hover).
 const variants: Record<NonNullable<typeof props.variant>, string> = {
-  primary: "bg-accent text-accent-foreground hover:bg-olive-800",
+  primary: "bg-accent text-accent-foreground hover:bg-accent-hover",
   secondary: "border border-border bg-card text-foreground hover:bg-muted",
   ghost: "text-foreground hover:bg-muted",
 };
