@@ -175,7 +175,7 @@ Words on screen follow the "we are not a NAS" rule (`STORAGE.md`): no pools, vol
 
 | Button | When to use it |
 |---|---|
-| Primary (black) | The one main action: Install, Continue, Save, Add account, Open. **One per page or dialog.** |
+| Primary (black) | The one main action: Install, Continue, Save, Add account, Open. **One per page or dialog.** A pack page is the exception: each app in it has its own Install or Open. |
 | Secondary (grey) | Other actions of the same weight: row actions (Edit, Rename, Send test), Try again, Stop service, a second choice beside the primary. |
 | Ghost (no fill) | Stepping away or a quiet action: Cancel, Back, the `BackLink`. With `text-destructive`, the button that **starts** a delete or uninstall. |
 | Danger (red fill) | Only the button that **confirms** a delete or uninstall. |
