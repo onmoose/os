@@ -216,22 +216,8 @@ func resolveSlot(slot string, fields []slotField, chosen map[string][]string, ac
 		baseURL = acct.BaseURL
 	}
 
-	// Every model setting the request names must be one the slot declares.
-	declared := map[string]bool{}
-	for _, sf := range fields {
-		if sf.role.IsModel() {
-			declared[modelKey(sf.role)] = true
-		}
-	}
-	keys := make([]string, 0, len(chosen))
-	for k := range chosen {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		if !declared[k] {
-			return boundSlot{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: the %s slot of this app does not take %s", slot, k))
-		}
+	if err := checkModelKeys(slot, fields, chosen); err != nil {
+		return boundSlot{}, err
 	}
 
 	out := boundSlot{values: map[string]string{}, models: map[string][]string{}}
@@ -257,6 +243,55 @@ func resolveSlot(slot string, fields []slotField, chosen map[string][]string, ac
 		}
 	}
 	return out, nil
+}
+
+// checkModelKeys refuses a model setting the request names that the slot does
+// not declare.
+func checkModelKeys(slot string, fields []slotField, chosen map[string][]string) error {
+	declared := map[string]bool{}
+	for _, sf := range fields {
+		if sf.role.IsModel() {
+			declared[modelKey(sf.role)] = true
+		}
+	}
+	keys := make([]string, 0, len(chosen))
+	for k := range chosen {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if !declared[k] {
+			return configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: the %s slot of this app does not take %s", slot, k))
+		}
+	}
+	return nil
+}
+
+// keptBoxPicks reads the models a re-sent Antler binding names. It returns the
+// settings whose models differ from the recorded ones, checked like any chosen
+// ids. A setting the request does not name, or names with the recorded models,
+// is not returned, so it keeps them.
+func keptBoxPicks(slot string, fields []slotField, chosen, recorded map[string][]string) (map[string][]string, error) {
+	if err := checkModelKeys(slot, fields, chosen); err != nil {
+		return nil, err
+	}
+	picks := map[string][]string{}
+	for _, sf := range fields {
+		if !sf.role.IsModel() {
+			continue
+		}
+		key := modelKey(sf.role)
+		raw, given := chosen[key]
+		if !given || slices.EqualFunc(raw, recorded[key], func(a, b string) bool { return strings.TrimSpace(a) == b }) {
+			continue
+		}
+		ids, err := checkModelIDs(sf, raw)
+		if err != nil {
+			return nil, err
+		}
+		picks[key] = ids
+	}
+	return picks, nil
 }
 
 // slotModels returns the model ids for one model field: the chosen ones, or
@@ -286,6 +321,14 @@ func slotModels(sf slotField, chosen map[string][]string, prov *catalog.AIProvid
 		// that holds the app's separator is refused, not split into a list.
 		raw = []string{prov.Defaults[sf.role.ModelType]}
 	}
+	return checkModelIDs(sf, raw)
+}
+
+// checkModelIDs checks the model ids named for one model field and returns them
+// trimmed: exactly one for model.<type>, one or more for models.<type>.
+func checkModelIDs(sf slotField, raw []string) ([]string, error) {
+	title := sf.field.Title
+	list := sf.role.Attribute == manifest.AttrModels
 	sep := sf.field.EffectiveSeparator()
 	ids := make([]string, 0, len(raw))
 	for _, id := range raw {
@@ -373,6 +416,9 @@ type putAIResolution struct {
 	// bindings are the new binding rows for the replaced slots. A cleared
 	// slot has none.
 	bindings []store.AIBinding
+	// picks are the new models of Antler slots the edit keeps, by slot and
+	// model setting.
+	picks map[string]map[string][]string
 }
 
 // resolvePutWithAI applies a config edit that may carry AI bindings
@@ -387,15 +433,19 @@ type putAIResolution struct {
 // typed value for a field of a slot that is bound now and not listed: the
 // user changes such a slot by picking another account or clearing it. An
 // empty typed value for either is ignored, like at install.
+//
+// A re-sent Antler binding is not a listed slot. Only the models it names that
+// differ from the recorded ones are returned, as picks.
 func resolvePutWithAI(man *manifest.Manifest, current []store.InstanceConfig, currentBindings []store.AIBinding, fields map[string]string, bindings []AIBindingBody, account func(id string) (store.AIAccount, error), providers []catalog.AIProvider) (putAIResolution, error) {
 	slots := fillableSlots(man)
 	listed := map[string]bool{}
-	boundToBox := map[string]bool{}
+	boundToBox := map[string]store.AIBinding{}
 	for _, cb := range currentBindings {
 		if cb.AccountID == store.BoxAIAccountID {
-			boundToBox[cb.Slot] = true
+			boundToBox[cb.Slot] = cb
 		}
 	}
+	picks := map[string]map[string][]string{}
 	var order []string
 	var sets []AIBindingBody
 	seen := map[string]bool{} // every slot given, kept ones included, so a duplicate is refused in any order
@@ -408,10 +458,18 @@ func resolvePutWithAI(man *manifest.Manifest, current []store.InstanceConfig, cu
 			return putAIResolution{}, configError("config.ai_bindings."+slot, fmt.Sprintf("config.ai_bindings: slot %s is given more than once", slot))
 		}
 		seen[slot] = true
-		if strings.TrimSpace(b.AccountID) == store.BoxAIAccountID && boundToBox[slot] {
+		if cb, ok := boundToBox[slot]; ok && strings.TrimSpace(b.AccountID) == store.BoxAIAccountID {
 			// The app is already on Antler in this slot and the save keeps it:
-			// nothing changes, so it is not checked again. A box the control
-			// plane does not bill refuses a new binding only (boxAIAccount).
+			// the account is not checked again. A box the control plane does
+			// not bill refuses a new binding only (boxAIAccount). The models
+			// may still change.
+			changed, err := keptBoxPicks(slot, slots[slot], b.Models, cb.Models)
+			if err != nil {
+				return putAIResolution{}, err
+			}
+			if len(changed) > 0 {
+				picks[slot] = changed
+			}
 			continue
 		}
 		listed[slot] = true
@@ -469,7 +527,7 @@ func resolvePutWithAI(man *manifest.Manifest, current []store.InstanceConfig, cu
 	if err != nil {
 		return putAIResolution{}, err
 	}
-	return putAIResolution{cfg: cfg, slots: order, bindings: res.bindings}, nil
+	return putAIResolution{cfg: cfg, slots: order, bindings: res.bindings, picks: picks}, nil
 }
 
 // accountSlotResolver is the lifecycle.SlotResolver for an account edit

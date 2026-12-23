@@ -362,7 +362,7 @@ func configResolver(fields map[string]string, bindings []AIBindingBody, account 
 			// the job's error.
 			return lifecycle.ConfigChange{}, err
 		}
-		return lifecycle.ConfigChange{Values: res.cfg, Slots: res.slots, Bindings: res.bindings}, nil
+		return lifecycle.ConfigChange{Values: res.cfg, Slots: res.slots, Bindings: res.bindings, ManagedPicks: res.picks}, nil
 	}
 }
 

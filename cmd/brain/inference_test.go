@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/onmoose/os/internal/inference"
 	"github.com/onmoose/os/internal/profile"
@@ -71,5 +72,30 @@ func TestStartInferenceOnlyForAnEnrolledHostedBox(t *testing.T) {
 	}
 	if _, err := st.GetBoxMeta("inference_signing_key"); err == nil {
 		t.Fatal("a signing key was made for a box that gets no service")
+	}
+}
+
+// The key check needs to know when each key was issued.
+func TestKeyBookHoldersCarryTheIssueTime(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "moose.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Create(store.Instance{ID: "a", ManifestID: "m", Name: "A", Slug: "a", Version: "1", State: "running", Scope: store.ScopeHousehold, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	issued := time.Unix(1_700_000_000, 0)
+	if err := st.PutInferenceKey(store.InferenceKey{InstanceID: "a", KeyID: "ik_1", Key: "k", BaseURL: "u", UpdatedAt: issued}); err != nil {
+		t.Fatal(err)
+	}
+	// Noting an error must not make the key look new.
+	book := keyBook{st: st}
+	if err := book.SetError("a", "invalid_api_key", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := book.Holders()
+	if err != nil || len(got) != 1 || !got[0].UpdatedAt.Equal(issued) {
+		t.Fatalf("holders = %+v (%v)", got, err)
 	}
 }

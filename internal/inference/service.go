@@ -55,6 +55,8 @@ type Holder struct {
 	KeyID      string
 	Key        string
 	BaseURL    string
+	// UpdatedAt is when the key was issued.
+	UpdatedAt time.Time
 }
 
 // KeyBook is what the periodic check needs of the rest of the brain: the keys it
@@ -378,25 +380,44 @@ func (s *Service) IssueKey(ctx context.Context, instanceID string) (Issued, erro
 }
 
 // RevokeKey revokes one key. A key the service does not know counts as revoked.
-// A failure that asking again may fix (no answer, a server fault) puts the key on
-// a list that is retried, so an uninstall never leaves a live key behind because
-// the service was down for a minute. Any other failure is logged and dropped.
+// A revoke that did not happen puts the key on a list that is retried until it
+// does, so a service that is down, or a wrong clock on the box, never leaves a
+// live key that nothing remembers.
 func (s *Service) RevokeKey(ctx context.Context, keyID string) {
 	if keyID == "" {
 		return
 	}
 	err := s.client.RevokeKey(ctx, keyID)
-	if err == nil || CodeOf(err) == CodeKeyNotFound {
+	if err != nil {
+		s.noteCallError(err)
+	}
+	if revokeSettled(keyID, err) {
 		return
 	}
-	s.noteCallError(err)
+	slog.Warn("inference: key revoke failed; will retry", "key_id", keyID, "err", err)
+	s.queueRevoke(keyID)
+}
+
+// revokeSettled reports whether a revoke that ended in err is done with: the key
+// is revoked, the service does not know it, or the service says the request
+// itself is wrong, which asking again cannot change. Any other answer keeps the
+// key to be tried again.
+func revokeSettled(keyID string, err error) bool {
+	switch {
+	case err == nil || CodeOf(err) == CodeKeyNotFound:
+		return true
+	case CodeOf(err) == CodeBadRequest:
+		slog.Error("inference: key revoke refused", "key_id", keyID, "err", err)
+		return true
+	}
+	return false
+}
+
+// sameForEveryKey reports whether err would be the answer for any key: no answer
+// at all, or a refusal of the box's signature (a 401).
+func sameForEveryKey(err error) bool {
 	var e *Error
-	if errors.As(err, &e) && e.Retryable() {
-		slog.Warn("inference: key revoke failed; will retry", "key_id", keyID, "err", err)
-		s.queueRevoke(keyID)
-		return
-	}
-	slog.Error("inference: key revoke refused", "key_id", keyID, "err", err)
+	return errors.As(err, &e) && (e.Status == 0 || e.Status == http.StatusUnauthorized)
 }
 
 func (s *Service) pending() ([]string, error) {
@@ -436,8 +457,12 @@ func (s *Service) queueRevoke(keyID string) {
 }
 
 // RetryRevokes revokes the keys on the retry list. A key that cannot be revoked
-// yet stays on it.
+// yet stays on it. A box that is not registered makes no call, and a pass stops
+// at the first answer that would be the same for every key.
 func (s *Service) RetryRevokes(ctx context.Context) {
+	if !s.Status().Registered {
+		return
+	}
 	s.mu.Lock()
 	ids, err := s.pending()
 	s.mu.Unlock()
@@ -445,33 +470,29 @@ func (s *Service) RetryRevokes(ctx context.Context) {
 		slog.Error("inference: read the revoke retry list failed", "err", err)
 		return
 	}
-	var left []string
+	var done []string
 	for _, id := range ids {
 		err := s.client.RevokeKey(ctx, id)
 		if err != nil {
 			s.noteCallError(err)
 		}
-		var e *Error
-		if err == nil || CodeOf(err) == CodeKeyNotFound || (errors.As(err, &e) && !e.Retryable()) {
-			continue
+		if revokeSettled(id, err) {
+			done = append(done, id)
+		} else if sameForEveryKey(err) {
+			break
 		}
-		left = append(left, id)
 	}
-	if len(left) == len(ids) {
+	if len(done) == 0 {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// A key queued while this ran is on the list now; keep it.
+	// Read the list again: a key queued while this ran is on it now.
 	now, err := s.pending()
 	if err != nil {
 		return
 	}
-	for _, id := range now {
-		if !slices.Contains(ids, id) && !slices.Contains(left, id) {
-			left = append(left, id)
-		}
-	}
+	left := slices.DeleteFunc(now, func(id string) bool { return slices.Contains(done, id) })
 	if err := s.setPending(left); err != nil {
 		slog.Error("inference: keep the revoke retry list failed", "err", err)
 	}
@@ -484,6 +505,11 @@ const (
 	checkEvery = 10 * time.Minute
 	retryEvery = time.Minute
 )
+
+// unknownKeyAge is how old a key must be before the gateway not knowing it gets
+// it replaced, so a faulty gateway does not make a new key and restart the app at
+// every check.
+const unknownKeyAge = 24 * time.Hour
 
 // Run registers the box, reads its subscription (which makes the Antler account
 // when the box has a plan), then keeps the revoke retries, the key check and the
@@ -527,8 +553,9 @@ func (s *Service) registerAndRead(ctx context.Context) {
 // on what it learns. The box cannot see what its apps send, so this is where it
 // learns that a key was revoked (for example on a box restored from a backup
 // after its keys were revoked): a key that the gateway names revoked gets a new
-// key and a restart. Any other error the
-// gateway gives is kept for the app's AI state, and a good answer clears it.
+// key and a restart, and so does a key it does not know once the key is
+// unknownKeyAge old. Any other error the gateway gives is kept for the app's AI
+// state, and a good answer clears it.
 // A gateway that cannot be reached changes nothing.
 func (s *Service) CheckKeys(ctx context.Context) {
 	s.mu.Lock()
@@ -547,8 +574,12 @@ func (s *Service) CheckKeys(ctx context.Context) {
 		if !reached {
 			continue
 		}
-		if ref.Code == CodeKeyRevoked {
+		switch {
+		case ref.Code == CodeKeyRevoked:
 			s.KeyRevoked(ctx, h.InstanceID, h.KeyID)
+			continue
+		case ref.Code == CodeInvalidAPIKey && s.now().Sub(h.UpdatedAt) >= unknownKeyAge:
+			s.replaceKey(ctx, h.InstanceID, h.KeyID, ref.Code)
 			continue
 		}
 		if err := book.SetError(h.InstanceID, ref.Code, ref.OpensAt); err != nil {
@@ -562,6 +593,12 @@ func (s *Service) CheckKeys(ctx context.Context) {
 // for the app's AI state. keyID is the key found revoked; an app that holds
 // another key by the time this runs keeps it.
 func (s *Service) KeyRevoked(ctx context.Context, instanceID, keyID string) {
+	s.replaceKey(ctx, instanceID, keyID, CodeKeyRevoked)
+}
+
+// replaceKey is KeyRevoked for a key the gateway refused with found, the code
+// kept when a failed re-request has none of its own.
+func (s *Service) replaceKey(ctx context.Context, instanceID, keyID, found string) {
 	s.mu.Lock()
 	book := s.book
 	s.mu.Unlock()
@@ -571,15 +608,15 @@ func (s *Service) KeyRevoked(ctx context.Context, instanceID, keyID string) {
 	if err := book.Reissue(ctx, instanceID, keyID); err != nil {
 		code := CodeOf(err)
 		if code == "" {
-			code = CodeKeyRevoked
+			code = found
 		}
-		slog.Warn("inference: new key for a revoked key failed", "instance_id", instanceID, "err", err)
+		slog.Warn("inference: new key for a refused key failed", "instance_id", instanceID, "err", err)
 		if serr := book.SetError(instanceID, code, time.Time{}); serr != nil {
 			slog.Warn("inference: note an app's key state failed", "instance_id", instanceID, "err", serr)
 		}
 		return
 	}
-	slog.Info("inference: an app's revoked key was replaced", "instance_id", instanceID)
+	slog.Info("inference: an app's refused key was replaced", "instance_id", instanceID)
 }
 
 // probe asks the gateway for its model list with the app's key. The gateway

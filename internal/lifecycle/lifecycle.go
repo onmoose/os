@@ -982,7 +982,7 @@ func (m *Manager) install(ctx context.Context, man *manifest.Manifest, composeBy
 		return rollback(fmt.Errorf("persist config: %w", err))
 	}
 	if mooseKey != nil {
-		if err := m.putManagedKey(id, *mooseKey); err != nil {
+		if err := m.store.PutInferenceKey(managedKeyRow(id, *mooseKey)); err != nil {
 			return rollback(fmt.Errorf("persist inference key: %w", err))
 		}
 	}
