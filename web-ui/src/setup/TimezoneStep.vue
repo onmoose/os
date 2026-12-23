@@ -9,6 +9,10 @@ import { ref } from "vue";
 import { setSystemTimezone } from "../auth";
 import type { ApiError } from "../api";
 import Button from "@/components/ui/Button.vue";
+import Heading from "@/components/ui/Heading.vue";
+import AuthCard from "@/components/AuthCard.vue";
+import Field from "@/components/ui/Field.vue";
+import Select from "@/components/ui/Select.vue";
 
 const emit = defineEmits<{ done: [] }>();
 
@@ -38,18 +42,17 @@ async function submit() {
 </script>
 
 <template>
-  <form @submit.prevent="submit">
-    <h2>Time zone</h2>
-    <p class="hint">Used for schedules, logs, and timestamps across the box.</p>
-    <label>
-      Time zone
-      <select v-model="zone" required>
+  <AuthCard as="form" @submit.prevent="submit">
+    <Heading :level="3" as="h2">Time zone</Heading>
+    <p class="text-sm text-muted-foreground">Used for schedules, logs, and timestamps across the box.</p>
+    <Field label="Time zone">
+      <Select v-model="zone" required>
         <option v-for="z in zones" :key="z" :value="z">{{ z }}</option>
-      </select>
-    </label>
-    <Button type="submit" :disabled="submitting" class="mt-2">
+      </Select>
+    </Field>
+    <Button type="submit" :disabled="submitting" size="lg" class="mt-2">
       {{ submitting ? "Saving…" : "Continue" }}
     </Button>
-    <p v-if="error" class="error">{{ error }}</p>
-  </form>
+    <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+  </AuthCard>
 </template>

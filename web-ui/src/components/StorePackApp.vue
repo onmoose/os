@@ -5,67 +5,56 @@
 // the user installs a pack one app at a time. An app the caller already has
 // shows Open instead, and an app this box cannot install shows why, as on the
 // app page.
-import { computed, toRef } from "vue";
+import { toRef } from "vue";
 import { RouterLink } from "vue-router";
 import type { CatalogEntry } from "../api";
 import { useAppInstances, useStartInstall } from "../useInstall";
 import HealthGated from "./HealthGated.vue";
-import SplitButton from "./SplitButton.vue";
-import StoreAppChip from "./StoreAppChip.vue";
+import Spinner from "@/components/ui/Spinner.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
+import Button from "@/components/ui/Button.vue";
 
 const props = defineProps<{ app: CatalogEntry }>();
 const manifestId = toRef(() => props.app.id);
 
-const { householdInstance, ownPersonalInstance, installing, canInstallHousehold } = useAppInstances(manifestId);
+const { installing, openInstance } = useAppInstances(manifestId);
 // An app too big for this box keeps Install, disabled, as on the App page. Why
 // is said on the App page only, not in the store (#599).
-const { planQuery, unavailable, tooBig, householdAllowed, goInstall, pending } = useStartInstall(manifestId);
+const { planQuery, unavailable, tooBig, goInstall, pending } = useStartInstall(manifestId);
 
-const dropdownItems = computed(() =>
-  canInstallHousehold.value && householdAllowed.value ? [{ label: "Install for the whole household", action: () => goInstall(true) }] : [],
-);
 </script>
 
 <template>
   <li class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
     <RouterLink :to="`/store/${encodeURIComponent(app.id)}`" class="group flex min-w-0 flex-1 items-center gap-4">
-      <StoreAppChip :app="app" class="size-12 rounded-2xl" />
+      <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" class="size-16" />
       <div class="min-w-0 flex-1">
-        <div class="truncate text-base/6 font-medium text-foreground">{{ app.name }}</div>
-        <div v-if="app.short_description" class="mt-0.5 text-sm/6 text-muted-foreground">{{ app.short_description }}</div>
+        <div class="truncate text-lg font-bold text-foreground">{{ app.name }}</div>
+        <div v-if="app.short_description" class="mt-1 text-xs/4 font-medium break-words text-muted-foreground">{{ app.short_description }}</div>
       </div>
     </RouterLink>
 
     <div class="flex shrink-0 items-center gap-2 sm:justify-end">
-      <a
-        v-if="householdInstance && householdInstance.state !== 'installing'"
-        :href="householdInstance.url"
+      <Button
+        v-if="openInstance"
+        as="a"
+        :href="openInstance.url"
         target="_blank"
         rel="noopener"
-        class="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
-      >
-        Open shared app
-      </a>
-      <a
-        v-else-if="ownPersonalInstance && ownPersonalInstance.state !== 'installing'"
-        :href="ownPersonalInstance.url"
-        target="_blank"
-        rel="noopener"
-        class="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-foreground hover:opacity-90"
       >
         Open
-      </a>
+      </Button>
       <HealthGated
-        v-if="(!unavailable || tooBig) && (!ownPersonalInstance || ownPersonalInstance.state === 'installing')"
+        v-else-if="!unavailable || tooBig"
         blocks="apps"
       >
-        <SplitButton
-          :label="installing ? 'Installing…' : pending ? 'Starting…' : 'Install'"
-          :loading="installing || pending || planQuery.isPending.value"
+        <Button
           :disabled="tooBig || installing || pending || planQuery.isPending.value"
-          :items="dropdownItems"
           @click="goInstall()"
-        />
+        >
+          <Spinner v-if="installing || pending || planQuery.isPending.value" />
+          {{ installing ? 'Installing…' : pending ? 'Starting…' : 'Install' }}
+        </Button>
       </HealthGated>
       <p v-if="unavailable && !tooBig" class="max-w-xs text-sm text-muted-foreground">{{ unavailable }}</p>
     </div>

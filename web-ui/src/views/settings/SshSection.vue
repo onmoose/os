@@ -25,10 +25,11 @@
 // true on hosted, where a public key is the mandatory method, and false on the
 // appliance, where the password is. The server enforces both rows whatever this
 // screen does, so reading the flag keeps the two from drifting.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
-import { SwitchRoot, SwitchThumb } from "reka-ui";
 import { KeyRound, Lock, Trash2, Undo2, Upload } from "lucide-vue-next";
 import { api, ApiError, type SSHAccess, type SSHKeyCheck } from "@/api";
 import { isLeavingForConfirm, withElevation } from "@/elevate";
@@ -46,6 +47,10 @@ import {
   type SSHDraft,
 } from "@/sshDraft";
 import Button from "@/components/ui/Button.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Switch from "@/components/ui/Switch.vue";
+import Textarea from "@/components/ui/Textarea.vue";
 
 const qc = useQueryClient();
 const { currentUser } = useAuth();
@@ -447,17 +452,17 @@ const saving = computed(() => save.isPending.value);
 
 <template>
   <div class="space-y-6">
-    <section class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">SSH</h2>
+    <section class="space-y-4">
+      <Heading>SSH</Heading>
       <p class="text-sm text-muted-foreground">
         SSH gives you a command line on this box from another computer. It is off by default.
       </p>
 
       <p v-if="restored" class="text-sm">
         Unsaved changes restored.
-        <button type="button" class="text-accent underline-offset-2 hover:underline" @click="discard">
+        <Button type="button" variant="ghost" size="sm" class="text-link" @click="discard">
           Discard
-        </button>
+        </Button>
       </p>
 
       <p v-if="ssh.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
@@ -465,28 +470,20 @@ const saving = computed(() => save.isPending.value);
         Could not read your SSH settings. {{ (ssh.error.value as Error)?.message }}
       </p>
 
-      <div
-        v-else
-        class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3"
-      >
+      <Card v-else class="flex items-center justify-between gap-4 px-5 py-3.5">
         <div class="min-w-0">
           <div class="text-sm font-medium">Enable SSH for my account</div>
           <div class="text-xs text-muted-foreground">
             Turn on SSH to access the box externally.
           </div>
         </div>
-        <SwitchRoot
+        <Switch
           :model-value="enabled"
           :disabled="saving"
           aria-label="Enable SSH for my account"
-          class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors disabled:cursor-default disabled:opacity-60 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
           @update:model-value="setEnabled"
-        >
-          <SwitchThumb
-            class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-          />
-        </SwitchRoot>
-      </div>
+        />
+      </Card>
     </section>
 
     <!-- The two methods, styled alike. The one this box makes mandatory is on and
@@ -495,16 +492,15 @@ const saving = computed(() => save.isPending.value);
       v-if="!ssh.isLoading.value && !ssh.isError.value && showMethods"
       class="space-y-3"
     >
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Authentication methods
-      </h2>
+      <Heading :level="3" as="h2">Authentication methods</Heading>
       <p class="text-sm text-muted-foreground">
         There are 2 authentication methods: your account password and / or a public SSH key.
       </p>
 
       <!-- Password. Never called anything but "Password" here: there is one
            password for everything (AUTH.md # Device access), not an SSH one. -->
-      <div class="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
+      <Card class="divide-y divide-border">
+      <div class="px-5 py-3.5">
         <div class="flex items-center justify-between gap-4">
           <div class="flex min-w-0 items-center gap-3">
             <Lock class="size-5 shrink-0 text-muted-foreground" />
@@ -515,22 +511,17 @@ const saving = computed(() => save.isPending.value);
               </div>
             </div>
           </div>
-          <SwitchRoot
+          <Switch
             :model-value="passwordOn"
             :disabled="saving || !keyRequired || ownerHasNoPassword"
             aria-label="Ask for my password"
-            class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors disabled:cursor-default disabled:opacity-60 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
             @update:model-value="setPassword"
-          >
-            <SwitchThumb
-              class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-            />
-          </SwitchRoot>
+          />
         </div>
       </div>
 
       <!-- Public key, same card, with the key list and the add form inside it. -->
-      <div class="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
+      <div class="space-y-3 px-5 py-3.5">
         <div class="flex items-center justify-between gap-4">
           <div class="flex min-w-0 items-center gap-3">
             <KeyRound class="size-5 shrink-0 text-muted-foreground" />
@@ -541,17 +532,12 @@ const saving = computed(() => save.isPending.value);
               </div>
             </div>
           </div>
-          <SwitchRoot
+          <Switch
             :model-value="keysInUse"
             :disabled="saving || keyRequired"
             aria-label="Ask for a public key"
-            class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors disabled:cursor-default disabled:opacity-60 data-[state=checked]:border-accent data-[state=checked]:bg-accent"
             @update:model-value="toggleKeys"
-          >
-            <SwitchThumb
-              class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-            />
-          </SwitchRoot>
+          />
         </div>
 
         <div v-if="keysInUse || keysChanged" class="space-y-3 border-t border-border pt-3">
@@ -567,8 +553,8 @@ const saving = computed(() => save.isPending.value);
             <li
               v-for="k in heldKeys"
               :key="k.id"
-              class="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2"
-              :class="removedIds.has(k.id) ? 'border-dashed' : ''"
+              class="flex items-center justify-between gap-4 rounded-xl px-4 py-2.5"
+              :class="removedIds.has(k.id) ? 'border border-dashed border-border' : 'bg-muted'"
             >
               <div class="min-w-0" :class="removedIds.has(k.id) ? 'opacity-50' : ''">
                 <div class="truncate text-sm font-medium">{{ k.label || "Unnamed key" }}</div>
@@ -607,7 +593,7 @@ const saving = computed(() => save.isPending.value);
             <li
               v-for="a in draft.added"
               :key="a.tempId"
-              class="space-y-1 rounded-lg border border-dashed border-accent px-3 py-2"
+              class="space-y-1 rounded-xl border border-dashed border-foreground/40 px-4 py-2.5"
             >
               <div class="flex items-center justify-between gap-4">
                 <div class="min-w-0">
@@ -642,29 +628,26 @@ const saving = computed(() => save.isPending.value);
           </div>
 
           <form v-else class="space-y-3 border-t border-border pt-3" @submit.prevent="stageKey">
-            <label class="block space-y-1">
-              <span class="text-xs text-muted-foreground">Public key</span>
-              <textarea
+            <Field label="Public key">
+              <Textarea
                 v-model="keyText"
                 :readonly="checkingKey"
                 rows="3"
                 required
                 spellcheck="false"
                 placeholder="ssh-ed25519 AAAA… you@laptop"
-                class="w-full rounded-lg border border-border bg-background px-3 py-1.5 font-mono text-xs outline-none focus:border-accent"
-              ></textarea>
-            </label>
+                class="font-mono text-xs sm:text-xs"
+              />
+            </Field>
             <div class="flex flex-wrap items-end gap-3">
-              <label class="block min-w-0 flex-1 space-y-1">
-                <span class="text-xs text-muted-foreground">Name it (optional)</span>
-                <input
+              <Field label="Name it (optional)" class="min-w-0 flex-1">
+                <Input
                   v-model="keyLabel"
                   :readonly="checkingKey"
                   type="text"
                   placeholder="Laptop"
-                  class="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
                 />
-              </label>
+              </Field>
               <Button
                 type="button"
                 variant="secondary"
@@ -693,6 +676,7 @@ const saving = computed(() => save.isPending.value);
           </form>
         </div>
       </div>
+      </Card>
     </section>
 
     <!-- One Save for the whole screen: one request, one password prompt. Shown

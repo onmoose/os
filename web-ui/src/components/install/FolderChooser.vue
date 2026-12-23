@@ -14,6 +14,7 @@ import { ApiError, api, type FolderEntry, type FolderList } from "../../api";
 import { useAuth } from "../../auth";
 import { newFolderNameError, showPath, USE_CASE_FOLDERS } from "../../installSteps";
 import Button from "../ui/Button.vue";
+import Input from "@/components/ui/Input.vue";
 
 const props = defineProps<{
   // sources are the trees the user may choose in, the first one open.
@@ -105,7 +106,7 @@ function switchSource(src: string) {
 const naming = ref(false);
 const newName = ref("");
 const nameError = ref("");
-const nameInput = ref<HTMLInputElement | null>(null);
+const nameInput = ref<InstanceType<typeof Input> | null>(null);
 async function startNaming() {
   naming.value = true;
   newName.value = "";
@@ -135,7 +136,7 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
 </script>
 
 <template>
-  <div class="space-y-3 rounded-lg border border-border bg-card p-3">
+  <div class="space-y-3 rounded-xl bg-card p-3 ring-1 ring-border ring-inset">
     <div v-if="sources.length > 1 && atTop" class="flex gap-2" role="group" aria-label="Which folders">
       <Button
         v-for="src in sources"
@@ -160,11 +161,11 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
 
     <p v-if="loading" class="text-sm text-muted-foreground">Loading folders…</p>
     <p v-else-if="listError" class="text-sm text-destructive" role="alert">{{ listError }}</p>
-    <ul v-else-if="entries.length > 0" class="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border">
+    <ul v-else-if="entries.length > 0" class="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
       <li v-for="f in entries" :key="f.name">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted"
+          class="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-selection"
           @click="open(f.name)"
         >
           <Folder class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -181,13 +182,12 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
 
     <form v-if="naming" class="space-y-2" @submit.prevent="makeFolder">
       <label for="new-folder-name" class="block text-sm/6 text-muted-foreground">Name of the new folder</label>
-      <input
+      <Input
         id="new-folder-name"
         ref="nameInput"
         v-model="newName"
         type="text"
         autocomplete="off"
-        class="block w-full rounded-md bg-card px-3 py-1.5 text-base text-foreground outline-1 -outline-offset-1 outline-border focus:outline-2 focus:-outline-offset-2 focus:outline-accent sm:text-sm/6"
       />
       <p v-if="nameError" class="text-sm text-destructive" role="alert">{{ nameError }}</p>
       <div class="flex gap-2">

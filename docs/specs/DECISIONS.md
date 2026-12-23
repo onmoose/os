@@ -21,6 +21,35 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-23 — The dashboard has one Install button, for a personal copy
+
+**Previously:** On a box with several users, an admin could pick "Install for the whole household" next to Install, on the app page, the pack page and the custom app form. An app installed that way showed "Open shared app", and "Shared" in the installed apps list.
+**Now:** There is one Install button, and it always installs a personal copy. An app that is installed shows one Open button: the person's own copy, else the shared one. So when a shared copy exists, the Store no longer offers a second, personal one. The "Shared" label is gone. The API still takes `scope: household`, and shared apps that exist keep working and stay on Home for everyone.
+**Why:** The maintainer's decision: shared apps are not a focus now, and the difference confused the page.
+**Later:** People can have their own copy of an app. The split between household and personal apps comes back later (`NEXT.md`). For now the UI does not show it.
+**Affected docs:** `DASHBOARD.md` # Install authorization, `INSTALL_STEPS.md`.
+
+## 2026-12-23 — Home shows one block of apps
+
+**Previously:** Home grouped tiles under Household and Yours, with headings when the box had several users.
+**Now:** Home is one grid with no groups and no headings. It shows the same apps as before, in the order `GET /api/v1/apps` returns.
+**Why:** The maintainer's decision.
+**Affected docs:** `DASHBOARD.md` # the home screen is the app launcher and # Single-user simplification.
+
+## 2026-12-23 — The dock goes away
+
+**Previously:** A floating bottom dock held four destinations (Home, Files, Store, Settings), and a small top bar held the bell, live resources and the avatar.
+**Now:** There is no dock. The top bar is the whole navigation: one pill on the left (App Store on Home, Home everywhere else), and the avatar menu holds Settings only. The Files page stays at `/files`, with no link to it on screen.
+**Why:** The designer's layout gives the page to the apps, and four places do not need a second bar.
+**Affected docs:** `DASHBOARD.md` # global navigation, # the top bar and # Tile, `DESIGN.md` # Layout, `SETTINGS.md`, `FILES.md`, `docs/dev/web-ui.md`.
+
+## 2026-12-23 — The dashboard moves from Oatmeal / olive to its own style
+
+**Previously:** The dashboard and cloud shared one design system, Oatmeal (olive palette, Inter and Instrument Serif), so the two surfaces matched exactly (2026-07-01).
+**Now:** The dashboard uses the style in `DESIGN.md`: black, white and see-through controls on a warm ground, Google Sans and Geom, rounder corners. Cloud will follow later, and until then the two surfaces do not match. The dashboard goes first. The change lands in steps: tokens, fonts and colours first, then the shared parts and the screens. Fonts stay self-hosted.
+**Why:** The designer's prototype gives the dashboard a look made for a home screen of apps, where the apps carry the colour. Waiting until both surfaces can change at once would hold the dashboard back.
+**Affected docs:** `DESIGN.md`, `WEB_UI.md` # Styling, `docs/dev/web-ui.md`, `docs/README.md`, `docs/architecture.md`.
+
 ## 2026-12-19 — An app on Antler keeps the model it was set up with (#710)
 
 **Previously:** The box wrote the model that came with an app's key into the app, and ignored the model the request named, so the model an app was set up with was replaced whenever a key was issued.

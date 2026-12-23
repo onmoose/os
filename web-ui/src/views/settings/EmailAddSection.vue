@@ -17,6 +17,8 @@
 //
 // Open to every user, like the list view. The new account belongs to whoever
 // adds it. Adding needs no password re-prompt (the account is the user's own).
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { ref, computed, watch } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
@@ -76,8 +78,8 @@ async function submit() {
   <div class="space-y-6">
     <!-- Step 1: pick a service -->
     <section v-if="!presetID" class="space-y-3">
-      <div class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <h3 class="text-sm font-semibold text-foreground">Which email service?</h3>
+      <Card class="space-y-4 p-5 sm:p-6">
+        <Heading :level="3">Which email service?</Heading>
         <p v-if="presets.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
         <!-- The list is server-side, and "Custom server" is one of its
              entries, so a failed load leaves nothing to click. Say so and
@@ -87,30 +89,30 @@ async function submit() {
           <Button variant="secondary" size="sm" @click="presets.refetch()">Try again</Button>
         </div>
         <MailServiceGrid v-else v-model="picked" :presets="presetList" label="Email service" />
-        <div class="flex gap-2">
-          <Button variant="ghost" @click="goBack('/settings/email')"><ArrowLeft class="size-4" /> Back</Button>
-          <Button :disabled="!picked" @click="router.push(`/settings/email/add/${picked}`)">Continue</Button>
+        <div class="flex justify-end gap-2">
+          <Button variant="ghost" size="lg" @click="goBack('/settings/email')"><ArrowLeft class="size-4" /> Back</Button>
+          <Button size="lg" :disabled="!picked" @click="router.push(`/settings/email/add/${picked}`)">Continue</Button>
         </div>
-      </div>
+      </Card>
     </section>
 
     <!-- Step 2: fill in what the preset cannot know. -->
     <section v-else-if="preset" class="space-y-3">
-      <div class="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <Card class="space-y-5 p-5 sm:p-6">
         <div class="flex items-center gap-2.5">
           <MailProviderLogo :id="preset.id" :label="preset.label" size="inline" />
-          <h3 class="text-sm font-semibold text-foreground">
+          <Heading :level="3">
             {{ preset.id === "custom" ? "Your email server" : `Your ${preset.account_name || preset.label} account` }}
-          </h3>
+          </Heading>
         </div>
         <MailAddForm ref="mailForm" :preset="preset" :labels="labels" settings />
-        <div class="flex gap-2">
-          <Button variant="ghost" @click="goBack('/settings/email/add')"><ArrowLeft class="size-4" /> Back</Button>
-          <Button :disabled="!mailForm?.valid || mailForm?.pending" @click="submit">
+        <div class="flex justify-end gap-2">
+          <Button variant="ghost" size="lg" @click="goBack('/settings/email/add')"><ArrowLeft class="size-4" /> Back</Button>
+          <Button size="lg" :disabled="!mailForm?.valid || mailForm?.pending" @click="submit">
             {{ mailForm?.checking ? "Testing…" : mailForm?.pending ? "Adding…" : "Continue" }}
           </Button>
         </div>
-      </div>
+      </Card>
     </section>
 
     <!-- A direct link to a form whose preset list could not load: say so, with

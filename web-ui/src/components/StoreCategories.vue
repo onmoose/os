@@ -1,91 +1,68 @@
 <script setup lang="ts">
-// StoreCategories: the landing's categories section, drawn as the other store
-// surface draws it. One tab per authored group. The active tab shows at least
-// four apps: the group's hand-picked ones first, then the category's other apps
-// in listing order. "Show more" appears only when the category has five apps or
-// more, so it always reveals something, and it shows every app in the category.
-import { computed, ref, watch } from "vue";
-import type { CatalogEntry, HomeSection } from "../api";
+// StoreCategories: one shelf per category group: the label, "Show all" (which
+// opens the category) and cover cards. A shelf shows at least four apps when
+// the category has them: the group's picked apps first, then the category's
+// other apps in listing order.
+import { computed } from "vue";
+import type { CatalogEntry, HomeGroupView } from "../api";
 import Heading from "@/components/ui/Heading.vue";
+import Notice from "@/components/ui/Notice.vue";
 import Button from "@/components/ui/Button.vue";
 import StoreAppCard from "./StoreAppCard.vue";
 
-// CATEGORY_MIN is how many apps a category shows before "Show more".
+// CATEGORY_MIN is how many apps a shelf shows.
 const CATEGORY_MIN = 4;
 
 const props = defineProps<{
-  section: HomeSection;
-  // apps is every app the store lists (GET /catalog), for the category's apps
-  // beyond the hand-picked ones. Empty while it loads: the picked apps show.
+  groups: HomeGroupView[];
+  // apps is every app the store lists (GET /catalog), for a category's apps
+  // beyond the picked ones. Empty while it loads: the picked apps show.
   apps: CatalogEntry[];
-  // appsError is set when that list failed to load, so the tab says it is
-  // showing only the picked apps, with a retry.
-  appsError: boolean;
+  // appsError is set when that list failed to load.
+  appsError?: boolean;
 }>();
-defineEmits<{ retry: [] }>();
+defineEmits<{ retry: []; open: [id: string] }>();
 
-const groups = computed(() => (props.section.groups ?? []).filter((g) => (g.apps ?? []).length > 0));
-const activeId = ref<string | null>(null);
-const all = ref(false);
-const active = computed(() => groups.value.find((g) => g.category === activeId.value) ?? groups.value[0]);
-watch(groups, () => {
-  if (!groups.value.some((g) => g.category === activeId.value)) activeId.value = null;
-});
-
-function pick(id: string) {
-  activeId.value = id;
-  all.value = false;
-}
-
-const ordered = computed<CatalogEntry[]>(() => {
-  const g = active.value;
-  if (!g) return [];
-  const picked = g.apps ?? [];
-  const ids = new Set(picked.map((a) => a.id));
-  // Case-insensitive, like the brain's own category match (containsFold).
-  const cat = g.category.toLowerCase();
-  const rest = props.apps.filter((a) => !ids.has(a.id) && (a.categories ?? []).some((c) => c.toLowerCase() === cat));
-  return [...picked, ...rest];
-});
-const shown = computed(() =>
-  all.value ? ordered.value : ordered.value.slice(0, Math.max(CATEGORY_MIN, active.value?.apps?.length ?? 0)),
-);
-const showToggle = computed(
-  () => ordered.value.length > CATEGORY_MIN && (all.value || ordered.value.length > shown.value.length),
+const shelves = computed(() =>
+  props.groups
+    .map((g) => {
+      const picked = g.apps ?? [];
+      const ids = new Set(picked.map((a) => a.id));
+      // Case-insensitive, like the brain's own category match (containsFold).
+      const cat = g.category.toLowerCase();
+      const rest = props.apps.filter((a) => !ids.has(a.id) && (a.categories ?? []).some((c) => c.toLowerCase() === cat));
+      return {
+        id: g.category,
+        label: g.label,
+        apps: [...picked, ...rest].slice(0, Math.max(CATEGORY_MIN, picked.length)),
+        picked: picked.length,
+      };
+    })
+    .filter((s) => s.picked > 0),
 );
 </script>
 
 <template>
-  <section v-if="groups.length" class="flex flex-col gap-6">
-    <Heading :level="2">{{ section.title || "Categories" }}</Heading>
-    <div class="flex gap-2 overflow-x-auto">
-      <button
-        v-for="g in groups"
-        :key="g.category"
-        type="button"
-        :aria-pressed="g === active"
-        class="shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3.5 py-1 text-sm font-medium transition-colors"
-        :class="
-          g === active
-            ? 'border-accent bg-accent text-accent-foreground'
-            : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-        "
-        @click="pick(g.category)"
-      >
-        {{ g.label }}
-      </button>
-    </div>
-    <div class="flex flex-col items-center gap-6">
-      <div class="grid w-full grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:grid-cols-4">
-        <StoreAppCard v-for="c in shown" :key="c.id" :app="c" />
+  <div v-if="shelves.length" class="flex flex-col gap-[4.875rem]">
+    <Notice v-if="appsError" tone="error" role="status">
+      <p>Couldn't load all the apps in these categories.</p>
+      <Button variant="secondary" size="sm" @click="$emit('retry')">Try again</Button>
+    </Notice>
+    <section v-for="s in shelves" :key="s.id" class="flex flex-col gap-6">
+      <div class="flex items-start justify-between gap-4">
+        <Heading :level="3" class="min-w-0 break-words">{{ s.label }}</Heading>
+        <button
+          type="button"
+          class="shrink-0 cursor-pointer rounded-full text-sm/4.5 font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
+          :aria-label="`Show all: ${s.label}`"
+          @click="$emit('open', s.id)"
+        >
+          Show all
+        </button>
       </div>
-      <Button v-if="showToggle" variant="secondary" size="sm" @click="all = !all">
-        {{ all ? "Show less" : "Show more" }}
-      </Button>
-      <p v-else-if="appsError" class="text-sm text-muted-foreground">
-        Couldn't load the other apps in this category.
-        <button type="button" class="cursor-pointer font-medium text-foreground underline" @click="$emit('retry')">Try again</button>
-      </p>
-    </div>
-  </section>
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(min(240px,100%),1fr))] gap-x-4 gap-y-10">
+        <StoreAppCard v-for="a in s.apps" :key="a.id" :app="a" />
+      </div>
+    </section>
+  </div>
 </template>

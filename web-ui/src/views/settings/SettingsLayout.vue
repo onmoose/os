@@ -11,18 +11,23 @@
 // Everything else is open to every signed-in user. A group left with zero
 // visible items is dropped rather than rendered with a bare label.
 //
-// Responsive: the nav is a bordered panel with grouped sections on md+ and
-// collapses to a flat, horizontally scrollable tab strip above the content on
-// narrow screens. Mobile keeps its own off-canvas nav via the Dock
-// (components/Dock.vue), so this doesn't duplicate that with a second slide-over.
+// Responsive: on md+ the nav is plain grouped rows that stay in view while the
+// section scrolls, with a filled pill for the current one. On narrow screens it
+// is a flat, horizontally scrollable strip of chips above the content, so it
+// needs no slide-over.
+import Chip from "@/components/ui/Chip.vue";
 import { computed } from "vue";
-import { RouterLink, RouterView } from "vue-router";
+import { RouterLink, RouterView, useRoute } from "vue-router";
 import { CreditCard, User, Bell, LayoutGrid, Mail, ScrollText, Server, Sparkles, Terminal, Users, Info, type LucideIcon } from "lucide-vue-next";
 import { useQuery } from "@tanstack/vue-query";
 import { api, type Billing } from "@/api";
 import { isBoxOwner, isHosted, useAuth } from "@/auth";
 
 const { currentUser } = useAuth();
+const route = useRoute();
+
+// A section's own sub-pages (an app, adding email) keep its entry selected.
+const isCurrent = (to: string) => route.path === to || route.path.startsWith(`${to}/`);
 
 type NavItem = { to: string; label: string; icon: LucideIcon; adminOnly?: boolean; billing?: boolean };
 type NavGroup = { label: string; items: NavItem[] };
@@ -97,36 +102,37 @@ const flatItems = computed(() => visibleGroups.value.flatMap((g) => g.items));
 <template>
   <!-- flex-1 (not h-full) so the shell fills the AppShell content wrapper on
        short pages. Because there is no min-h-0, it grows past the viewport on
-       tall ones so the page scrolls (the AppShell spacer then clears the dock).
+       tall ones so the page scrolls.
        min-h-0 is deliberately absent: it would let a tall section collapse the
-       column and overflow its content behind the fixed dock instead of scrolling. -->
-  <div class="flex flex-1 flex-col gap-6 pt-2 md:flex-row md:gap-8">
-    <!-- Mobile: flat, horizontally scrollable tab strip. -->
-    <nav class="-mx-1 flex shrink-0 gap-1 overflow-x-auto px-1 md:hidden">
-      <RouterLink
+       column and overflow its content instead of scrolling. -->
+  <div class="flex flex-1 flex-col gap-6 md:flex-row md:gap-10">
+    <!-- Mobile: flat, horizontally scrollable strip of chips. -->
+    <nav aria-label="Settings" class="-mx-4 flex shrink-0 gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:hidden">
+      <Chip
         v-for="item in flatItems"
         :key="item.to"
+        :as="RouterLink"
         :to="item.to"
-        active-class="bg-muted text-foreground"
-        class="flex items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        :selected="isCurrent(item.to)"
       >
-        <component :is="item.icon" class="size-4 shrink-0" />
-        <span>{{ item.label }}</span>
-      </RouterLink>
+        <template #icon><component :is="item.icon" class="size-5" /></template>
+        {{ item.label }}
+      </Chip>
     </nav>
 
-    <!-- Desktop: bordered nav panel with grouped sections. -->
-    <nav class="hidden shrink-0 flex-col gap-5 rounded-xl border border-border bg-card p-3 md:flex md:w-64">
+    <!-- Desktop: grouped rows. self-start so it ends with its last item and
+         can stick under the top bar. -->
+    <nav aria-label="Settings" class="sticky top-0 hidden w-56 shrink-0 flex-col gap-5 self-start md:flex">
       <div v-for="group in visibleGroups" :key="group.label">
-        <div class="px-3 pb-1 text-xs font-semibold text-muted-foreground">{{ group.label }}</div>
-        <ul class="space-y-1">
+        <div class="px-4 pb-1 text-xs font-medium text-muted-foreground">{{ group.label }}</div>
+        <ul class="space-y-0.5">
           <li v-for="item in group.items" :key="item.to">
             <RouterLink
               :to="item.to"
-              active-class="bg-muted text-accent"
-              class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-accent"
+              class="flex h-10 items-center gap-3 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-selection"
+              :class="isCurrent(item.to) ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'"
             >
-              <component :is="item.icon" class="size-6 shrink-0" />
+              <component :is="item.icon" class="size-5 shrink-0" aria-hidden="true" />
               {{ item.label }}
             </RouterLink>
           </li>
@@ -136,8 +142,8 @@ const flatItems = computed(() => visibleGroups.value.flatMap((g) => g.items));
 
     <!-- Content pane: the active section. min-w-0 so long content (e.g. log
          lines) can shrink rather than force horizontal overflow; no min-h-0, so a
-         tall section grows the page (scrolls) instead of overflowing the dock. -->
-    <div class="flex min-w-0 flex-1 flex-col">
+         tall section grows the page (scrolls) instead of overflowing the screen. -->
+    <div class="flex w-full max-w-3xl min-w-0 flex-1 flex-col">
       <RouterView />
     </div>
   </div>

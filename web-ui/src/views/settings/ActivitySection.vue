@@ -7,11 +7,13 @@
 // rules). This view renders whatever the API returns and does no client-side row
 // filtering. Open to all authenticated users (not admin-gated), unlike the
 // sibling Users section.
+import Card from "@/components/ui/Card.vue";
 import { computed } from "vue";
 import { useQuery, useInfiniteQuery } from "@tanstack/vue-query";
 import { api, type AuditEvent, type User } from "@/api";
 import { useAuth } from "@/auth";
 import Button from "@/components/ui/Button.vue";
+import Tag from "@/components/ui/Tag.vue";
 
 const { currentUser } = useAuth();
 const isAdmin = computed(() => currentUser.value?.role === "admin");
@@ -157,8 +159,8 @@ function exportJson() {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div class="flex items-center justify-between gap-2">
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <p class="text-sm text-muted-foreground">
         {{ isAdmin ? "Everything that happened on this box." : "Your account activity." }}
       </p>
@@ -176,39 +178,36 @@ function exportJson() {
     <p v-else-if="audit.isError.value" class="text-sm text-destructive">Couldn't load activity.</p>
     <p v-else-if="events.length === 0" class="text-sm text-muted-foreground">No activity yet.</p>
 
-    <div v-else class="overflow-x-auto rounded-xl border border-border bg-card">
+    <Card v-else class="relative overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
-          <tr class="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
-            <th class="px-4 py-2 font-medium">When</th>
-            <th class="px-4 py-2 font-medium">Who</th>
-            <th class="px-4 py-2 font-medium">Action</th>
-            <th class="px-4 py-2 font-medium">Target</th>
-            <th class="px-4 py-2 font-medium">From</th>
-            <th class="px-4 py-2 font-medium">Result</th>
+          <tr class="border-b border-border text-left text-xs text-muted-foreground">
+            <th class="px-4 py-3 font-medium">When</th>
+            <th class="px-4 py-3 font-medium">Who</th>
+            <th class="px-4 py-3 font-medium">Action</th>
+            <th class="px-4 py-3 font-medium">Target</th>
+            <th class="px-4 py-3 font-medium">From</th>
+            <th class="px-4 py-3 font-medium">Result</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="e in events" :key="e.id" class="border-b border-border/60 last:border-0">
-            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground" :title="fmtAbsolute(e.ts)">
+          <tr v-for="e in events" :key="e.id" class="border-b border-border last:border-0">
+            <td class="whitespace-nowrap px-4 py-2.5 text-muted-foreground" :title="fmtAbsolute(e.ts)">
               {{ relativeTime(e.ts) }}
             </td>
-            <td class="whitespace-nowrap px-4 py-2">{{ actorName(e) }}</td>
-            <td class="px-4 py-2">{{ actionLabel(e.action) }}</td>
-            <td class="px-4 py-2 text-muted-foreground">{{ targetText(e) }}</td>
-            <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{{ e.source_ip || "Unknown" }}</td>
-            <td class="whitespace-nowrap px-4 py-2">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs"
-                :class="e.success ? 'bg-emerald-500/10 text-emerald-600' : 'bg-destructive/10 text-destructive'"
-              >
+            <td class="whitespace-nowrap px-4 py-2.5">{{ actorName(e) }}</td>
+            <td class="px-4 py-2.5">{{ actionLabel(e.action) }}</td>
+            <td class="px-4 py-2.5 text-muted-foreground">{{ targetText(e) }}</td>
+            <td class="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{{ e.source_ip || "Unknown" }}</td>
+            <td class="whitespace-nowrap px-4 py-2.5">
+              <Tag :tone="e.success ? 'success' : 'destructive'">
                 {{ e.success ? "OK" : "Failed" }}
-              </span>
+              </Tag>
             </td>
           </tr>
         </tbody>
       </table>
-    </div>
+    </Card>
 
     <div v-if="audit.hasNextPage.value" class="flex justify-center">
       <Button

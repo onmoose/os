@@ -9,13 +9,14 @@
 // the same button). For an app that asks nothing and has nothing to warn
 // about, Install starts the install at once and goes to the progress page. Any
 // other app goes to the install pages (/store/:id/install). That rule lives in
-// useStartInstall. The household item of the split button follows the same
-// rule with ?scope=household. Which copies the caller already has, and so
-// whether the button reads Install, Open, or "Installing…", comes from
-// useAppInstances.
+// useStartInstall. Which copies the caller already has, and so whether the
+// button reads Install, Open, or "Installing…", comes from useAppInstances.
 //
 // The long description is author markdown rendered to HTML and sanitized before
 // it touches the DOM (catalog text is author-controlled; sanitize anyway).
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
+import BackLink from "@/components/ui/BackLink.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useRoute, RouterLink } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
@@ -27,11 +28,12 @@ import { useAppInstances, useStartInstall } from "../useInstall";
 import { permissionLines, spaceTight, type PermissionLine } from "../installSteps";
 import { formatSize, safeExternalUrl } from "../utils";
 import { SPACE_TITLE, recommendedMemory, spaceText } from "../fit";
-import AppGlyph from "../components/AppGlyph.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
 import FitNotice from "../components/FitNotice.vue";
-import WarningAlert from "../components/WarningAlert.vue";
-import SplitButton from "../components/SplitButton.vue";
+import Notice from "@/components/ui/Notice.vue";
+import Spinner from "@/components/ui/Spinner.vue";
 import HealthGated from "../components/HealthGated.vue";
+import Button from "@/components/ui/Button.vue";
 
 const route = useRoute();
 // The route param is the manifest id; keep it reactive so navigating between two
@@ -62,11 +64,11 @@ const categoryLabels = computed(() => {
     .join(", ");
 });
 
-const { householdInstance, ownPersonalInstance, installing, canInstallHousehold } = useAppInstances(manifestId);
+const { installing, openInstance } = useAppInstances(manifestId);
 
 // The install plan and what Install does (useStartInstall). The plan also
 // feeds the Permissions group in the right column.
-const { planQuery, plan, unavailable, tooBig, householdAllowed, goInstall, pending } = useStartInstall(manifestId);
+const { planQuery, plan, unavailable, tooBig, goInstall, pending } = useStartInstall(manifestId);
 
 // Whether the app fits this box's memory and CPU (#599). The plan's figure
 // wins, because it is the one the Install button follows; the detail's own is
@@ -94,18 +96,6 @@ const permissionIcons: Record<PermissionLine["kind"], unknown> = {
   // Not on the install plan; the update lines have it (wantLines).
   public_path: Globe,
 };
-
-// The split button's menu. Only admins outside single-user mode get the
-// household item, and only for an app that can be a household copy; everyone
-// else gets a plain Install button.
-const dropdownItems = computed(() =>
-  canInstallHousehold.value && householdAllowed.value ? [{ label: "Install for the whole household", action: () => goInstall(true) }] : [],
-);
-
-// brokenIcon falls the header icon back to the glyph if the asset fails to load;
-// reset when navigating to a different app so a fresh icon gets a fresh chance.
-const brokenIcon = ref(false);
-watch(manifestId, () => { brokenIcon.value = false; });
 
 // Rendered, sanitized markdown body. Empty when the manifest carries no long
 // description (the section is hidden in that case).
@@ -153,8 +143,8 @@ const extraCosts = computed(() => app.value?.external_costs ?? []);
 // viewport — the whole image, not a zoom of the thumbnail in place — with the
 // arrow keys and prev/next moving between shots.
 //
-// This is a native <dialog>, not the fixed-overlay idiom AppMenuDialog uses,
-// because the browser then supplies the top layer, the backdrop, Esc, the focus
+// This is its own native <dialog>, not the shared Dialog (a full-screen viewer
+// has no panel, title or footer). Because it is one, the browser then supplies the top layer, the backdrop, Esc, the focus
 // trap, and focus restore to the thumbnail that opened it. What is left is an
 // index and a src swap. Imported from the marketing store's app page (cloud
 // internal/web/static/app-gallery.js), minus its progressive-enhancement half:
@@ -240,10 +230,8 @@ watch(shots, (list) => {
 </script>
 
 <template>
-  <div class="space-y-8 pt-2">
-    <RouterLink to="/store" class="inline-block text-sm text-muted-foreground hover:text-foreground">
-      ← Store
-    </RouterLink>
+  <div class="flex flex-col gap-8">
+    <BackLink to="/store">Store</BackLink>
 
     <p v-if="detailQuery.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
     <p v-else-if="detailQuery.isError.value" class="text-sm text-destructive">
@@ -253,22 +241,11 @@ watch(shots, (list) => {
     <template v-else-if="app">
       <!-- Header: icon · name/tagline/developer · Install -->
       <header class="flex flex-col gap-5 sm:flex-row sm:items-center">
-        <div
-          class="grid size-20 shrink-0 place-items-center overflow-hidden rounded-3xl border border-border bg-card text-muted-foreground"
-        >
-          <img
-            v-if="app.icon_url && !brokenIcon"
-            :src="app.icon_url"
-            :alt="`${app.name} icon`"
-            class="size-full object-cover"
-            @error="brokenIcon = true"
-          />
-          <AppGlyph v-else :name="app.icon_glyph" class="size-9" />
-        </div>
+        <AppIcon :url="app.icon_url" :glyph="app.icon_glyph" :name="app.name" class="size-24 sm:size-32" />
 
         <div class="min-w-0 flex-1">
-          <h1 class="text-xl font-semibold">{{ app.name }}</h1>
-          <p v-if="app.short_description" class="mt-0.5 text-sm text-muted-foreground">
+          <Heading as="h1" class="wrap-anywhere">{{ app.name }}</Heading>
+          <p v-if="app.short_description" class="mt-1 text-base text-muted-foreground">
             {{ app.short_description }}
           </p>
           <p v-if="app.author?.name" class="mt-1 text-xs text-muted-foreground">
@@ -291,41 +268,32 @@ watch(shots, (list) => {
              actually up. Gating Open on state keeps the button in its "Installing…"
              phase for the whole job instead of flipping to a dead Open link. -->
         <div class="flex shrink-0 items-center gap-2">
-          <a
-            v-if="householdInstance && householdInstance.state !== 'installing'"
-            :href="householdInstance.url"
+          <Button
+            v-if="openInstance"
+            as="a"
+            size="lg"
+            :href="openInstance.url"
             target="_blank"
             rel="noopener"
-            class="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"
-          >
-            Open shared app
-          </a>
-          <a
-            v-else-if="ownPersonalInstance && ownPersonalInstance.state !== 'installing'"
-            :href="ownPersonalInstance.url"
-            target="_blank"
-            rel="noopener"
-            class="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-foreground hover:opacity-90"
           >
             Open
-          </a>
+          </Button>
 
-          <!-- Install button: shown when the caller has no own instance yet, or
-               while their own copy is still installing, or alongside "Open shared
-               app" so the caller can still install their own copy. An app too
-               big for this box keeps the button, disabled; the fit notice
-               above the price panel says why. -->
+          <!-- Install shows until a copy the caller can open is installed, and
+               while one is installing. An app too big for this box keeps the
+               button, disabled; the fit notice above the price panel says why. -->
           <HealthGated
-            v-if="(!unavailable || tooBig) && (!ownPersonalInstance || ownPersonalInstance.state === 'installing')"
+            v-else-if="!unavailable || tooBig"
             blocks="apps"
           >
-            <SplitButton
-              :label="installing ? 'Installing…' : pending ? 'Starting…' : 'Install'"
-              :loading="installing || pending || planQuery.isPending.value"
+            <Button
+              size="lg"
               :disabled="tooBig || installing || pending || planQuery.isPending.value"
-              :items="dropdownItems"
               @click="goInstall()"
-            />
+            >
+              <Spinner v-if="installing || pending || planQuery.isPending.value" />
+              {{ installing ? 'Installing…' : pending ? 'Starting…' : 'Install' }}
+            </Button>
           </HealthGated>
         </div>
       </header>
@@ -345,14 +313,14 @@ watch(shots, (list) => {
             v-for="(src, i) in shots"
             :key="src"
             type="button"
-            class="shrink-0 cursor-pointer snap-start rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            class="shrink-0 cursor-pointer snap-start rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection"
             :aria-label="`View ${app.name} screenshot ${i + 1} full screen`"
             @click="openShot(i)"
           >
             <img
               :src="src"
               :alt="`${app.name} screenshot ${i + 1}`"
-              class="h-56 rounded-xl border border-border object-cover transition hover:shadow-md"
+              class="h-56 max-w-[80vw] rounded-xl border border-border object-cover transition hover:shadow-tile motion-reduce:transition-none sm:h-72 sm:max-w-none"
             />
           </button>
         </div>
@@ -363,7 +331,7 @@ watch(shots, (list) => {
         <dialog
           ref="viewer"
           :aria-label="`${app.name} screenshots`"
-          class="m-0 h-dvh max-h-none w-dvw max-w-none bg-transparent p-0 backdrop:bg-black/90"
+          class="m-0 h-dvh max-h-none w-dvw max-w-none bg-transparent p-0 backdrop:bg-foreground/90"
           @close="onViewerClose"
           @keydown="onViewerKey"
         >
@@ -383,18 +351,18 @@ watch(shots, (list) => {
             <div v-if="shots.length > 1" class="flex items-center gap-5">
               <button
                 type="button"
-                class="grid size-10 cursor-pointer place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                class="grid size-10 cursor-pointer place-items-center rounded-full bg-card/10 text-accent-foreground hover:bg-card/20"
                 @click="stepShot(-1)"
               >
                 <span class="sr-only">Previous screenshot</span>
                 <ChevronLeft class="size-5" />
               </button>
-              <p aria-live="polite" class="text-sm tabular-nums text-white/80">
+              <p aria-live="polite" class="text-sm tabular-nums text-accent-foreground/80">
                 {{ shotIndex + 1 }} of {{ shots.length }}
               </p>
               <button
                 type="button"
-                class="grid size-10 cursor-pointer place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                class="grid size-10 cursor-pointer place-items-center rounded-full bg-card/10 text-accent-foreground hover:bg-card/20"
                 @click="stepShot(1)"
               >
                 <span class="sr-only">Next screenshot</span>
@@ -405,7 +373,7 @@ watch(shots, (list) => {
             <button
               type="button"
               autofocus
-              class="absolute right-4 top-4 grid size-10 cursor-pointer place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 sm:right-6 sm:top-6"
+              class="absolute right-4 top-4 grid size-10 cursor-pointer place-items-center rounded-full bg-card/10 text-accent-foreground hover:bg-card/20 sm:right-6 sm:top-6"
               @click="viewer?.close()"
             >
               <span class="sr-only">Close</span>
@@ -415,21 +383,22 @@ watch(shots, (list) => {
         </dialog>
       </section>
 
-      <div class="grid gap-8 lg:grid-cols-[1fr_16rem]">
+      <div class="grid gap-8 lg:grid-cols-[1fr_20rem]">
         <!-- Long description -->
         <section v-if="descriptionHtml" class="markdown-body min-w-0" v-html="descriptionHtml" />
         <p v-else class="text-sm text-muted-foreground">No description provided.</p>
 
-        <aside class="space-y-8 text-sm">
+        <aside class="space-y-4 text-sm lg:self-start">
           <!-- The app does not fit this box's memory or CPU: its own block above
                the price panel. Tight warns, too big says why Install is
                disabled. Either may carry the Upgrade link. -->
           <!-- Not enough free disk: a warning only, the install still goes. -->
-          <WarningAlert v-if="space" :title="SPACE_TITLE">
+          <Notice v-if="space" tone="warning" role="status" :title="SPACE_TITLE">
             <p>{{ space }}</p>
-          </WarningAlert>
+          </Notice>
           <FitNotice :fit="fit" />
 
+          <Card class="space-y-6 p-5">
           <!-- Pricing panel: what moose charges, then what a third party charges
                to make the app useful. A required cost opens expanded — it is the
                one someone has to read before installing; an optional one stays
@@ -438,19 +407,19 @@ watch(shots, (list) => {
                tooltip is CSS only (group-hover / group-focus-within), so it opens
                on hover for a pointer and on focus for a keyboard or a tap. -->
           <section class="space-y-4">
-            <div class="flex items-baseline justify-between gap-4 rounded-lg bg-card px-3 py-2">
+            <div class="flex items-baseline justify-between gap-4">
               <span class="text-muted-foreground">Price</span>
               <span class="font-medium">{{ PRICE }}</span>
             </div>
 
-            <div v-if="extraCosts.length" class="space-y-2 px-3">
+            <div v-if="extraCosts.length" class="space-y-2">
               <div class="flex items-center gap-1">
-                <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Extra costs</h2>
+                <h2 class="text-base font-bold">Extra costs</h2>
                 <span class="group relative inline-flex">
                   <button
                     type="button"
                     aria-describedby="extra-costs-note"
-                    class="cursor-pointer text-muted-foreground hover:text-foreground"
+                    class="grid size-8 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <span class="sr-only">About extra costs</span>
                     <Info class="size-3.5" />
@@ -458,7 +427,7 @@ watch(shots, (list) => {
                   <span
                     id="extra-costs-note"
                     role="tooltip"
-                    class="pointer-events-none absolute left-0 top-full z-10 mt-1.5 w-56 rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground opacity-0 shadow-lg transition-opacity duration-100 group-hover:opacity-100 group-focus-within:opacity-100"
+                    class="pointer-events-none absolute left-0 top-full z-10 mt-1.5 w-56 rounded-xl border border-border bg-card p-3 text-xs text-muted-foreground opacity-0 shadow-pop transition-opacity duration-100 group-hover:opacity-100 group-focus-within:opacity-100"
                   >
                     You pay the provider directly. moose never charges you for these.
                   </span>
@@ -467,7 +436,7 @@ watch(shots, (list) => {
 
               <details v-for="cost in extraCosts" :key="cost.id" class="group" :open="cost.required">
                 <summary
-                  class="flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden"
+                  class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden"
                 >
                   <ChevronRight
                     class="size-3 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
@@ -492,8 +461,8 @@ watch(shots, (list) => {
           <!-- Permissions: what the app needs, from the install plan, in the
                install flow's words (permissionLines). Hidden while the plan
                loads, and for an app that needs none. -->
-          <section v-if="permissions.length > 0" class="space-y-3">
-            <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Permissions</h2>
+          <section v-if="permissions.length > 0" class="space-y-3 border-t border-border pt-5">
+            <h2 class="text-base font-bold">Permissions</h2>
             <ul class="space-y-2">
               <li
                 v-for="l in permissions"
@@ -513,8 +482,8 @@ watch(shots, (list) => {
           </section>
 
           <!-- Info panel -->
-          <section class="space-y-3">
-            <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Information</h2>
+          <section class="space-y-3 border-t border-border pt-5">
+            <h2 class="text-base font-bold">Information</h2>
             <dl class="space-y-2">
               <div class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">Version</dt>
@@ -539,12 +508,13 @@ watch(shots, (list) => {
             </dl>
 
             <div v-if="hasLinks" class="space-y-1.5 border-t border-border pt-3">
-              <a v-if="homepageUrl" :href="homepageUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Website</a>
-              <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Source code</a>
-              <a v-if="supportUrl" :href="supportUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Support</a>
-              <a v-if="changelogUrl" :href="changelogUrl" target="_blank" rel="noopener noreferrer" class="block text-accent hover:underline">Changelog</a>
+              <a v-if="homepageUrl" :href="homepageUrl" target="_blank" rel="noopener noreferrer" class="block py-1.5 text-link hover:underline">Website</a>
+              <a v-if="sourceUrl" :href="sourceUrl" target="_blank" rel="noopener noreferrer" class="block py-1.5 text-link hover:underline">Source code</a>
+              <a v-if="supportUrl" :href="supportUrl" target="_blank" rel="noopener noreferrer" class="block py-1.5 text-link hover:underline">Support</a>
+              <a v-if="changelogUrl" :href="changelogUrl" target="_blank" rel="noopener noreferrer" class="block py-1.5 text-link hover:underline">Changelog</a>
             </div>
           </section>
+          </Card>
         </aside>
       </div>
 
@@ -559,7 +529,7 @@ watch(shots, (list) => {
 .markdown-body :deep(h1),
 .markdown-body :deep(h2),
 .markdown-body :deep(h3) {
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.3;
   margin: 1.25rem 0 0.5rem;
 }
@@ -572,20 +542,20 @@ watch(shots, (list) => {
 .markdown-body :deep(ul) { list-style: disc; }
 .markdown-body :deep(ol) { list-style: decimal; }
 .markdown-body :deep(li) { margin: 0.25rem 0; }
-.markdown-body :deep(a) { color: var(--color-accent); text-decoration: underline; }
+.markdown-body :deep(a) { color: var(--color-link); text-decoration: underline; }
 .markdown-body :deep(code) {
   font-family: ui-monospace, monospace;
   font-size: 0.85em;
   background: var(--color-muted);
   padding: 0.1em 0.3em;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-md);
 }
 .markdown-body :deep(pre) {
   background: var(--color-muted);
   padding: 0.75rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 .markdown-body :deep(pre code) { background: none; padding: 0; }
-.markdown-body :deep(strong) { font-weight: 600; }
+.markdown-body :deep(strong) { font-weight: 700; }
 </style>

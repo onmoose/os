@@ -183,6 +183,21 @@ watch it appear as `running`.
 
 `make dev APP=<id>` (or `APPS="<id> <id>"`) boots the dev stack with those apps from a store checkout (`STORE=../store` by default) instead of the live catalog. It is the same as `make dev-app APP=<id>`, which stays for the name in older docs. Use it for an app that is not published yet, such as one in an open store PR: check out that branch in the store checkout first.
 
+### A local catalog: the store's `make dev`
+
+To see catalog changes that are not published yet (sections, covers, dates, new apps), run the catalog on this machine and point the box at it. This needs a checkout of the store repo.
+
+```bash
+# in the store checkout: publishes it and serves it on http://localhost:8090
+make dev
+# in this repo, in a second terminal
+MOOSE_CATALOG_URL=http://localhost:8090 MOOSE_CATALOG_REFRESH=10s make dev
+```
+
+Plain `http` works, and pictures are fetched from the URLs the local catalog publishes. After a change in the store, its watcher publishes again. The brain reads the new version at its next sync: every 15 minutes by default, so set `MOOSE_CATALOG_REFRESH` to a short time such as `10s`. Then reload the page. A picture that changes without changing its URL stays cached for 24 hours; delete `.dev/catalog-cache` to fetch it again. A published cover has a hash in its name, so it does not need this.
+
+This is not `make dev APP=<id>`, which builds a small catalog from a few store apps and reads no catalog server.
+
 ### A hosted box: `make dev HOSTED=1`
 
 `make dev HOSTED=1` runs the same stack as a hosted box (`../specs/ENVIRONMENT.md`). Add `APP=<id>` to seed a store app, as above. The dashboard is at `http://devbox.onmoose.io` and each app at `http://<slug>.devbox.onmoose.io`, both served by the dev Caddy on `:80`. Use it to try what only hosted does: the portal sign-in, the forward-auth gate in front of each app, and terminal apps (`../specs/TERMINAL_APPS.md`).

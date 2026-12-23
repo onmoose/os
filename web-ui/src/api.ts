@@ -89,11 +89,11 @@ export type AppFit = Schemas["AppFit"];
 export type CatalogHome = Schemas["Home"];
 // HomeGroupView is one rendered category row of the landing page (a spotlight
 // app plus ordered groups, authored in store's home.yml). Exported on its own
-// so the packing helper (lib/storeLayout.ts) can type against it directly.
+// so StoreCategories can type its groups with it.
 export type HomeGroupView = Schemas["HomeGroupView"];
 export type CatalogCategory = Schemas["CategoryPage"];
-// HomeSection is one authored landing section (search, discover, intents,
-// packs, categories), resolved by the brain: apps are full entries and packs
+// HomeSection is one authored landing section (search, discover, updated,
+// popular, intents, packs, categories), resolved by the brain: apps are full entries and packs
 // full pack records. CatalogSlide is one discover slide.
 export type HomeSection = Schemas["HomeSection"];
 export type CatalogSlide = Schemas["Slide"];

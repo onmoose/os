@@ -3,9 +3,11 @@
 // Configuration). Extracted from the old single-page SettingsView when Settings
 // became a left-nav shell (SettingsLayout.vue). The toggle shows "receiving" (on)
 // = not muted, so an empty mute set reads as everything-on.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed } from "vue";
-import { SwitchRoot, SwitchThumb } from "reka-ui";
 import { useNotificationMutes } from "@/useNotificationMutes";
+import Switch from "@/components/ui/Switch.vue";
 
 const { mutes, setMuted } = useNotificationMutes();
 const mutedSet = computed(() => new Set(mutes.data.value?.muted ?? []));
@@ -25,31 +27,26 @@ const notificationCategories = [
 </script>
 
 <template>
-  <section class="space-y-3">
-    <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Notifications</h2>
+  <section class="space-y-4">
+    <Heading>Notifications</Heading>
     <p class="text-sm text-muted-foreground">Choose which kinds of notifications reach you. Turn a kind off to stop it from showing in your bell.</p>
     <p v-if="mutes.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
-    <ul v-else class="space-y-2">
+    <Card v-else as="ul" class="divide-y divide-border">
       <li
         v-for="c in notificationCategories"
         :key="c.id"
-        class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3"
+        class="flex items-center justify-between gap-4 px-5 py-3.5"
       >
         <div class="min-w-0">
-          <div class="text-sm font-medium">{{ c.label }}</div>
+          <div class="font-medium">{{ c.label }}</div>
           <div class="text-xs text-muted-foreground">{{ c.description }}</div>
         </div>
-        <SwitchRoot
+        <Switch
           :model-value="!mutedSet.has(c.id)"
           :aria-label="`${c.label} notifications`"
-          class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent"
           @update:model-value="(on: boolean) => setMuted.mutate({ category: c.id, muted: !on })"
-        >
-          <SwitchThumb
-            class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-          />
-        </SwitchRoot>
+        />
       </li>
-    </ul>
+    </Card>
   </section>
 </template>

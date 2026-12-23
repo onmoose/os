@@ -34,7 +34,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useQuery } from "@tanstack/vue-query";
-import { ArrowLeft, TriangleAlert } from "lucide-vue-next";
+import { ArrowLeft } from "lucide-vue-next";
 import {
   api,
   type AIAccount,
@@ -101,7 +101,7 @@ import {
   type AINeed,
   type Draft,
 } from "../installSteps";
-import AppGlyph from "../components/AppGlyph.vue";
+import AppIcon from "@/components/ui/AppIcon.vue";
 import HealthGated from "../components/HealthGated.vue";
 import Button from "../components/ui/Button.vue";
 import Heading from "../components/ui/Heading.vue";
@@ -118,6 +118,7 @@ import AccountList from "../components/install/AccountList.vue";
 import AIProviderLogo from "../components/AIProviderLogo.vue";
 import ServiceGrid from "../components/install/ServiceGrid.vue";
 import OptionalOffer from "../components/install/OptionalOffer.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -146,7 +147,6 @@ const detailQuery = useQuery({
   queryKey: computed(() => ["catalog", manifestId.value]),
   queryFn: () => api.get<CatalogDetail>(`/catalog/${encodeURIComponent(manifestId.value)}`),
 });
-const brokenIcon = ref(false);
 
 // AI provider data from the catalog (INSTALL_SETUP.md # 4). A failed fetch is
 // not an error: the page falls back to plain fields, so an install is never
@@ -1042,7 +1042,7 @@ watch(
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6 pt-2 pb-10">
+  <div class="mx-auto w-full max-w-2xl space-y-6 pb-10">
     <p v-if="planQuery.isLoading.value || (plan && !ready)" class="text-sm text-muted-foreground">Loading…</p>
     <div v-else-if="planQuery.isError.value" class="space-y-2">
       <p class="text-sm text-destructive">
@@ -1064,23 +1064,12 @@ watch(
       <!-- Header: the app, with its info box right under the name on the
            first step. The step's question comes after it, as the heading of
            the choice below it. -->
-      <header class="space-y-3 px-4 sm:px-0">
+      <header class="space-y-4">
         <div class="flex items-center gap-3">
-          <div
-            class="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-card text-muted-foreground"
-          >
-            <img
-              v-if="detailQuery.data.value?.icon_url && !brokenIcon"
-              :src="detailQuery.data.value.icon_url"
-              alt=""
-              class="size-full object-cover"
-              @error="brokenIcon = true"
-            />
-            <AppGlyph v-else :name="detailQuery.data.value?.icon_glyph" class="size-5" />
-          </div>
-          <p class="min-w-0 flex-1 text-sm text-muted-foreground">
-            <span class="font-medium text-foreground">{{ plan.name }}</span>
-            <template v-if="stepNumber > 0 && steps.length > 1"> · Step {{ stepNumber }} of {{ steps.length }}</template>
+          <AppIcon :url="detailQuery.data.value?.icon_url" :glyph="detailQuery.data.value?.icon_glyph" class="size-14" />
+          <p class="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
+            <span class="block text-base font-bold text-foreground">{{ plan.name }}</span>
+            <template v-if="stepNumber > 0 && steps.length > 1">Step {{ stepNumber }} of {{ steps.length }}</template>
           </p>
         </div>
         <InstallInfoBox
@@ -1093,52 +1082,41 @@ watch(
       </header>
 
       <!-- Warnings on the first step, before any question. -->
-      <div
-        v-if="showWarning"
-        class="mx-4 space-y-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm sm:mx-0"
-        role="status"
-      >
-        <p v-for="line in duplicateLines" :key="line" class="flex gap-2">
-          <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-          {{ line }}
-        </p>
+      <Notice v-if="showWarning" tone="warning" role="status">
+        <p v-for="line in duplicateLines" :key="line">{{ line }}</p>
         <p>You can open it, or go on to install another copy.</p>
         <Button v-if="openable" size="sm" variant="secondary" as="a" :href="openable.url" target="_blank" rel="noopener">
           Open {{ openable.name }}
         </Button>
-      </div>
+      </Notice>
       <!-- For an app with no steps, the space warning is the page (its info
            box would carry it on a first step). -->
-      <p
-        v-if="noSteps && tight"
-        class="mx-4 flex gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm sm:mx-0"
-        role="status"
-      >
-        <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+      <Notice v-if="noSteps && tight" tone="warning" role="status">
         This might not fit. Only about {{ formatSize(plan.footprint.free_bytes) }} is free on your box. You can still
         install.
-      </p>
-      <FitNotice v-if="noSteps" :fit="plan.fit" class="mx-4 sm:mx-0" />
+      </Notice>
+      <FitNotice v-if="noSteps" :fit="plan.fit" />
 
       <Heading
         id="install-question"
         ref="heading"
         :level="2"
         tabindex="-1"
-        class="px-4 pt-2 outline-none sm:px-0"
+        class="pt-2 outline-none"
       >
         {{ pageTitle }}
       </Heading>
 
-      <p
+      <Notice
         v-if="pageError && pageError.step === step && !(step === STEP_FOLDERS && pageError.location)"
-        class="mx-4 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-0"
+        tone="error"
         role="alert"
+       
       >
         {{ pageError.message }}
-      </p>
+      </Notice>
 
-      <div v-if="!noSteps" class="-mt-3 px-4 sm:px-0" role="group" aria-labelledby="install-question">
+      <div v-if="!noSteps" class="-mt-3" role="group" aria-labelledby="install-question">
         <template v-if="aiPage">
           <template v-if="aiMode(aiPage.need, aiPage.page) === 'list'">
           <AccountList
@@ -1211,14 +1189,14 @@ watch(
             setup-label="Set up email"
             :label="`Email for ${plan.name}`"
           />
-          <div
+          <Notice
             v-else-if="presetsQuery.isError.value"
-            class="space-y-3 rounded-md bg-destructive/10 px-3 py-3 text-sm text-destructive"
+            tone="error"
             role="alert"
           >
             <p>Could not load the list of email services.</p>
             <Button size="sm" variant="secondary" @click="presetsQuery.refetch()">Try again</Button>
-          </div>
+          </Notice>
           <p v-else-if="presetsQuery.isPending.value" class="text-sm text-muted-foreground">Loading…</p>
           <MailServiceGrid
             v-else-if="emailMode === 'grid'"
@@ -1250,24 +1228,25 @@ watch(
 
       <!-- 409 and errors no step owns: on the last step, above Install. -->
       <template v-if="onLastPage">
-        <div v-if="duplicateInfo" class="mx-4 space-y-3 rounded-lg border border-border bg-card px-4 py-3 sm:mx-0">
+        <div v-if="duplicateInfo" class="space-y-3 rounded-xl bg-card px-5 py-4">
           <p class="text-sm">{{ duplicateInfo }}</p>
           <div class="flex flex-wrap gap-2">
             <Button size="sm" :disabled="pending" @click="confirmDuplicate(buildRequest(plan))">Install my own copy</Button>
             <Button size="sm" variant="ghost" @click="dismissDuplicate">Cancel</Button>
           </div>
         </div>
-        <p
+        <Notice
           v-if="submitError"
-          class="mx-4 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-0"
+          tone="error"
           role="alert"
+         
         >
           {{ submitError }}
-        </p>
+        </Notice>
       </template>
 
       <div
-        class="flex flex-col-reverse gap-3 border-t border-border px-4 pt-6 sm:flex-row sm:items-center sm:justify-end sm:px-0"
+        class="flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-end"
       >
         <p v-if="!canContinue && onEmailPage && !pending" class="text-sm text-muted-foreground sm:mr-auto">
           {{ emailMode === "grid" ? "Pick an email service to go on." : "Fill in the form to go on." }}
@@ -1289,16 +1268,16 @@ watch(
              to the App page), else Back. On a grid or a form they act on
              adding the account, never on the whole install. -->
         <div class="flex flex-wrap justify-end gap-2">
-          <Button v-if="leftIsCancel" variant="ghost" @click="cancel">Cancel</Button>
-          <Button v-else variant="ghost" @click="goBack">
+          <Button v-if="leftIsCancel" variant="ghost" size="lg" @click="cancel">Cancel</Button>
+          <Button v-else variant="ghost" size="lg" @click="goBack">
             <ArrowLeft class="size-4" aria-hidden="true" /> Back
           </Button>
           <HealthGated v-if="installsHere" blocks="apps">
-            <Button :disabled="!canContinue || !!duplicateInfo" @click="noSteps ? install() : onContinue()">
+            <Button size="lg" :disabled="!canContinue || !!duplicateInfo" @click="noSteps ? install() : onContinue()">
               {{ installLabel }}
             </Button>
           </HealthGated>
-          <Button v-else :disabled="!canContinue" @click="onContinue">Continue</Button>
+          <Button v-else size="lg" :disabled="!canContinue" @click="onContinue">Continue</Button>
         </div>
       </div>
     </template>

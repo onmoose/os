@@ -293,3 +293,216 @@ func TestSearchFindsPacks(t *testing.T) {
 		t.Errorf("Search(utility) apps = %v, want [alpha gamma] with no repeat", a)
 	}
 }
+
+// datedApps is five apps for the updated section: two share a date, one has
+// none, one has a date the box cannot read, and the newest needs the remap.
+func datedApps() []wireApp {
+	return []wireApp{
+		{ID: "zed", Name: "Zed", Version: "1", UpdatedAt: "2026-03-02"},
+		{ID: "amy", Name: "Amy", Version: "1", UpdatedAt: "2026-03-02"},
+		{ID: "old", Name: "Old", Version: "1", UpdatedAt: "2025-12-31"},
+		{ID: "none", Name: "None", Version: "1"},
+		{ID: "bad", Name: "Bad", Version: "1", UpdatedAt: "yesterday"},
+		{ID: "root", Name: "Root", Version: "1", UpdatedAt: "2026-04-01", RootSetup: true},
+	}
+}
+
+func updatedSection(t *testing.T, c *Catalog) []string {
+	t.Helper()
+	h, err := c.Home()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range h.Sections {
+		if s.Type == SectionUpdated {
+			return ids(s.Apps)
+		}
+	}
+	return nil
+}
+
+// TestUpdatedSectionPicksNewestFirst: the section names no apps. The box picks
+// its dated apps, newest first, ties by name, and cuts to the limit.
+func TestUpdatedSectionPicksNewestFirst(t *testing.T) {
+	cases := []struct {
+		limit int
+		want  []string
+	}{
+		{2, []string{"root", "amy"}},
+		{8, []string{"root", "amy", "zed", "old"}},
+		{0, []string{"root", "amy", "zed", "old"}}, // no limit: the default
+	}
+	for _, tc := range cases {
+		home := wireHomePage{Sections: []wireSection{{Type: "updated", Title: "Recently updated", Limit: tc.limit}}}
+		c := syncedSectionsCatalog(t, datedApps(), home, nil)
+		if got := updatedSection(t, c); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("limit %d: apps = %v, want %v", tc.limit, got, tc.want)
+		}
+	}
+
+	// With no limit the default still cuts.
+	var many []wireApp
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
+		many = append(many, wireApp{ID: id, Name: id, Version: "1", UpdatedAt: "2026-01-01"})
+	}
+	c := syncedSectionsCatalog(t, many, wireHomePage{Sections: []wireSection{{Type: "updated"}}}, nil)
+	if got := updatedSection(t, c); len(got) != defaultUpdatedLimit {
+		t.Errorf("no limit: %d apps, want %d", len(got), defaultUpdatedLimit)
+	}
+}
+
+// TestUpdatedSectionFiltersBeforeTheCut: on a box with no remap, an app that
+// needs it leaves before the cut, so the next one takes its place.
+func TestUpdatedSectionFiltersBeforeTheCut(t *testing.T) {
+	home := wireHomePage{Sections: []wireSection{{Type: "updated", Limit: 2}}}
+	c := syncedSectionsCatalog(t, datedApps(), home, nil).WithoutRemapApps()
+	if got, want := updatedSection(t, c), []string{"amy", "zed"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("apps = %v, want %v", got, want)
+	}
+}
+
+// TestPopularSection: authored order, without the apps the catalog does not
+// carry and, on a box with no remap, the ones that need it.
+func TestPopularSection(t *testing.T) {
+	home := wireHomePage{Sections: []wireSection{
+		{Type: "popular", Title: "Popular", Apps: []string{"zed", "ghost", "root", "amy"}},
+	}}
+	full := syncedSectionsCatalog(t, datedApps(), home, nil)
+	for c, want := range map[*Catalog][]string{
+		full:                    {"zed", "root", "amy"},
+		full.WithoutRemapApps(): {"zed", "amy"},
+	} {
+		h, err := c.Home()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(h.Sections) != 1 || h.Sections[0].Title != "Popular" {
+			t.Fatalf("sections = %+v", h.Sections)
+		}
+		if got := ids(h.Sections[0].Apps); !reflect.DeepEqual(got, want) {
+			t.Errorf("popular = %v, want %v", got, want)
+		}
+	}
+}
+
+// TestEmptyAppSectionsAreDropped: an updated section with no dated app and a
+// popular section with no app left are not sent.
+func TestEmptyAppSectionsAreDropped(t *testing.T) {
+	home := wireHomePage{Sections: []wireSection{
+		{Type: "search"},
+		{Type: "updated", Limit: 8},
+		{Type: "popular", Apps: []string{"ghost"}},
+		{Type: "popular"},
+	}}
+	c := syncedSectionsCatalog(t, []wireApp{{ID: "none", Name: "None", Version: "1"}}, home, nil)
+	h, err := c.Home()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sectionTypes(h.Sections); !reflect.DeepEqual(got, []string{"search"}) {
+		t.Errorf("sections = %v, want only search", got)
+	}
+
+	// Only remap apps, on a box with no remap: both drop.
+	only := []wireApp{{ID: "root", Name: "Root", Version: "1", UpdatedAt: "2026-04-01", RootSetup: true}}
+	home.Sections[2].Apps = []string{"root"}
+	h, err = syncedSectionsCatalog(t, only, home, nil).WithoutRemapApps().Home()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sectionTypes(h.Sections); !reflect.DeepEqual(got, []string{"search"}) {
+		t.Errorf("no remap: sections = %v, want only search", got)
+	}
+}
+
+// TestCover: an app with a cover gets the brain's cover route, proxied and
+// cached like its icon. A new published URL gives a new route URL and a new
+// cached file at once. An app without one has no URL and ErrNotFound.
+func TestCover(t *testing.T) {
+	apps := []wireApp{
+		{ID: "alpha", Name: "Alpha", Version: "1", UpdatedAt: "2026-01-02", CoverURL: "/catalog/assets/alpha/cover-aaaa.png"},
+		{ID: "beta", Name: "Beta", Version: "1"},
+	}
+	cp := newFakeCP(t, apps)
+	srv := cp.server()
+	defer srv.Close()
+	rs := newRemote(srv.URL, "hosted", t.TempDir())
+	if err := rs.syncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	c := &Catalog{src: rs}
+
+	first, err := c.Entry("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(first.CoverURL, "/api/v1/catalog/alpha/cover?v=") || first.UpdatedAt != "2026-01-02" {
+		t.Fatalf("entry = %+v", first)
+	}
+	if d, err := c.Detail("alpha"); err != nil || d.CoverURL != first.CoverURL {
+		t.Errorf("detail cover = %q, %v", d.CoverURL, err)
+	}
+	for range 2 {
+		path, err := c.CoverPath("alpha")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != "\x89PNG-fake-bytes" {
+			t.Errorf("cached cover = %q, %v", b, err)
+		}
+	}
+	if cp.assetHits != 1 {
+		t.Errorf("asset fetches = %d, want 1 (cached)", cp.assetHits)
+	}
+	for _, id := range []string{"beta", "ghost"} {
+		if _, err := c.CoverPath(id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("CoverPath(%q) = %v, want ErrNotFound", id, err)
+		}
+	}
+	if e, _ := c.Entry("beta"); e.CoverURL != "" {
+		t.Errorf("beta cover = %q, want none", e.CoverURL)
+	}
+
+	// The publisher changes the picture, so its name changes.
+	apps[0].CoverURL = "/catalog/assets/alpha/cover-bbbb.png"
+	body, etag := makeSnapshot(t, apps)
+	cp.mu.Lock()
+	cp.body, cp.etag, cp.asset = body, etag, []byte("new picture")
+	cp.mu.Unlock()
+	if err := rs.syncOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := c.Entry("alpha")
+	if second.CoverURL == first.CoverURL {
+		t.Errorf("cover URL did not change: %q", second.CoverURL)
+	}
+	path, err := c.CoverPath("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new picture" {
+		t.Errorf("cached cover = %q, want the new picture", b)
+	}
+}
+
+// TestFixtureLanding resolves the pinned payload the way a box does.
+func TestFixtureLanding(t *testing.T) {
+	c := &Catalog{src: newRemoteFromFile("http://127.0.0.1:1", "hosted", t.TempDir(), fixturePath)}
+	h, err := c.Home()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"search", "discover", "updated", "popular", "intents", "packs", "categories"}
+	if got := sectionTypes(h.Sections); !reflect.DeepEqual(got, want) {
+		t.Fatalf("section types = %v, want %v", got, want)
+	}
+	if got := ids(h.Sections[2].Apps); !reflect.DeepEqual(got, []string{"alpha-notes", "beta-media"}) {
+		t.Errorf("updated = %v (gamma-demo has no date)", got)
+	}
+	if got := ids(h.Sections[3].Apps); !reflect.DeepEqual(got, []string{"beta-media", "alpha-notes"}) {
+		t.Errorf("popular = %v, want the authored order", got)
+	}
+	if h.Sections[2].Apps[0].CoverURL == "" || h.Sections[2].Apps[1].CoverURL != "" {
+		t.Errorf("covers = %q, %q, want only alpha-notes", h.Sections[2].Apps[0].CoverURL, h.Sections[2].Apps[1].CoverURL)
+	}
+}

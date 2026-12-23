@@ -9,6 +9,7 @@
 // own personal app. The brain enforces the same rule (403/404) as defense in
 // depth — but EventSource can't read a non-200 status, so pre-gating avoids a
 // silent reconnect storm against a stream the viewer can never open.
+import Button from "@/components/ui/Button.vue";
 import { ref, nextTick, watch } from "vue";
 import { useLogStream } from "../useLogStream";
 
@@ -54,10 +55,10 @@ function jumpToLatest() {
   <!-- In fill mode the caller sizes this root (e.g. min-h-[400px] max-h-[70vh]);
        the inner scroller flexes to fill it and scrolls. The root itself needs no
        min-h-0 — adding one here would collide with the caller's min-height. -->
-  <div class="relative flex flex-col rounded-lg border border-border bg-muted/40">
+  <div class="relative flex flex-col rounded-xl bg-card py-1">
     <div
       ref="scroller"
-      class="overflow-y-auto px-3 py-2 font-mono text-xs leading-relaxed"
+      class="overflow-y-auto px-4 py-2 font-mono text-[0.75rem] leading-relaxed"
       :class="fill ? 'min-h-0 flex-1' : 'max-h-64'"
       @scroll="onScroll"
     >
@@ -65,21 +66,23 @@ function jumpToLatest() {
         {{ connected ? "Waiting for log output…" : "Connecting…" }}
       </p>
       <template v-for="(l, i) in lines" :key="i">
-        <div v-if="l.lost" class="py-1 text-center text-[0.7rem] uppercase tracking-wide text-amber-600">
+        <div v-if="l.lost" class="py-1 text-center text-xs font-medium text-warning">
           Some earlier lines were dropped
         </div>
-        <div v-else class="whitespace-pre-wrap break-all" :class="l.stream === 'stderr' ? 'text-red-600' : 'text-foreground'">
+        <div v-else class="whitespace-pre-wrap break-all" :class="l.stream === 'stderr' ? 'text-destructive' : 'text-foreground'">
           {{ l.line }}
         </div>
       </template>
     </div>
 
-    <button
+    <Button
       v-if="!atBottom"
-      class="absolute bottom-2 right-3 rounded-full border border-border bg-card px-2.5 py-1 text-[0.7rem] shadow hover:bg-muted"
+      variant="primary"
+      size="sm"
+      class="absolute right-3 bottom-2"
       @click="jumpToLatest"
     >
       Jump to latest
-    </button>
+    </Button>
   </div>
 </template>

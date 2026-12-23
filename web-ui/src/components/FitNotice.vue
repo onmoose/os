@@ -1,8 +1,6 @@
 <script setup lang="ts">
 // What the App page and the install pages say when an app does not fit this
-// box's memory or CPU (#599). Nothing is drawn when it fits. A yellow alert
-// with a title and a description (Tailwind UI # Alerts # With description).
-// On the App page it is its own block above the price panel, in the right
+// box's memory or CPU (#599). Nothing is drawn when it fits. On the App page it is its own block above the price panel, in the right
 // column.
 //
 // Tight: the box has enough memory in total, but not next to the apps that
@@ -13,7 +11,7 @@
 import { computed } from "vue";
 import type { AppFit } from "../api";
 import { upgradeBoxURL } from "../auth";
-import WarningAlert from "./WarningAlert.vue";
+import Notice from "@/components/ui/Notice.vue";
 import { TIGHT_TITLE, TOO_BIG_TITLE, runningText, tightText, tooBigDetails } from "../fit";
 
 const props = defineProps<{ fit?: AppFit | null }>();
@@ -26,7 +24,8 @@ const upgradeURL = computed(() => upgradeBoxURL());
 </script>
 
 <template>
-  <WarningAlert
+  <Notice
+    tone="warning"
     v-if="fit && (tooBig || tight)"
     :title="tooBig ? TOO_BIG_TITLE : TIGHT_TITLE"
     :role="tooBig ? 'alert' : 'status'"
@@ -38,9 +37,9 @@ const upgradeURL = computed(() => upgradeBoxURL());
       :href="upgradeURL"
       target="_blank"
       rel="noopener"
-      class="inline-block font-medium text-yellow-800 underline hover:text-yellow-900"
+      class="inline-block font-medium text-warning underline hover:text-foreground"
     >
       Upgrade your box
     </a>
-  </WarningAlert>
+  </Notice>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // LiveResources is the fourth locked top-bar element (DASHBOARD.md # the top
-// bar; LOCAL_ANALYTICS.md # Real-time system resources): a chevron next to the
+// bar; LOCAL_ANALYTICS.md # Real-time system resources): a button next to the
 // avatar menu that opens a compact panel of live CPU / RAM / network / disk-IO
 // gauges. Available to every signed-in user — host-level state isn't per-user
 // data.
@@ -14,6 +14,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { Activity, ChevronDown } from "lucide-vue-next";
 import { api, type SystemStorage, type DiskSpace } from "./api";
+import IconButton from "./components/ui/IconButton.vue";
 
 interface NetRate {
   iface: string;
@@ -33,6 +34,10 @@ interface Sample {
   disk: DiskRate[];
   uptime_s: number;
 }
+
+const row = "flex items-baseline justify-between gap-2";
+const track = "mt-1 h-[5px] overflow-hidden rounded-full bg-tag";
+const fill = "h-full rounded-full bg-accent transition-[width] duration-500 motion-reduce:transition-none";
 
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
@@ -149,185 +154,79 @@ const storageBar = computed(() => (storageTotal.value === 0 ? 0 : Math.min(100, 
 function diskBar(d: DiskSpace): number {
   return d.total_bytes === 0 ? 0 : Math.min(100, ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100);
 }
-
 </script>
 
 <template>
-  <div ref="root" class="live-wrap">
-    <button class="live-btn" :class="{ active: open }" aria-label="System resources" @click="toggle">
-      <Activity class="size-[18px]" />
-    </button>
+  <!-- Under sm the panel hangs from the whole top bar, so it fits the screen. -->
+  <div ref="root" class="pointer-events-auto sm:relative">
+    <IconButton label="System resources" :aria-expanded="open" @click="toggle">
+      <Activity class="size-5 text-foreground/30" aria-hidden="true" />
+    </IconButton>
 
-    <div v-if="open" class="panel">
-      <div class="panel-head"><strong>System</strong></div>
+    <div
+      v-if="open"
+      class="absolute top-[4.5rem] right-4 left-4 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-3xl border border-border bg-glass-strong p-5 pt-4 shadow-pop backdrop-blur-2xl motion-safe:animate-menu sm:top-full sm:right-0 sm:left-auto sm:mt-2 sm:w-80"
+    >
+      <strong class="mb-3 block text-lg">System</strong>
 
-      <p v-if="!sample" class="empty">Connecting…</p>
+      <p v-if="!sample" class="py-4 text-center text-sm text-muted-foreground">Connecting…</p>
 
-      <template v-else>
-        <div class="metric">
-          <div class="metric-row">
-            <span class="label">CPU</span>
-            <span class="value">{{ pct(sample.cpu_pct) }}</span>
-          </div>
-          <div class="bar"><div class="bar-fill" :style="{ width: cpuBar + '%' }"></div></div>
+      <div v-else class="space-y-3 text-sm tabular-nums">
+        <div>
+          <div :class="row"><span class="text-muted-foreground">CPU</span><span>{{ pct(sample.cpu_pct) }}</span></div>
+          <div :class="track"><div :class="fill" :style="{ width: cpuBar + '%' }"></div></div>
         </div>
 
-        <div class="metric">
-          <div class="metric-row">
-            <span class="label">Memory</span>
-            <span class="value">{{ humanBytes(sample.mem.used_bytes) }} / {{ humanBytes(sample.mem.total_bytes) }}</span>
+        <div>
+          <div :class="row">
+            <span class="text-muted-foreground">Memory</span>
+            <span>{{ humanBytes(sample.mem.used_bytes) }} / {{ humanBytes(sample.mem.total_bytes) }}</span>
           </div>
-          <div class="bar"><div class="bar-fill" :style="{ width: memBar + '%' }"></div></div>
+          <div :class="track"><div :class="fill" :style="{ width: memBar + '%' }"></div></div>
         </div>
 
-        <div v-if="disks.length" class="metric">
-          <button class="storage-head" :aria-expanded="storageOpen" @click.stop="storageOpen = !storageOpen">
-            <span class="label">Storage</span>
-            <span class="value">{{ humanBytes(storageUsed) }} / {{ humanBytes(storageTotal) }}</span>
-            <ChevronDown class="chev" :class="{ open: storageOpen }" />
+        <div v-if="disks.length">
+          <button class="flex w-full cursor-pointer items-center gap-1.5 text-left" :aria-expanded="storageOpen" @click.stop="storageOpen = !storageOpen">
+            <span class="text-muted-foreground">Storage</span>
+            <span class="ml-auto">{{ humanBytes(storageUsed) }} / {{ humanBytes(storageTotal) }}</span>
+            <ChevronDown class="size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none" :class="storageOpen && 'rotate-180'" />
           </button>
-          <div class="bar"><div class="bar-fill" :style="{ width: storageBar + '%' }"></div></div>
+          <div :class="track"><div :class="fill" :style="{ width: storageBar + '%' }"></div></div>
 
-          <div v-if="storageOpen" class="storage-detail">
-            <div v-for="d in disks" :key="d.label" class="metric">
-              <div class="metric-row">
-                <span class="label">{{ d.label }}</span>
-                <span class="value">{{ humanBytes(d.free_bytes) }} free of {{ humanBytes(d.total_bytes) }}</span>
+          <div v-if="storageOpen" class="mt-2 space-y-2 pl-2">
+            <div v-for="d in disks" :key="d.label">
+              <div :class="row">
+                <span class="text-muted-foreground">{{ d.label }}</span>
+                <span>{{ humanBytes(d.free_bytes) }} free of {{ humanBytes(d.total_bytes) }}</span>
               </div>
-              <div class="bar"><div class="bar-fill" :style="{ width: diskBar(d) + '%' }"></div></div>
+              <div :class="track"><div :class="fill" :style="{ width: diskBar(d) + '%' }"></div></div>
             </div>
           </div>
         </div>
 
-        <div v-if="sample.net.length" class="group">
-          <div class="group-label">Network</div>
-          <div v-for="n in sample.net" :key="n.iface" class="io-row">
-            <span class="label">{{ n.iface }}</span>
-            <span class="io">↓ {{ humanRate(n.rx_bps) }}</span>
-            <span class="io">↑ {{ humanRate(n.tx_bps) }}</span>
+        <div v-if="sample.net.length">
+          <div class="mb-0.5 font-bold">Network</div>
+          <div v-for="n in sample.net" :key="n.iface" class="flex items-baseline gap-2">
+            <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ n.iface }}</span>
+            <span>↓ {{ humanRate(n.rx_bps) }}</span>
+            <span>↑ {{ humanRate(n.tx_bps) }}</span>
           </div>
         </div>
 
-        <div v-if="sample.disk.length" class="group">
-          <div class="group-label">Disk</div>
-          <div v-for="d in sample.disk" :key="d.dev" class="io-row">
-            <span class="label">{{ d.dev }}</span>
-            <span class="io">R {{ humanRate(d.read_bps) }}</span>
-            <span class="io">W {{ humanRate(d.write_bps) }}</span>
+        <div v-if="sample.disk.length">
+          <div class="mb-0.5 font-bold">Disk</div>
+          <div v-for="d in sample.disk" :key="d.dev" class="flex items-baseline gap-2">
+            <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ d.dev }}</span>
+            <span>R {{ humanRate(d.read_bps) }}</span>
+            <span>W {{ humanRate(d.write_bps) }}</span>
           </div>
         </div>
 
-        <div class="foot">
+        <div class="flex justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
           <span>load {{ loadLine }}</span>
-          <span>up {{ humanUptime(sample.uptime_s) }}</span>
+          <span class="shrink-0">up {{ humanUptime(sample.uptime_s) }}</span>
         </div>
-      </template>
+      </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-.live-wrap { position: relative; }
-.live-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  color: var(--color-muted-foreground);
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.live-btn:hover { background: var(--color-muted); }
-.live-btn.active { background: var(--color-muted); border-color: var(--color-olive-300); }
-
-.panel {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 280px;
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
-  z-index: 50;
-  padding: 0.5rem 0.85rem 0.7rem;
-}
-.panel-head { padding: 0.3rem 0 0.5rem; }
-.panel-head strong { font-size: 0.85rem; }
-.empty { color: var(--color-muted-foreground); font-size: 0.85rem; text-align: center; padding: 1rem; margin: 0; }
-
-.metric { margin-bottom: 0.6rem; }
-.metric-row { display: flex; justify-content: space-between; align-items: baseline; }
-.label { font-size: 0.78rem; color: var(--color-muted-foreground); }
-.value { font-size: 0.8rem; color: var(--color-foreground); font-variant-numeric: tabular-nums; }
-.bar {
-  margin-top: 4px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--color-muted);
-  overflow: hidden;
-}
-.bar-fill {
-  height: 100%;
-  background: var(--color-accent);
-  border-radius: 999px;
-  transition: width 0.4s ease;
-}
-
-.storage-head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
-  width: 100%;
-  padding: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-}
-.storage-head .value { margin-left: auto; }
-.storage-head .chev {
-  width: 14px;
-  height: 14px;
-  color: var(--color-muted-foreground);
-  align-self: center;
-  transition: transform 0.2s ease;
-}
-.storage-head .chev.open { transform: rotate(180deg); }
-.storage-detail { margin-top: 0.4rem; padding-left: 0.5rem; }
-.storage-detail .metric:last-child { margin-bottom: 0; }
-
-.group { margin-top: 0.5rem; }
-.group-label {
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-muted-foreground);
-  margin-bottom: 0.2rem;
-}
-.io-row {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  font-size: 0.76rem;
-  color: var(--color-foreground);
-  padding: 0.12rem 0;
-}
-.io-row .label { flex: 1; min-width: 0; color: var(--color-muted-foreground); }
-.io { font-variant-numeric: tabular-nums; color: var(--color-foreground); }
-
-.foot {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 0.6rem;
-  padding-top: 0.45rem;
-  border-top: 1px solid var(--color-border);
-  font-size: 0.72rem;
-  color: var(--color-muted-foreground);
-  font-variant-numeric: tabular-nums;
-}
-</style>
