@@ -148,13 +148,16 @@ type wireHomePage struct {
 
 // wireSection is one landing section, with apps and packs named by id. Which
 // fields it uses depends on Type: search has Suggestions, discover has Slides,
-// intents and packs have Packs, and categories has Groups. Title is optional
-// on every type but search.
+// updated has Limit, popular has Apps, intents and packs have Packs, and
+// categories has Groups. Title is optional on every type but search. An
+// updated section names no apps: the box picks them (sections, remote.go).
 type wireSection struct {
 	Type        string          `json:"type"`
 	Title       string          `json:"title,omitempty"`
 	Suggestions []string        `json:"suggestions,omitempty"`
 	Slides      []wireSlide     `json:"slides,omitempty"`
+	Limit       int             `json:"limit,omitempty"`
+	Apps        []string        `json:"apps,omitempty"`
 	Packs       []string        `json:"packs,omitempty"`
 	Groups      []wireHomeGroup `json:"groups,omitempty"`
 }
@@ -190,9 +193,13 @@ type wireHomeGroup struct {
 // them. The record carries no environments list: GET /catalog is filtered by the
 // ?env= the box sends, so everything it receives is already showable here.
 type wireApp struct {
-	ID               string             `json:"id"`
-	Name             string             `json:"name"`
-	Version          string             `json:"version"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// UpdatedAt (YYYY-MM-DD) is when the current version became available. The
+	// box orders the "updated" landing section by it. A missing or unreadable
+	// date leaves the app out of that section only.
+	UpdatedAt        string             `json:"updated_at,omitempty"`
 	ShortDescription string             `json:"short_description,omitempty"`
 	LongDescription  string             `json:"long_description,omitempty"`
 	Categories       []string           `json:"categories,omitempty"`
@@ -215,7 +222,11 @@ type wireApp struct {
 	// The box proxies and caches them behind its OWN /api/v1/catalog asset routes,
 	// so the UI never leaves the box origin (AUTH_AND_ACCESS.md). Empty icon ⇒ the
 	// store falls back to the glyph.
-	IconURL        string   `json:"icon_url,omitempty"`
+	IconURL string `json:"icon_url,omitempty"`
+	// CoverURL is the app's cover picture, proxied and cached like the icon.
+	// The published name carries a hash of the picture, so a new picture has a
+	// new URL. Empty ⇒ the store draws a cover from the icon.
+	CoverURL       string   `json:"cover_url,omitempty"`
 	ScreenshotURLs []string `json:"screenshot_urls,omitempty"`
 
 	// ManifestURL / ComposeURL are the app's two install documents, served as

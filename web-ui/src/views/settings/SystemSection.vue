@@ -27,6 +27,8 @@
 // release, or when a new OS outcome (os.last) names it. The 426 path in
 // BRAIN_UI_PROTOCOL.md is not built: the reload stands in for it on the tab
 // that pressed the button.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { api, ApiError, type ControlPlaneOutcome, type SystemUpdateJob, type SystemVersion, type UpdateTarget } from "@/api";
@@ -478,8 +480,8 @@ watch(
 <template>
   <section class="space-y-6">
     <div class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Version</h2>
-      <div class="space-y-2 rounded-xl border border-border bg-card px-4 py-4">
+      <Heading :level="3" as="h2">Version</Heading>
+      <Card class="space-y-2 p-5">
         <p v-if="version.isLoading.value" class="text-sm text-muted-foreground">Checking…</p>
         <p v-else-if="version.isError.value" class="text-sm text-destructive">
           Couldn't read what this box is running.
@@ -496,7 +498,7 @@ watch(
             </div>
           </dl>
           <details class="group">
-            <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+            <summary class="cursor-pointer py-1.5 text-sm text-muted-foreground hover:text-foreground">
               Technical details
             </summary>
             <dl class="mt-2 space-y-1 text-sm">
@@ -519,20 +521,20 @@ watch(
             </dl>
           </details>
         </template>
-      </div>
+      </Card>
     </div>
 
     <div v-if="isAdmin && target.isError.value" class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Updates</h2>
-      <p class="rounded-xl border border-border bg-card px-4 py-4 text-sm text-destructive">
+      <Heading :level="3" as="h2">Updates</Heading>
+      <Card as="p" class="p-5 text-sm text-destructive">
         Couldn't read the update status of this box.
-      </p>
+      </Card>
     </div>
 
     <div v-else-if="showUpdates || updating" class="space-y-3">
-      <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Updates</h2>
+      <Heading :level="3" as="h2">Updates</Heading>
 
-      <div v-if="updating" class="space-y-2 rounded-xl border border-border bg-card px-4 py-4" aria-live="polite">
+      <Card v-if="updating" class="space-y-2 p-5" aria-live="polite">
         <p class="text-base font-medium">Updating…</p>
         <p v-if="pending?.os" class="text-sm text-muted-foreground">
           Your box restarts to install moose {{ pending.os }}. Your apps and the dashboard are offline for a few
@@ -545,9 +547,9 @@ watch(
         <p v-if="slow" class="text-sm text-muted-foreground">
           This is taking longer than expected. Your box keeps working on it, so you can come back to this page later.
         </p>
-      </div>
+      </Card>
 
-      <div v-else class="space-y-4 rounded-xl border border-border bg-card px-4 py-4">
+      <Card v-else class="space-y-4 p-5">
         <div class="space-y-1">
           <p class="text-base font-medium">Automatic updates</p>
           <p class="text-sm text-muted-foreground">
@@ -558,12 +560,12 @@ watch(
         <div class="space-y-1">
           <p class="text-sm">{{ stateSentence }}</p>
           <details v-if="t?.detail" class="text-sm">
-            <summary class="cursor-pointer text-muted-foreground hover:text-foreground">Technical reason</summary>
+            <summary class="cursor-pointer py-1.5 text-muted-foreground hover:text-foreground">Technical reason</summary>
             <p class="mt-1 break-words font-mono text-xs text-muted-foreground">{{ t.detail }}</p>
           </details>
           <p v-if="osSentence" class="text-sm">{{ osSentence }}</p>
           <details v-if="osSentence && t?.os?.detail" class="text-sm">
-            <summary class="cursor-pointer text-muted-foreground hover:text-foreground">Technical reason</summary>
+            <summary class="cursor-pointer py-1.5 text-muted-foreground hover:text-foreground">Technical reason</summary>
             <p class="mt-1 break-words font-mono text-xs text-muted-foreground">{{ t.os.detail }}</p>
           </details>
           <p v-if="t?.checked_at" class="text-sm text-muted-foreground">Last checked {{ ago(t.checked_at) }}.</p>
@@ -587,7 +589,7 @@ watch(
           <template v-if="last">
             <p class="text-sm" :class="last.outcome === 'good' ? '' : 'text-destructive'">{{ lastSentence }}</p>
             <details v-if="last.revert_error" class="text-sm">
-              <summary class="cursor-pointer text-muted-foreground hover:text-foreground">Technical reason</summary>
+              <summary class="cursor-pointer py-1.5 text-muted-foreground hover:text-foreground">Technical reason</summary>
               <p class="mt-1 break-words font-mono text-xs text-muted-foreground">{{ last.revert_error }}</p>
             </details>
           </template>
@@ -595,7 +597,7 @@ watch(
             {{ osLastSentence }}
           </p>
         </div>
-      </div>
+      </Card>
     </div>
 
     <ConfirmDialog ref="confirmDialog" :title="confirmTitle" confirm-label="Update now" @confirm="applyNow">

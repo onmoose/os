@@ -81,6 +81,7 @@ When in doubt, escalate to Block rather than downgrade to Note. A false Block co
 ### 3. Spec fidelity
 
 - Does the implementation match the spec section(s) named in the progress entry, including edge cases the spec calls out explicitly?
+- A change in `web-ui/` follows `docs/specs/DESIGN.md`: shared parts and tokens, the page recipes, and no visible element that was not asked for.
 - If the implementation diverges, is it documented in the progress entry's "Known gaps" and (for locked decisions) in `DECISIONS.md`?
 - User-facing language: matches the vocabulary the spec prescribes — no NAS terms, no internal jargon surfaced to users.
 

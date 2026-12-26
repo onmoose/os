@@ -1,6 +1,6 @@
 # Settings — information architecture
 
-> Working spec for what **Settings** is: the panel tree behind the dock's fourth item, who sees which panel, and where the scattered `Settings → X` destinations named across the other specs actually live. Companion to `DASHBOARD.md` (which owns the dock that reaches Settings and the top bar), `AUTH.md` (the role model and elevation window this doc gates on), and the subsystem docs that own each panel's deep behavior.
+> Working spec for what **Settings** is: the panel tree behind the avatar menu's Settings item, who sees which panel, and where the scattered `Settings → X` destinations named across the other specs actually live. Companion to `DASHBOARD.md` (which owns the top bar and the avatar menu that reach Settings), `AUTH.md` (the role model and elevation window this doc gates on), and the subsystem docs that own each panel's deep behavior.
 >
 > This doc owns the **shell and the index** — the bucket split, the panel inventory, role gating, and delegation. It does **not** re-own per-panel UX: `STORAGE.md` owns the add/eject-drive flow, `MOOSE_NETWORK.md` the secure-URLs toggle, `UPDATES.md` the rollback affordance, `USERS_AND_GROUPS.md` the user-management flows, and so on. Settings is the frame those panels slot into; each panel's row says "this exists, it's gated like this, its behavior lives there."
 
@@ -120,7 +120,7 @@ Recorded so a future PR adding any of these is a deliberate reopening, not drift
 
 ## Relationship to other docs
 
-- `DASHBOARD.md` — owns the dock that reaches Settings, the top bar (the storage pill and avatar menu both link into Settings), and the single-user simplification that hides multi-user vocabulary in the manage-apps list.
+- `DASHBOARD.md` — owns the top bar (the avatar menu, and later the storage pill, link into Settings), and the single-user simplification that hides multi-user vocabulary in the manage-apps list.
 - `AUTH.md` — the role model (My account / Box settings maps to member / admin), the server-side router grouping, the elevation window, and the Tier-2 `/settings/<service>` surface.
 - `USERS_AND_GROUPS.md` — the Users panel flows and the full elevation mechanics.
 - `UPDATES.md` — the Updates panel, rollback, and the per-user pending-update facts in Users.

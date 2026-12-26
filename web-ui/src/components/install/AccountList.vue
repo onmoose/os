@@ -10,6 +10,8 @@ export type AccountRow = { id: string; label: string; detail?: string };
 // need also offers not using one ("Don't send email").
 //
 // It is a radio group, with the arrow keys moving the choice.
+import { choiceClass, choiceSelectedClass } from "@/components/ui/choice";
+import { cn } from "@/lib/utils";
 import { computed, nextTick, ref } from "vue";
 import { ArrowRight, Check, CircleSlash } from "lucide-vue-next";
 
@@ -40,10 +42,7 @@ async function onKey(e: KeyboardEvent, i: number) {
   (to < props.rows.length ? items.value[to] : noneItem.value)?.focus();
 }
 
-const rowClass = (on: boolean) => [
-  "relative flex w-full cursor-pointer items-center gap-3 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:border-olive-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-  on ? "border-accent outline-1 -outline-offset-2 outline-accent" : "border-border",
-];
+const rowClass = (on: boolean) => cn(choiceClass, on && choiceSelectedClass);
 </script>
 
 <template>
@@ -64,9 +63,9 @@ const rowClass = (on: boolean) => [
         <slot name="logo" :row="r" />
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium wrap-anywhere text-foreground">{{ r.label }}</span>
-          <span v-if="r.detail" class="block text-sm text-muted-foreground">{{ r.detail }}</span>
+          <span v-if="r.detail" class="block text-xs text-muted-foreground">{{ r.detail }}</span>
         </span>
-        <Check v-if="selected === r.id" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+        <Check v-if="selected === r.id" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>
       <button
         v-if="noneLabel"
@@ -83,13 +82,13 @@ const rowClass = (on: boolean) => [
           <CircleSlash class="size-5 stroke-[1.5]" aria-hidden="true" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-medium text-foreground">{{ noneLabel }}</span>
-        <Check v-if="selected === NONE" class="size-4 shrink-0 text-accent" aria-hidden="true" />
+        <Check v-if="selected === NONE" class="size-4 shrink-0 text-selection" aria-hidden="true" />
       </button>
     </div>
-    <div class="border-t border-border pt-4">
+    <div class="border-t border-border pt-2">
       <button
         type="button"
-        class="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+        class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-sm font-medium text-link hover:underline"
         @click="emit('other')"
       >
         {{ otherLabel }} <ArrowRight class="size-4" aria-hidden="true" />

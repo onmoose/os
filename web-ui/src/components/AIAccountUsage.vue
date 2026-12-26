@@ -11,7 +11,7 @@ defineProps<{ usedBy?: { instance_id: string; name: string }[] | null }>();
     <template v-if="usedBy?.length">
       Used by {{ usedBy.length }} {{ usedBy.length === 1 ? "app" : "apps" }}:
       <template v-for="(app, i) in usedBy" :key="app.instance_id">
-        <RouterLink :to="`/settings/apps/${app.instance_id}`" class="text-accent hover:underline">{{ app.name }}</RouterLink
+        <RouterLink :to="`/settings/apps/${app.instance_id}`" class="text-link hover:underline">{{ app.name }}</RouterLink
         ><template v-if="i < usedBy.length - 1">, </template>
       </template>
     </template>

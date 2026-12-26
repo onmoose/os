@@ -1655,6 +1655,9 @@
           "changelog_url": {
             "type": "string"
           },
+          "cover_url": {
+            "type": "string"
+          },
           "external_costs": {
             "items": {
               "$ref": "#/components/schemas/ExternalCost"
@@ -1701,6 +1704,9 @@
             ]
           },
           "short_description": {
+            "type": "string"
+          },
+          "updated_at": {
             "type": "string"
           },
           "version": {
@@ -1818,6 +1824,9 @@
               "null"
             ]
           },
+          "cover_url": {
+            "type": "string"
+          },
           "footprint": {
             "$ref": "#/components/schemas/Footprint"
           },
@@ -1834,6 +1843,9 @@
             "type": "string"
           },
           "short_description": {
+            "type": "string"
+          },
+          "updated_at": {
             "type": "string"
           },
           "version": {
@@ -2203,6 +2215,15 @@
       "HomeSection": {
         "additionalProperties": false,
         "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/HomeGroupView"

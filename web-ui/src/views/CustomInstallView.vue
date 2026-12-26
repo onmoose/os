@@ -7,20 +7,19 @@
 // service dropdown + best-effort main-port prefill → author the permission block
 // (internet/LAN/GPU toggles + folder grants, or the Edit-as-YAML escape hatch) →
 // submit to POST /apps/custom. Admission runs on submit; its field-named 422 is
-// coached inline against the compose. Scope follows the store row's split-button
-// convention (silent personal on a single-user box).
+// coached inline against the compose. It installs a personal copy.
+import Card from "@/components/ui/Card.vue";
+import BackLink from "@/components/ui/BackLink.vue";
 import { ref, computed, watch } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { SwitchRoot, SwitchThumb } from "reka-ui";
-import { ArrowLeft, Upload, Plus, Trash2, TriangleAlert } from "lucide-vue-next";
+import { Upload, Plus, Trash2 } from "lucide-vue-next";
 import { useAuth } from "../auth";
 import {
   api,
   waitForJob,
   ApiError,
   type Job,
-  type Scope,
   type CustomInspectResult,
   type CustomInstallRequest,
   type CustomPermissions,
@@ -28,13 +27,18 @@ import {
   type CustomOverlayRenderResult,
   type CustomOverlayParseResult,
 } from "../api";
-import SplitButton from "../components/SplitButton.vue";
 import Heading from "@/components/ui/Heading.vue";
 import Button from "@/components/ui/Button.vue";
+import Field from "@/components/ui/Field.vue";
+import Input from "@/components/ui/Input.vue";
+import Notice from "@/components/ui/Notice.vue";
+import Select from "@/components/ui/Select.vue";
+import Switch from "@/components/ui/Switch.vue";
+import Textarea from "@/components/ui/Textarea.vue";
 
 const router = useRouter();
 const qc = useQueryClient();
-const { currentUser, singleUserMode } = useAuth();
+const { currentUser } = useAuth();
 
 // Door 2 is admin-only. The Store hides the affordance from members, but guard
 // the route directly too (deep-link, or a role change mid-session).
@@ -80,11 +84,8 @@ const USE_CASE_FOLDERS = ["photos", "documents", "movies", "music", "notes", "do
 const folderLabel = (f: string) => f.charAt(0).toUpperCase() + f.slice(1);
 
 // Shared field chrome — one source of truth for the form inputs/selects/textarea
-// so every field reads the same (inset olive-background fill on the card, olive
-// focus ring). Small inline controls (folder rows) use a compact variant below.
-const fieldClass =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent";
-
+// so every field reads the same (inset page-background fill on the card,
+// selection-colour focus border). Small inline controls (folder rows) use a compact variant below.
 const slug = computed(() =>
   name.value
     .toLowerCase()
@@ -197,14 +198,14 @@ async function flipToForm() {
 
 // ── install ─────────────────────────────────────────────────────────────────────
 const install = useMutation({
-  mutationFn: async (scope: Scope) => {
+  mutationFn: async () => {
     submitError.value = null;
     const body: CustomInstallRequest = {
       name: name.value,
       compose: compose.value,
       main_service: mainService.value || undefined,
       main_port: Number(mainPort.value),
-      scope,
+      scope: "personal",
     };
     // YAML mode submits the raw overlay (the admin may have edited it past what
     // the form can express); form mode submits the structured election.
@@ -239,28 +240,14 @@ const canSubmit = computed(
     !install.isPending.value,
 );
 
-// Scope mirrors the store row's split-button convention: the primary action is
-// personal; an admin on a multi-user box gets a dropdown to install for the whole
-// household. Single-user boxes silently install personal (# Single-user).
-const scopeItems = computed(() =>
-  isAdmin.value && !singleUserMode.value
-    ? [{ label: "Install for the whole household", action: () => install.mutate("household") }]
-    : [],
-);
-
 const submitLabel = computed(() => (install.isPending.value ? "Installing…" : "Install"));
 </script>
 
 <template>
-  <div v-if="isAdmin" class="mx-auto w-full max-w-2xl space-y-6 pt-2">
+  <div v-if="isAdmin" class="mx-auto w-full max-w-2xl space-y-6">
     <!-- Page heading -->
-    <header class="space-y-2">
-      <RouterLink
-        to="/store"
-        class="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft class="size-4" aria-hidden="true" /> Store
-      </RouterLink>
+    <header class="flex flex-col gap-2">
+      <BackLink to="/store">Store</BackLink>
       <Heading :level="2">Install a custom app</Heading>
       <p class="text-sm text-muted-foreground">
         Paste a <code>docker-compose.yml</code> to run an app that isn't in the catalog. It installs into the same
@@ -269,101 +256,79 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
     </header>
 
     <!-- 1. Compose: paste or upload -->
-    <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <Card as="section" class="space-y-4 p-5 sm:p-6">
       <div>
-        <h3 class="text-sm font-semibold text-foreground">Compose file</h3>
+        <Heading :level="3">Compose file</Heading>
         <p class="mt-1 text-xs text-muted-foreground">Paste your <code>docker-compose.yml</code>, or upload a file.</p>
       </div>
-      <textarea
+      <Textarea
         id="compose"
         v-model="compose"
         rows="10"
         spellcheck="false"
         placeholder="Paste a docker-compose.yml…"
-        :class="[fieldClass, 'font-mono text-xs']"
+        aria-label="Compose file"
+        class="font-mono text-xs sm:text-xs"
       />
-      <label
-        class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-sm/7 font-medium text-foreground transition-colors hover:bg-muted"
-      >
+      <Button as="label" variant="secondary" size="sm">
         <Upload class="size-4" aria-hidden="true" /> Upload file
         <input type="file" accept=".yml,.yaml,text/yaml,text/plain" class="sr-only" @change="onFile" />
-      </label>
+      </Button>
       <!-- 422 synthesize/admission coaching, inline against the offending compose -->
-      <p
-        v-if="submitError"
-        class="flex gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      >
-        <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>{{ submitError }}</span>
-      </p>
-    </section>
+      <Notice v-if="submitError" tone="error">{{ submitError }}</Notice>
+    </Card>
 
     <!-- 2. Details: name + main service + port -->
-    <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-      <h3 class="text-sm font-semibold text-foreground">Details</h3>
+    <Card as="section" class="space-y-4 p-5 sm:p-6">
+      <Heading :level="3">Details</Heading>
 
       <!-- App name + live URL preview -->
-      <div class="space-y-1.5">
-        <label class="text-sm font-medium" for="name">App name</label>
-        <input id="name" v-model="name" placeholder="My App" :class="fieldClass" />
-        <p class="text-xs text-muted-foreground">
+      <Field id="name" label="App name">
+        <Input v-model="name" placeholder="My App" />
+        <template #hint>
           It'll be reachable at <code>{{ slug || "your-app" }}.local</code>
-        </p>
-      </div>
+        </template>
+      </Field>
 
       <!-- Main service — auto when one, required dropdown when several -->
-      <div v-if="services.length > 1" class="space-y-1.5">
-        <label class="text-sm font-medium" for="main-service">Main service</label>
-        <select id="main-service" v-model="mainService" :class="fieldClass" @change="onServiceChange">
+      <Field v-if="services.length > 1" id="main-service" label="Main service" hint="This compose has several services — pick the one users open.">
+        <Select v-model="mainService" @change="onServiceChange">
           <option value="" disabled>Choose the service the dashboard opens…</option>
           <option v-for="s in services" :key="s" :value="s">{{ s }}</option>
-        </select>
-        <p class="text-xs text-muted-foreground">This compose has several services — pick the one users open.</p>
-      </div>
+        </Select>
+      </Field>
       <p v-else-if="services.length === 1" class="text-xs text-muted-foreground">
         Main service: <code>{{ services[0] }}</code> (auto-detected)
       </p>
 
       <!-- Main port -->
-      <div class="space-y-1.5">
-        <label class="text-sm font-medium" for="main-port">Main port</label>
-        <input
-          id="main-port"
+      <Field id="main-port" label="Main port">
+        <Input
           v-model.number="mainPort"
           type="number"
           min="1"
           max="65535"
           placeholder="e.g. 8080"
-          :class="[fieldClass, 'w-40']"
+          class="w-40"
           @input="portTouched = true"
         />
-        <p class="text-xs text-muted-foreground">
+        <template #hint>
           The port your app listens on <em>inside</em> the container — check the image's docs. We prefill it from the
           compose when we can; always double-check.
-        </p>
-      </div>
-    </section>
+        </template>
+      </Field>
+    </Card>
 
     <!-- 3. Permissions — form toggles/rows, or the Edit-as-YAML escape hatch -->
-    <section class="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+    <Card as="section" class="space-y-4 p-5 sm:p-6">
       <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold text-foreground">Permissions</h3>
-        <button
-          type="button"
-          class="text-xs text-muted-foreground transition-colors hover:text-foreground"
-          @click="editMode === 'form' ? flipToYaml() : flipToForm()"
-        >
+        <Heading :level="3">Permissions</Heading>
+        <Button type="button" variant="ghost" size="sm" @click="editMode === 'form' ? flipToYaml() : flipToForm()">
           {{ editMode === "form" ? "Edit as YAML" : "Back to form" }}
-        </button>
+        </Button>
       </div>
 
-      <p
-        v-if="overlayError"
-        class="flex gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      >
-        <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>{{ overlayError }}</span>
-      </p>
+      <Notice v-if="overlayError" tone="error">{{ overlayError }}</Notice>
 
       <!-- Form view -->
       <template v-if="editMode === 'form'">
@@ -375,15 +340,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
               <div class="text-sm font-medium">Internet access</div>
               <div class="text-xs text-muted-foreground">Let this app reach the internet. On by default for custom apps.</div>
             </div>
-            <SwitchRoot
-              v-model="internet"
-              aria-label="Internet access"
-              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent"
-            >
-              <SwitchThumb
-                class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-              />
-            </SwitchRoot>
+            <Switch v-model="internet" aria-label="Internet access" />
           </div>
 
           <!-- LAN / mDNS -->
@@ -392,15 +349,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
               <div class="text-sm font-medium">Local network access</div>
               <div class="text-xs text-muted-foreground">Let this app reach other devices on your LAN. Off by default.</div>
             </div>
-            <SwitchRoot
-              v-model="lan"
-              aria-label="Local network access"
-              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted outline-none transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent"
-            >
-              <SwitchThumb
-                class="pointer-events-none block size-4 translate-x-0.5 rounded-full bg-card shadow transition-transform data-[state=checked]:translate-x-[1.125rem]"
-              />
-            </SwitchRoot>
+            <Switch v-model="lan" aria-label="Local network access" />
           </div>
           <!-- GPU access is intentionally not offered yet — GPU passthrough isn't
                supported (issue #125, blocked). The `gpu` election stays false; the
@@ -417,28 +366,31 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
             </div>
           </div>
           <div v-for="(f, i) in folders" :key="i" class="flex items-center gap-2">
-            <select
+            <Select
               v-model="f.folder"
               aria-label="Source folder"
-              class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-accent"
+              compact
+              class="w-36"
             >
               <option v-for="uc in USE_CASE_FOLDERS" :key="uc" :value="uc">{{ folderLabel(uc) }}</option>
-            </select>
+            </Select>
             <span class="text-xs text-muted-foreground">→</span>
-            <input
+            <Input
               v-model="f.target"
               placeholder="/path/in/container"
               aria-label="Destination path"
-              class="min-w-0 flex-1 rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
+              compact
+              class="min-w-0 flex-1 font-mono text-xs sm:text-xs"
             />
-            <select
+            <Select
               v-model="f.mode"
               aria-label="Mode"
-              class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-accent"
+              compact
+              class="w-24"
             >
               <option value="read">read</option>
               <option value="write">write</option>
-            </select>
+            </Select>
             <Button
               variant="ghost"
               size="icon"
@@ -469,40 +421,30 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
       <!-- YAML view: a raw editor over the permissions overlay only (the compose
            keeps its own textarea above — the two are never merged). -->
       <template v-else>
-        <textarea
+        <Textarea
           v-model="overlayText"
           rows="10"
           spellcheck="false"
           aria-label="Permissions overlay (YAML)"
-          :class="[fieldClass, 'font-mono text-xs']"
+          class="font-mono text-xs sm:text-xs"
         />
         <p class="text-xs text-muted-foreground">
           The manifest overlay moose wraps around your compose. Edit fields the form doesn't show (like
           <code>devices</code>); the compose above is untouched. Admission still runs on install.
         </p>
       </template>
-    </section>
+    </Card>
 
     <!-- TOFU / no-auto-update honesty note -->
-    <p class="flex gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-      <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span>
+    <Notice tone="info">
         moose pins the <strong>exact image it pulls now</strong> and won't change it underneath you — a custom app
         <strong>does not auto-update</strong>. To move to a newer image, uninstall and paste again.
-      </span>
-    </p>
+    </Notice>
 
-    <!-- 4. Scope + submit (store split-button convention) -->
+    <!-- 4. Submit -->
     <div class="flex items-center gap-3">
-      <SplitButton
-        :label="submitLabel"
-        :disabled="!canSubmit"
-        :items="scopeItems"
-        @click="install.mutate('personal')"
-      />
-      <RouterLink to="/store" class="text-sm text-muted-foreground transition-colors hover:text-foreground">
-        Cancel
-      </RouterLink>
+      <Button size="lg" :disabled="!canSubmit" @click="install.mutate()">{{ submitLabel }}</Button>
+      <Button :as="RouterLink" to="/store" variant="ghost" size="lg">Cancel</Button>
     </div>
   </div>
 </template>
