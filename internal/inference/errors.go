@@ -3,7 +3,6 @@ package inference
 import (
 	"errors"
 	"fmt"
-	"net/http"
 )
 
 // The error codes the box reads. The first group is the service's own answers to
@@ -61,13 +60,6 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Cause }
 
-// Retryable is whether asking again later can work without the user doing
-// anything: no answer, a server fault, or a rate limit. A refusal that names the
-// box or the request is not.
-func (e *Error) Retryable() bool {
-	return e.Status == 0 || e.Status >= 500 || e.Status == http.StatusTooManyRequests
-}
-
 // ErrNotRegistered is returned by a call that needs the box's key to be
 // registered when it is not yet. It is not the service's answer.
 var ErrNotRegistered = errors.New("the box's key is not registered with the inference service")
@@ -96,7 +88,7 @@ func Message(code string) string {
 	case CodeUsageWindowReached:
 		return "This box has used all the AI it may for now. It opens again later."
 	case CodeKeyRevoked, CodeInvalidAPIKey:
-		return "This app's AI key stopped working. Pick Antler again in the app's settings."
+		return "This app's AI key stopped working. The box tries to replace it by itself. If this message stays, remove Antler from the app, save, then add it again. If the app will not save without it, pick another AI service, save, then pick Antler again."
 	case CodeModelNotFound:
 		return "This app asks for an AI model that Antler does not offer."
 	case CodeUpstream:

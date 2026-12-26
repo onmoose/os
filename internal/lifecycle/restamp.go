@@ -37,6 +37,10 @@ type ConfigChange struct {
 	Values   []store.InstanceConfig
 	Slots    []string
 	Bindings []store.AIBinding
+	// ManagedPicks are new models for slots on the moose account that the edit
+	// keeps, by slot and model setting. They are not Bindings: a moose binding
+	// there asks for a new key.
+	ManagedPicks map[string]map[string][]string
 }
 
 // ConfigResolver works out a config edit from the app's manifest copy and its
@@ -92,7 +96,13 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 			keep = append(keep, b)
 		}
 	}
-	if err := m.store.SetInstanceConfigAndAIBindings(id, change.Values, change.Slots, change.Bindings, keep); err != nil {
+	// A new key is recorded in the same transaction as the values that hold it.
+	var key *store.InferenceKey
+	if issued != nil {
+		row := managedKeyRow(id, *issued)
+		key = &row
+	}
+	if err := m.store.SetInstanceConfigAndAIBindings(id, change.Values, change.Slots, change.Bindings, keep, key); err != nil {
 		if issued != nil && m.managed != nil {
 			// The key was never written to the app. If the app held a moose key
 			// before, the service revoked it when it made this one: the app's
@@ -104,8 +114,10 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, resolve ConfigRes
 		}
 		return fmt.Errorf("persist config: %w", err)
 	}
-	if err := m.settleManagedKey(ctx, id, issued); err != nil {
-		return err
+	if issued == nil {
+		if err := m.settleManagedKey(ctx, id); err != nil {
+			return err
+		}
 	}
 	if err := m.restampConfigEnv(id, man); err != nil {
 		if issued != nil && m.managed != nil {
@@ -191,7 +203,7 @@ func (m *Manager) RestampAIAccount(ctx context.Context, accountID string, ids []
 		// The store writes a slot only if it is still bound to accountID when
 		// the transaction runs, so an account deleted since the read above
 		// does not get its key written back.
-		applied, err := m.store.ApplyAISlotValues(inst.ID, accountID, writes)
+		applied, err := m.store.ApplyAISlotValues(inst.ID, accountID, writes, nil)
 		if err != nil {
 			return false, fmt.Errorf("persist config: %w", err)
 		}

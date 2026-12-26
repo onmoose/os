@@ -72,7 +72,7 @@ func (k keyBook) Holders() ([]inference.Holder, error) {
 	}
 	out := make([]inference.Holder, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, inference.Holder{InstanceID: r.InstanceID, KeyID: r.KeyID, Key: r.Key, BaseURL: r.BaseURL})
+		out = append(out, inference.Holder{InstanceID: r.InstanceID, KeyID: r.KeyID, Key: r.Key, BaseURL: r.BaseURL, UpdatedAt: r.UpdatedAt})
 	}
 	return out, nil
 }

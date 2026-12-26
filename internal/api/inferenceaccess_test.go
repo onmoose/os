@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -492,4 +493,86 @@ func TestAppConfigShowsTheMooseBindingAndItsError(t *testing.T) {
 	if b.Message != "" || b.Code != "" || b.OpensAt != "" {
 		t.Fatalf("a window that has opened still shows: %+v", b)
 	}
+}
+
+// putAntlerModels saves the app's Antler binding again with the given models
+// and returns the answer.
+func (h *harness) putAntlerModels(id string, models map[string][]string) (int, []byte) {
+	h.t.Helper()
+	return h.doRaw("PUT", "/api/v1/apps/"+id+"/config", map[string]any{
+		"ai_bindings": []map[string]any{{"slot": "ai.openai_compatible", "account_id": store.BoxAIAccountID, "models": models}},
+	})
+}
+
+func (h *harness) wantAntlerModels(id string, want ...string) {
+	h.t.Helper()
+	if v := h.storedValues(id); v["CUSTOM_MODELS"] != strings.Join(want, ";") || v["CUSTOM_API_KEY"] != "msk_live" {
+		h.t.Fatalf("values = %v, want models %v and the key kept", v, want)
+	}
+	bs, _ := h.st.ListInstanceAIBindings(id)
+	if len(bs) != 1 || !slices.Equal(bs[0].Models["models.chat"], want) {
+		h.t.Fatalf("bindings = %+v, want models %v", bs, want)
+	}
+}
+
+// A changed model on a binding the app already has is saved, on a box that is
+// not billed too. The harness has no key service in the lifecycle, so a save
+// that asked for a key would fail.
+func TestSaveAppliesAChangedModelToTheExistingAntlerBinding(t *testing.T) {
+	const listed = `{"id":"moose","name":"Antler","defaults":{"chat":"moose-medium"},
+		"models":[{"id":"moose-medium","name":"M","types":["chat"]},{"id":"moose-large","name":"L","types":["chat"]}]}`
+	for name, harnessFor := range map[string]func(t *testing.T) (*harness, *fakeInference){
+		"entry available":   func(t *testing.T) (*harness, *fakeInference) { return mooseAntlerHarness(t, listed) },
+		"entry unavailable": mooseHarness,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, f := harnessFor(t)
+			admin := h.setupAdmin("alice", "pass1")
+			h.seedMooseApp("i_ai", admin.ID)
+			f.mu.Lock()
+			f.sub = inference.SubscriptionState{ReadAt: time.Now(), Answer: &inference.Subscription{Billed: false}}
+			f.mu.Unlock()
+			save := func(models map[string][]string) {
+				t.Helper()
+				code, raw := h.putAntlerModels("i_ai", models)
+				if code != http.StatusOK {
+					t.Fatalf("save = %d %s", code, raw)
+				}
+				if job := awaitJob(t, h.apiSrv, decodeRaw[Job](t, raw).ID); job.Status != "completed" {
+					t.Fatalf("job = %s %+v", job.Status, job.Error)
+				}
+			}
+			before := h.storedValues("i_ai")
+			save(map[string][]string{"models.chat": {"moose-medium"}})
+			h.wantAntlerModels("i_ai", "moose-medium")
+			if got := h.storedValues("i_ai"); !maps.Equal(got, before) {
+				t.Fatalf("an unchanged re-send changed %v to %v", before, got)
+			}
+			save(map[string][]string{"models.chat": {" moose-large ", "moose-medium"}})
+			h.wantAntlerModels("i_ai", "moose-large", "moose-medium")
+			// A setting the request does not name keeps its models.
+			save(nil)
+			h.wantAntlerModels("i_ai", "moose-large", "moose-medium")
+		})
+	}
+}
+
+func TestSaveRefusesAnInvalidModelOnTheExistingAntlerBinding(t *testing.T) {
+	h, _ := mooseHarness(t)
+	admin := h.setupAdmin("alice", "pass1")
+	h.seedMooseApp("i_ai", admin.ID)
+	for name, models := range map[string]map[string][]string{
+		"unknown setting":   {"model.chat": {"a"}},
+		"empty id":          {"models.chat": {"a", " "}},
+		"control character": {"models.chat": {"a\nb"}},
+		"duplicate":         {"models.chat": {"a", "a"}},
+		"separator":         {"models.chat": {"a;b"}},
+		"none":              {"models.chat": {}},
+		"two for one":       {"model.embedding": {"a", "b"}},
+	} {
+		if code, raw := h.putAntlerModels("i_ai", models); code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: save = %d %s", name, code, raw)
+		}
+	}
+	h.wantAntlerModels("i_ai", "moose-medium")
 }

@@ -410,7 +410,7 @@ func TestSetInstanceConfigAndAIBindings(t *testing.T) {
 	cfg := []InstanceConfig{{AppEnv: "ANTHROPIC_API_KEY", Value: "sk-2", Secret: true}}
 	if err := s.SetInstanceConfigAndAIBindings("a", cfg, []string{"ai.anthropic"},
 		[]AIBinding{{Slot: "ai.anthropic", AccountID: "ai_2", Models: map[string][]string{"model.chat": {"m"}}, Envs: []string{"ANTHROPIC_API_KEY"}}},
-		[]AIBinding{{Slot: "ai.openai", AccountID: "ai_1"}}); err != nil {
+		[]AIBinding{{Slot: "ai.openai", AccountID: "ai_1"}}, nil); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 	if got := configMap(t, s, "a"); len(got) != 1 || got["ANTHROPIC_API_KEY"] != "sk-2" {
@@ -426,7 +426,7 @@ func TestSetInstanceConfigAndAIBindings(t *testing.T) {
 
 	// A kept binding that changed since it was read refuses the write.
 	if err := s.SetInstanceConfigAndAIBindings("a", []InstanceConfig{{AppEnv: "X", Value: "x"}}, nil, nil,
-		[]AIBinding{{Slot: "ai.openai", AccountID: "ai_2"}}); !errors.Is(err, ErrBindingGone) {
+		[]AIBinding{{Slot: "ai.openai", AccountID: "ai_2"}}, nil); !errors.Is(err, ErrBindingGone) {
 		t.Fatalf("stale keep: got %v, want ErrBindingGone", err)
 	}
 	if got := configMap(t, s, "a"); got["X"] != "" {
@@ -434,7 +434,7 @@ func TestSetInstanceConfigAndAIBindings(t *testing.T) {
 	}
 
 	// A cleared slot is listed with no new binding.
-	if err := s.SetInstanceConfigAndAIBindings("a", nil, []string{"ai.openai"}, nil, nil); err != nil {
+	if err := s.SetInstanceConfigAndAIBindings("a", nil, []string{"ai.openai"}, nil, nil, nil); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
 	if got, _ := s.ListInstanceAIBindings("a"); len(got) != 1 || got[0].Slot != "ai.anthropic" {
@@ -443,7 +443,7 @@ func TestSetInstanceConfigAndAIBindings(t *testing.T) {
 
 	// A missing account rolls back the values too.
 	if err := s.SetInstanceConfigAndAIBindings("a", []InstanceConfig{{AppEnv: "NEW", Value: "y"}},
-		[]string{"ai.anthropic"}, []AIBinding{{Slot: "ai.anthropic", AccountID: "ai_ghost"}}, nil); !errors.Is(err, ErrBindingGone) {
+		[]string{"ai.anthropic"}, []AIBinding{{Slot: "ai.anthropic", AccountID: "ai_ghost"}}, nil, nil); !errors.Is(err, ErrBindingGone) {
 		t.Fatalf("binding to a missing account: got %v, want ErrBindingGone", err)
 	}
 	if got := configMap(t, s, "a"); len(got) != 0 {
@@ -611,7 +611,7 @@ func TestApplyAISlotValues(t *testing.T) {
 		{Slot: "ai.anthropic", Envs: []string{"ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"}, Values: []InstanceConfig{{AppEnv: "ANTHROPIC_API_KEY", Value: "new", Secret: true}}},
 		{Slot: "ai.openai", Envs: []string{"OPENAI_API_KEY"}, Values: []InstanceConfig{{AppEnv: "OPENAI_API_KEY", Value: "not-mine"}}},
 	}
-	n, err := s.ApplyAISlotValues("a", "ai_1", writes)
+	n, err := s.ApplyAISlotValues("a", "ai_1", writes, nil)
 	if err != nil || n != 1 {
 		t.Fatalf("applied = %d (%v); want 1", n, err)
 	}
@@ -626,7 +626,7 @@ func TestApplyAISlotValues(t *testing.T) {
 	if err := s.DeleteAIAccount("ai_1", mailOwner); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.ApplyAISlotValues("a", "ai_1", writes[:1]); err != nil || n != 0 {
+	if n, err := s.ApplyAISlotValues("a", "ai_1", writes[:1], nil); err != nil || n != 0 {
 		t.Fatalf("applied after delete = %d (%v); want 0", n, err)
 	}
 	if got := configMap(t, s, "a"); got["ANTHROPIC_API_KEY"] != "new" {
