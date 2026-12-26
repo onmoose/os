@@ -28,7 +28,7 @@ Mechanically, a personal instance is exactly the Tier-3 shape already locked in 
 | **Admin** | Yes | The dashboard installs a personal instance owned by the admin; it offers no household choice. The brain's API still accepts a household (shared, admin-owned) install from an admin. |
 | **Member** | Yes | Always a **personal** instance, owned by that member. Members cannot create household instances. |
 
-An app whose manifest sets `personal_only` (`APP_MANIFEST.md` # B, #660) is always a personal instance, for an admin too: and the brain refuses a household one.
+An app whose manifest sets `personal_only` (`APP_MANIFEST.md` # B, #660) is always a personal instance, for an admin too, and the brain refuses a household one.
 
 A member installing an app binds *their own* user folders into *their own* instance — which is why per-user instances **resolve** the "files are first-class" tension rather than create it. A single shared Immich would have to read every user's `~/Photos`, violating the per-user `0750` isolation in `STORAGE.md`. A personal Immich reads only its owner's `~/Photos`. Owner-scoping and per-user folders fit each other.
 

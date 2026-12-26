@@ -672,7 +672,15 @@ const saveConfig = useMutation({
 
         <template v-if="canControl">
           <template v-if="confirmingUninstall">
-            <span class="text-sm text-muted-foreground">Uninstall {{ app.name }}? This deletes its data.</span>
+            <!-- The screen does not say elsewhere that an app is shared, so the confirm must. -->
+            <span class="text-sm text-muted-foreground">
+              Uninstall {{ app.name }}?
+              {{
+                app.scope === "household"
+                  ? "It is shared: this removes it for everyone on this box and deletes its data."
+                  : "This deletes its data."
+              }}
+            </span>
             <Button
               variant="danger"
              
