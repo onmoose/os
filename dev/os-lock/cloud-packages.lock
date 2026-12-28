@@ -4,6 +4,7 @@
 # The build fails when it resolves to a different list (BUILD.md # 1b # The OS
 # package lock). One package per line: name version architecture.
 adduser 3.152 all
+apparmor 4.1.0-1 amd64
 base-files 13.8+deb13u8 amd64
 base-passwd 3.6.7 amd64
 bash 5.2.37-2+b10 amd64

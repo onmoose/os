@@ -42,8 +42,7 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17, and the order of the work on 2026-12-28 (`DECISIONS.md`, `APP_HOSTING.md` # The order of the work). What still blocks the first slice:
 
-- **The last check of the build sandbox,** on the hosted OS image in `CI / Cloud image`. The local part is done (`docs/dev/spikes/build-sandbox.md`): rootless BuildKit works under the remap with a tight seccomp profile, and gVisor is not in the first version.
-- **AppArmor on the hosted image.** The image does not have the `apparmor` package, so containers very likely run with no AppArmor profile, for apps as well as for the builder. Check it on a booted box, then decide whether to add the package.
+- **The last check of the build sandbox,** on the hosted OS image in `CI / Cloud image`. The local part is done (`docs/dev/spikes/build-sandbox.md`): rootless BuildKit works under the remap with a tight seccomp profile, and gVisor is not in the first version. The local part ran with no AppArmor, so this check also finds the AppArmor profile the builder needs.
 - **The app domain.** It is bought with the product's new name, and the feature does not ship before then. It does not block building or testing.
 - **What the build must define before slice 1:**
   - who clones a repo (BuildKit's own git context, a one-shot git container, or `git` in the brain image);

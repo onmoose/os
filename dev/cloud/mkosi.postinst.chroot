@@ -221,6 +221,12 @@ chmod 0755 /usr/local/bin/moose-seed-materialize.sh 2>/dev/null || true
 # blocks sysinit (the empty machine-id is not enough to suppress it alone).
 systemctl --root=/ mask systemd-firstboot.service >/dev/null 2>&1 || true
 
+# The apparmor package is here for apparmor_parser only (mkosi.conf). Docker
+# loads its own profile when it starts. apparmor.service would also load the
+# package's profiles for runc, unix_chkpwd and desktop programs, which nothing
+# here needs.
+systemctl --root=/ mask apparmor.service >/dev/null
+
 # ---------------------------------------------------------------------------
 # The A/B layout (#561, BUILD.md # 1b). The image carries the ESP, the BIOS boot
 # partition and slot A; slot B and the state partition come at first boot.
