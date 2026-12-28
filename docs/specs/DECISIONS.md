@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-28 — App hosting: one build path, every built app on its own domain, no VM per build (#688)
+
+**Previously:** the order of the first slices was open, with a static folder that needs no build as one option. An Only me app could start on the box's own domain, and only Public waited for the app domain. **Publish** was in Files. The spec said control-plane images are pinned by digest today.
+**Now:** (1) The `Dockerfile` path comes first and is the only path; a static site is a small `Dockerfile`. (2) Every built app is on the app domain from its first deploy, Only me too. Store apps stay on the box's domain. (3) The feature is built and tested now, but does not ship before the product's rename, when the domains are bought. (4) Builds stay on the user's box. A throwaway VM for each build was looked at and turned down. gVisor is optional. (5) Control-plane images must start by digest or image ID, and names are taken out of a built image's tar before it is loaded, both before the first build ships. (6) A GitHub token covers one repo and is read-only. (7) Publishing takes a copy of the folder, and **Publish a folder** is in Settings → Installed apps. (8) We attack the builder ourselves before launch.
+**Why:** (1) The `Dockerfile` path covers static folders too, and the domain holds the launch back anyway, so a second path would not ship sooner. (2) A URL that does not change when an app becomes public, and no app code on the dashboard's domain. (4) We read Railway's report on its October 2026 incident: a build escaped, read a credential on the build machine, and that credential opened systems that held other customers' secrets. Railway's builds from different customers shared a VM, and it now uses a VM per build. A moose box is one VM per user, so an escape should stay on that user's box, and a build service on the control-plane side is too much work for what it adds. (5) A hosted box starts Caddy, and a new box also the brain and the UI, by a local tag, and `docker load` could move it. (7) Half-finished work never goes live, and no control on screen links to Files.
+**Affected docs:** `APP_HOSTING.md`, `NEXT.md` # App hosting from a repo.
+
 ## 2026-12-28 — The custom app link is in Settings, not in the Store
 
 **Previously:** The admin-only link to the custom app form was at the bottom of the Store (2026-06-02).
