@@ -5,9 +5,10 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CASE="$(cat "$HERE/case")"
-# A case can carry a variant: `umami-swap` gives the builder swap, `umami-8gb` runs
-# on the next box size. The builder gets 2 GB, or half the box's memory when that
-# is more; swap is extra.
+# A case can carry a variant. `umami-soft` is the setup the spec names: a soft
+# limit, a hard one 1 GB above it, and swap. `umami-swap` is a hard limit with
+# swap, `umami-8gb` a hard limit on the next box size, and no variant a hard limit
+# alone. The limit is half the box's memory.
 VARIANT=""; case "$CASE" in *-swap|*-8gb|*-soft) VARIANT="${CASE##*-}"; CASE="${CASE%-*}" ;; esac
 LIMIT=2048; [ "$VARIANT" = 8gb ] && LIMIT=4096
 SWAP=0; case "$VARIANT" in swap|soft) SWAP=4096 ;; esac

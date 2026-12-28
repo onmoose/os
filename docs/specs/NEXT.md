@@ -42,15 +42,14 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17, and the order of the work on 2026-12-28 (`DECISIONS.md`, `APP_HOSTING.md` # The order of the work). What still blocks the first slice:
 
-- **The last check of the build sandbox,** on the hosted OS image in `CI / Cloud image`. The local part is done (`docs/dev/spikes/build-sandbox.md`): rootless BuildKit works under the remap with a tight seccomp profile, and gVisor is not in the first version. The local part ran with no AppArmor, so this check also finds the AppArmor profile the builder needs.
 - **The app domain.** It is bought with the product's new name, and the feature does not ship before then. It does not block building or testing.
 - **What the build must define before slice 1:**
-  - who clones a repo (BuildKit's own git context, a one-shot git container, or `git` in the brain image);
+  - who clones a repo: BuildKit's own git context works for a public repo (`docs/dev/spikes/build-sandbox.md`). For a private repo it would need the token inside the builder, which the spec forbids, so that case is still open;
   - how a folder source reaches the build, since the brain does not mount `/home` (a host-agent copy op, or a read-only bind with the #604 risk);
   - where build folders and the cache live on disk;
   - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
   - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
-  - the userns tier of a built app: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
+  - the userns tier of a built app. On the hosted image, apps whose image sets no `USER`, or a `USER` of its own, ran in the strict sandbox, but nginx, which many static sites use, needs the caps tier. moose must choose the tier by itself. Also: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
   - whether the health wait probes the port of an app with no `HEALTHCHECK`;
   - a built app's scope, `manifest_id` and slug when two repos share a name;
   - the `moose.yml` schema: its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows;

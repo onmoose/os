@@ -27,14 +27,13 @@ env:
   IMAGE_RUN: ${{ inputs.image_run || '52396435188' }}
 jobs:
   sandbox:
-    name: ${{ matrix.case }} (${{ matrix.try }})
+    name: ${{ matrix.case }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        case: [umami-swap, umami-soft, excalidraw-soft]
-        try: [1, 2, 3]
+        case: [probe, gatus-soft, changedetection-soft, umami-soft, excalidraw-soft]
     steps:
       - uses: actions/checkout@v5
         with:
