@@ -5,6 +5,12 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CASE="$(cat "$HERE/case")"
+# A case can carry a variant: `umami-swap` gives the builder swap, `umami-8gb` runs
+# on the next box size. The builder gets 2 GB, or half the box's memory when that
+# is more; swap is extra.
+VARIANT=""; case "$CASE" in *-swap|*-8gb) VARIANT="${CASE##*-}"; CASE="${CASE%-*}" ;; esac
+LIMIT=2048; [ "$VARIANT" = 8gb ] && LIMIT=4096
+SWAP=0; [ "$VARIANT" = swap ] && SWAP=4096
 W=/var/lib/moose/build-sandbox
 BK=moby/buildkit:v0.35.2-rootless
 say() { echo "SANDBOX: $*"; }
@@ -14,7 +20,7 @@ expect() { # NAME WANT GOT
     if [ "$2" = "$3" ]; then say "ok   $1: $3"; else say "BAD  $1: got '$3', want '$2'"; bad="$bad [$1]"; fi
 }
 
-say "case=$CASE kernel=$(uname -r) mem=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)MB cpus=$(nproc)"
+say "case=$CASE variant=${VARIANT:-none} builder=${LIMIT}MB+${SWAP}MB swap kernel=$(uname -r) mem=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)MB cpus=$(nproc)"
 for _ in $(seq 240); do [ "$(docker inspect -f '{{.State.Running}}' moose-ui 2>/dev/null)" = true ] && break; sleep 1; done
 expect "control plane is up next to the builder" true "$(docker inspect -f '{{.State.Running}}' moose-ui 2>&1)"
 
@@ -29,16 +35,21 @@ apparmor_parser -r --skip-cache "$HERE/moose-builder.apparmor" || done_ "FAIL: t
 docker network create --opt com.docker.network.bridge.name=mbuild moose-build >/dev/null || done_ "FAIL: no builder network"
 nft -f "$HERE/firewall.nft" || done_ "FAIL: the firewall does not load"
 for _ in 1 2 3; do docker pull -q "$BK" >/dev/null && break; sleep 5; done
+if [ "$SWAP" -gt 0 ]; then
+    fallocate -l "${SWAP}M" "$W/swap" && chmod 600 "$W/swap" && mkswap "$W/swap" >/dev/null && swapon "$W/swap" || done_ "FAIL: no swap"
+fi
+UI_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' moose-ui | awk '{print $1}')"
 say "disk free: $(df -h --output=avail /var/lib/moose | tail -1)"
 
 # build NAME AA_PROFILE SUBID CTX [buildctl args]: one build in a fresh builder.
-# CTX is a git URL, or a folder on the box. Sets RC, SECS and PEAK (MB).
+# CTX is a git URL, or a folder on the box. Sets RC, SECS and PEAK (MB): the most
+# memory the build itself held, without the page cache, which the kernel gives back.
 build() {
-    local n="$1" aa="$2" sub="$3" ctx="$4" t0 cid cg p; shift 4
+    local n="$1" aa="$2" sub="$3" ctx="$4" t0 cid cg p m0 m st; shift 4
     local src=(--opt "context=$ctx") mnt=()
     case "$ctx" in /*) src=(--local context=/ctx --local dockerfile=/ctx); mnt=(-v "$ctx:/ctx:ro") ;; esac
-    t0=$(date +%s); PEAK=0
-    cid="$(docker run -d --name "b-$n" --network moose-build -m 2g --memory-swap 2g --cpu-shares 256 --pids-limit 4096 \
+    t0=$(date +%s); PEAK=0; SWPEAK=0; SLOW=0; MISSED=0; ASKED=0
+    cid="$(docker run -d --name "b-$n" --network moose-build -m "${LIMIT}m" --memory-swap "$((LIMIT+SWAP))m" --cpu-shares 256 --pids-limit 4096 \
         --cap-drop ALL --cap-add SETUID --cap-add SETGID \
         --security-opt "seccomp=$HERE/seccomp.json" --security-opt "apparmor=$aa" \
         -v "$sub:/etc/subuid:ro" -v "$sub:/etc/subgid:ro" "${mnt[@]}" \
@@ -46,9 +57,13 @@ build() {
         -e BUILDKITD_FLAGS=--oci-worker-no-process-sandbox \
         --entrypoint buildctl-daemonless.sh "$BK" \
         build --progress=plain --frontend dockerfile.v0 "${src[@]}" "$@")"
-    cg="/sys/fs/cgroup/system.slice/docker-$cid.scope/memory.peak"
+    cg="/sys/fs/cgroup/system.slice/docker-$cid.scope/memory.stat"
     while [ "$(docker inspect -f '{{.State.Running}}' "b-$n" 2>/dev/null)" = true ]; do
-        p="$(cat "$cg" 2>/dev/null || echo 0)"; p=$((p/1048576)); [ "$p" -gt "$PEAK" ] && PEAK=$p
+        p="$(awk '$1=="anon"{print int($2/1048576)}' "$cg" 2>/dev/null)"; p="${p:-0}"; [ "$p" -gt "$PEAK" ] && PEAK=$p
+        p="$(cat "${cg%memory.stat}memory.swap.current" 2>/dev/null || echo 0)"; p=$((p/1048576)); [ "$p" -gt "$SWPEAK" ] && SWPEAK=$p
+        # How the rest of the box feels it: the dashboard's own answer time.
+        m0=$(date +%s%N); st="$(http "$UI_IP" 80 /)"; m=$(( ($(date +%s%N)-m0)/1000000 )); ASKED=$((ASKED+1))
+        case "$st" in *" 200"*) [ "$m" -gt "$SLOW" ] && SLOW=$m ;; *) MISSED=$((MISSED+1)) ;; esac
         [ $(( $(date +%s) - t0 )) -gt 1200 ] && docker kill "b-$n" >/dev/null
         sleep 1
     done
@@ -122,14 +137,15 @@ P
 else
     PORT="" ENVS=() DB=""
     case "$CASE" in
-        excalidraw) SRC=https://github.com/excalidraw/excalidraw.git#v0.18.1; PORT=80; URLP=/ ;;
+        excalidraw) SRC=https://github.com/excalidraw/excalidraw.git#65d0ecd9010eb5aaba3e504ca7c5bf851e36489e; PORT=80; URLP=/ ;;
         umami) SRC=https://github.com/umami-software/umami.git#v3.5.1; PORT=3000; URLP=/api/heartbeat; DB=1; ENVS=(-e DATABASE_URL=postgresql://umami:umami@db:5432/umami -e APP_SECRET=test) ;;
         gatus) SRC=https://github.com/TwiN/gatus.git#v5.38.0; PORT=8080; URLP=/health ;;
         changedetection) SRC=https://github.com/dgtlmoon/changedetection.io.git#0.71.5; PORT=5000; URLP=/ ;;
         *) done_ "FAIL: unknown case $CASE" ;;
     esac
     build "$CASE" moose-builder "$W/subid" "$SRC" --output type=docker,dest=/out/app.tar
-    say "build $CASE: rc=$RC oom=$OOM time=${SECS}s memory peak=${PEAK}MB of 2048MB, builder disk=$(df -m --output=used "$W/state" | tail -1 | tr -d ' ')MB, image tar=$(du -m "$W/out/app.tar" 2>/dev/null | cut -f1)MB"
+    say "build $CASE: rc=$RC oom=$OOM time=${SECS}s memory peak=${PEAK}MB of ${LIMIT}MB, swap peak=${SWPEAK}MB, builder disk=$(df -m --output=used "$W/state" | tail -1 | tr -d ' ')MB, image tar=$(du -m "$W/out/app.tar" 2>/dev/null | cut -f1)MB"
+    say "the dashboard during the build: slowest answer ${SLOW}ms, no answer $MISSED of $ASKED times"
     expect "$CASE builds from its git URL" 0 "$RC"
     if [ "$RC" != 0 ]; then tail_log "$CASE" 40; done_ "FAIL:$bad"; fi
     # The same build again: what the kept cache gives a redeploy.
