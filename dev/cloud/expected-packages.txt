@@ -57,6 +57,7 @@
 #
 # --- package set (filled from the first green CI build) ---
 adduser
+apparmor
 base-files
 base-passwd
 bash

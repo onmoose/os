@@ -1611,6 +1611,11 @@ access)
     echo "seen-by-the-app" > "$sub_dir/host-marker.txt"
     [ "$(docker exec "$sub_c" cat /moose/documents/host-marker.txt 2>&1)" = seen-by-the-app ] \
         || fail "folders: the app does not see $sub_dir/host-marker.txt through its pin: $(docker exec "$sub_c" ls -la /moose/documents 2>&1 | tr '\n' ' ')"
+    # An app runs under Docker's AppArmor profile too, not only the control plane
+    # (step 5e, #688).
+    aa="$(aa_profile_of "$sub_c")"
+    [ "$aa" = "docker-default (enforce)" ] || fail "apparmor: app container $sub_c runs under '${aa:-<none>}', want docker-default (enforce)"
+    echo "cloud-assertions: apparmor: app container $sub_c runs under '$aa'"
     rm -f "$sub_dir/host-marker.txt"
     echo "cloud-assertions: the pin $sub_src is a host mount, and the app reads a file the host put in $sub_dir"
 
