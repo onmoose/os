@@ -631,6 +631,19 @@ for c in moose-caddy moose-ui; do
 done
 echo "cloud-assertions: userns-remap on (moose-remap:${remap_base}:65536, SUB_UID_COUNT 0); proxy + brain in the host userns (host uid 0), caddy + moose-ui remapped (host uid ${remap_base})"
 
+# --- 5e. every container runs under Docker's default AppArmor profile (#688,
+# THREAT_MODEL.md # Container escape). Read from the running process, because
+# docker info lists name=apparmor even when apparmor_parser is missing and every
+# container runs unconfined.
+aa_profile_of() { tr -d '\0' < "/proc/$(docker inspect -f '{{.State.Pid}}' "$1" 2>/dev/null)/attr/current" 2>/dev/null; }
+aa_bad=""
+for c in moose-docker-proxy moose-brain moose-caddy moose-ui; do
+    aa="$(aa_profile_of "$c")"
+    echo "cloud-assertions: apparmor: $c runs under '${aa:-<none>}'"
+    [ "$aa" = "docker-default (enforce)" ] || aa_bad="$aa_bad $c"
+done
+[ -z "$aa_bad" ] || fail "containers not under docker-default (enforce):$aa_bad"
+
 # --- 6. proxy boundary: the brain reaches Docker only through the socket-proxy,
 # never the raw socket (CONTROL_PLANE.md # Docker socket exposure).
 brain_sock="$(docker inspect moose-brain --format '{{range .Mounts}}{{println .Source}}{{end}}' 2>/dev/null | grep -c 'docker.sock' || true)"
