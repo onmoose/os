@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [probe, excalidraw, gatus, changedetection, umami, umami-swap, umami-8gb]
+        case: [probe, gatus, changedetection, umami-swap, excalidraw-swap]
     steps:
       - uses: actions/checkout@v5
         with:
