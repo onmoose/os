@@ -8,9 +8,9 @@ CASE="$(cat "$HERE/case")"
 # A case can carry a variant: `umami-swap` gives the builder swap, `umami-8gb` runs
 # on the next box size. The builder gets 2 GB, or half the box's memory when that
 # is more; swap is extra.
-VARIANT=""; case "$CASE" in *-swap|*-8gb) VARIANT="${CASE##*-}"; CASE="${CASE%-*}" ;; esac
+VARIANT=""; case "$CASE" in *-swap|*-8gb|*-soft) VARIANT="${CASE##*-}"; CASE="${CASE%-*}" ;; esac
 LIMIT=2048; [ "$VARIANT" = 8gb ] && LIMIT=4096
-SWAP=0; [ "$VARIANT" = swap ] && SWAP=4096
+SWAP=0; case "$VARIANT" in swap|soft) SWAP=4096 ;; esac
 W=/var/lib/moose/build-sandbox
 BK=moby/buildkit:v0.35.2-rootless
 say() { echo "SANDBOX: $*"; }
@@ -38,6 +38,16 @@ for _ in 1 2 3; do docker pull -q "$BK" >/dev/null && break; sleep 5; done
 if [ "$SWAP" -gt 0 ]; then
     fallocate -l "${SWAP}M" "$W/swap" && chmod 600 "$W/swap" && mkswap "$W/swap" >/dev/null && swapon "$W/swap" || done_ "FAIL: no swap"
 fi
+# The soft variant puts the builder in a slice of its own. Above MemoryHigh the
+# kernel slows the build down and moves memory to swap; a hard limit alone can
+# kill it while most of the swap is still free.
+MEMARGS=(-m "${LIMIT}m" --memory-swap "$((LIMIT+SWAP))m"); CGDIR=/sys/fs/cgroup/system.slice
+if [ "$VARIANT" = soft ]; then
+    printf '[Slice]\nMemoryHigh=%sM\nMemoryMax=%sM\nMemorySwapMax=%sM\n' "$LIMIT" "$((LIMIT+1024))" "$SWAP" > /run/systemd/system/moosebuild.slice
+    systemctl daemon-reload && systemctl start moosebuild.slice || done_ "FAIL: no builder slice"
+    MEMARGS=(--cgroup-parent moosebuild.slice); CGDIR=/sys/fs/cgroup/moosebuild.slice
+    say "slice: high=$(cat $CGDIR/memory.high) max=$(cat $CGDIR/memory.max) swap=$(cat $CGDIR/memory.swap.max)"
+fi
 UI_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' moose-ui | awk '{print $1}')"
 say "disk free: $(df -h --output=avail /var/lib/moose | tail -1)"
 
@@ -49,7 +59,7 @@ build() {
     local src=(--opt "context=$ctx") mnt=()
     case "$ctx" in /*) src=(--local context=/ctx --local dockerfile=/ctx); mnt=(-v "$ctx:/ctx:ro") ;; esac
     t0=$(date +%s); PEAK=0; SWPEAK=0; SLOW=0; MISSED=0; ASKED=0
-    cid="$(docker run -d --name "b-$n" --network moose-build -m "${LIMIT}m" --memory-swap "$((LIMIT+SWAP))m" --cpu-shares 256 --pids-limit 4096 \
+    cid="$(docker run -d --name "b-$n" --network moose-build "${MEMARGS[@]}" --cpu-shares 256 --pids-limit 4096 \
         --cap-drop ALL --cap-add SETUID --cap-add SETGID \
         --security-opt "seccomp=$HERE/seccomp.json" --security-opt "apparmor=$aa" \
         -v "$sub:/etc/subuid:ro" -v "$sub:/etc/subgid:ro" "${mnt[@]}" \
@@ -57,7 +67,7 @@ build() {
         -e BUILDKITD_FLAGS=--oci-worker-no-process-sandbox \
         --entrypoint buildctl-daemonless.sh "$BK" \
         build --progress=plain --frontend dockerfile.v0 "${src[@]}" "$@")"
-    cg="/sys/fs/cgroup/system.slice/docker-$cid.scope/memory.stat"
+    cg="$CGDIR/docker-$cid.scope/memory.stat"
     while [ "$(docker inspect -f '{{.State.Running}}' "b-$n" 2>/dev/null)" = true ]; do
         p="$(awk '$1=="anon"{print int($2/1048576)}' "$cg" 2>/dev/null)"; p="${p:-0}"; [ "$p" -gt "$PEAK" ] && PEAK=$p
         p="$(cat "${cg%memory.stat}memory.swap.current" 2>/dev/null || echo 0)"; p=$((p/1048576)); [ "$p" -gt "$SWPEAK" ] && SWPEAK=$p
@@ -147,7 +157,9 @@ else
     say "build $CASE: rc=$RC oom=$OOM time=${SECS}s memory peak=${PEAK}MB of ${LIMIT}MB, swap peak=${SWPEAK}MB, builder disk=$(df -m --output=used "$W/state" | tail -1 | tr -d ' ')MB, image tar=$(du -m "$W/out/app.tar" 2>/dev/null | cut -f1)MB"
     say "the dashboard during the build: slowest answer ${SLOW}ms, no answer $MISSED of $ASKED times"
     expect "$CASE builds from its git URL" 0 "$RC"
-    if [ "$RC" != 0 ]; then tail_log "$CASE" 40; done_ "FAIL:$bad"; fi
+    if [ "$RC" != 0 ]; then
+        journalctl -k -b --no-pager | grep -E 'oom-kill:|Killed process|memory: usage|swap: usage' | tail -8 | cut -c1-260 | sed 's/^/SANDBOX:   kernel: /'
+        tail_log "$CASE" 12; done_ "FAIL:$bad"; fi
     # The same build again: what the kept cache gives a redeploy.
     build again moose-builder "$W/subid" "$SRC" --output type=docker,dest=/out/again.tar
     say "build $CASE again with the kept cache: rc=$RC time=${SECS}s"
