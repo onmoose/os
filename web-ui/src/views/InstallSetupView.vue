@@ -97,6 +97,7 @@ import {
   tileOf,
   unavailableText,
   usableAccounts,
+  accountPickedFirst,
   withNeedChoice,
   type AINeed,
   type Draft,
@@ -338,8 +339,12 @@ function tileOfId(accountId: string): AIProvider | undefined {
   return a && tileOf(a, providers.value);
 }
 
+// antlerPlan says whether the box has an Antler plan now. The account outlives
+// the plan, so the account alone does not say it.
+const antlerPlan = computed(() => !!moose.value?.plan_name);
+
 function usableFor(need: AINeed) {
-  return usableAccounts(need, configFields.value, providers.value, accounts.value);
+  return usableAccounts(need, configFields.value, providers.value, accounts.value, antlerPlan.value);
 }
 
 // aiMode is what an AI page shows: the usable keys, or, with none, for an
@@ -543,11 +548,12 @@ watch(
     }
     const ai = aiPage.value;
     if (ai) {
-      // The key list opens on the need's current key, else the newest usable
-      // one (INSTALL_STEPS.md # Build rules, rule 3).
+      // The key list opens on the need's current key, else on Antler while the
+      // box has a plan for it, else on the newest usable one (INSTALL_STEPS.md
+      // # Build rules, rule 3).
       const current = ai.need.slots.map((sl) => aiChoices.value[sl.id]).find(Boolean);
       pageAccount.value =
-        current?.accountId ?? (declined.value.includes(ai.need.step) ? "" : (usableFor(ai.need)[0]?.id ?? ""));
+        current?.accountId ?? (declined.value.includes(ai.need.step) ? "" : (accountPickedFirst(usableFor(ai.need), antlerPlan.value)?.id ?? ""));
       const tiles = needTiles(ai.need, providers.value);
       pageService.value = aiService.value[ai.need.step] ?? current?.provider ?? "";
       if (!tiles.some((t) => t.id === pageService.value)) pageService.value = "";
