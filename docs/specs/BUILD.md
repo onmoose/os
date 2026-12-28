@@ -54,6 +54,7 @@ Minimum to be a moose box:
 
 - `systemd`, `systemd-cryptenroll`, `cryptsetup` — boot, encryption, TPM auto-unlock (`STORAGE.md`).
 - `docker-ce` (or `docker.io` from Debian; see below) — runtime for everything.
+- `apparmor`: only for `apparmor_parser`, which Docker needs to load its default AppArmor profile. `docker-ce` only recommends the package, and the image installs no recommended packages, so it is listed by name (#688). Without it every container runs unconfined, and `docker info` still lists AppArmor. The package's own `apparmor.service` is masked, because its profiles are for `runc`, `unix_chkpwd` and desktop programs. In the hosted image today; the appliance image must list it too.
 - `avahi-daemon` — mDNS publishing for `*.local` app hostnames and SMB service discovery (`_smb._tcp`).
 - `caddy` — only if we ship it on host; if it runs as a container under the brain (per `CONTROL_PLANE.md`), skip on host.
 - `moose-host-agent` — baked into the OS image (# 4).
