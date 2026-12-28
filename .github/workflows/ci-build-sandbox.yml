@@ -1,0 +1,55 @@
+# The build sandbox for user apps, on the hosted OS image (#688,
+# docs/specs/APP_HOSTING.md # The build sandbox). Boots an image that the
+# "CI / Cloud image" workflow already built, and builds real open source apps
+# from their git URLs in it. It publishes nothing and needs no secret.
+#
+# It runs on a push to the app hosting branch that touches the sandbox files. A
+# workflow can only be started by hand once it is on the default branch.
+name: CI / Build sandbox
+on:
+  push:
+    branches: [feat/688-app-hosting]
+    paths: ["dev/cloud/build-sandbox/**", ".github/workflows/ci-build-sandbox.yml"]
+  workflow_dispatch:
+    inputs:
+      image_run:
+        description: "Run id of the CI / Cloud image run whose image to boot"
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: build-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # The image artifact is kept for 3 days. When it is gone, run "CI / Cloud
+  # image" with publish=false and put that run's id here.
+  IMAGE_RUN: ${{ inputs.image_run || '52396435188' }}
+jobs:
+  sandbox:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [probe, excalidraw, umami, gatus, changedetection]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-image-boot-qcow2
+          path: image
+          run-id: ${{ env.IMAGE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils >/dev/null
+          df -h / | tail -1; free -m | sed -n 2p; nproc
+      - name: Build ${{ matrix.case }} in the sandbox
+        env:
+          CASE: ${{ matrix.case }}
+        run: sudo dev/cloud/build-sandbox/run.sh image/moose-cloud-boot.qcow2 "$CASE"
