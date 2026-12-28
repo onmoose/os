@@ -233,8 +233,8 @@ So this doc isn't read as a claim about the finished product:
   `dev/os-lock/cloud-accounts.lock`, and host-agent turns sshd back on once,
   at its first start after a tidy-up, when the drop-in names an account
   (`sshaccess.EnsureOnAtStart`, gated by `/state/etc/.moose-major-tidied`). systemd
-  feeds the hardware watchdog a Hetzner VM has (ICH9 TCO), checked on every
-  boot. Not built: the OS part of the private control plane's
+  feeds the hardware watchdog of a QEMU `q35` VM (ICH9 TCO), checked on every
+  boot of the CI lane. Not built: the OS part of the private control plane's
   answer (described in `docs/progress/host-agent-os-update.md`), so no
   production box moves its OS yet, and the appliance layout (#564). **The OS
   package lock is built (#560)** for the hosted image: `dev/os-lock/` holds a

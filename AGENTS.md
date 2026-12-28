@@ -40,7 +40,7 @@ A box reads three things from services it does not run. Two come from a control 
 2. **The update target** (box → cloud, ongoing): the box asks which brain + UI to run and gets back pinned image digests (`UPDATES.md` # 8).
 3. **The catalog** (catalog service → box, ongoing): the app catalog boxes fetch, per the Catalog apps bullet above. This one is **not** the control plane. It is published and served from `onmoose/store`, on its own host and its own deploy, so a catalog edit never touches the control plane.
 
-**The seed is the only channel that carries per-box configuration, it arrives as metadata user-data, and it is written once when the VM is created.** systemd credentials over SMBIOS are a QEMU-lane thing and reach no real box. Before you write an issue that hands a box a new per-box setting, check `ENVIRONMENT.md` # Provisioning & first-boot — a change that assumed otherwise shipped, passed CI, and did nothing (#404 → #407).
+**The seed is the only channel that carries per-box configuration, and it is written once when the VM is created.** It reaches a box as one SMBIOS credential, `moose.seed`; the metadata user-data channel in the image is a fallback for clouds that have a metadata service, and no box uses it today. No other credential reaches a real box. Before you write an issue that hands a box a new per-box setting, check `ENVIRONMENT.md` # Provisioning & first-boot — a change that assumed otherwise shipped, passed CI, and did nothing (#404 → #407).
 
 ## Developing
 
