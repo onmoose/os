@@ -101,7 +101,7 @@ Everything above is the **Door-1** (store) install. **Door 2** — pasting a raw
 
 ### Where it lives
 
-Admin-only, and tucked away — not in the top bar, not in the Store browse grid. An **"Install a custom container"** affordance sits at the **bottom of the Store**, below the catalog, visible only to admins (members never see Door 2 — `DECISIONS.md` 2026-06-02). It opens a dedicated full-screen form, **not** the catalog consent dialog: the two are different shapes. A store install *elects folder sources* off a known manifest; a custom install *authors* the manifest from a paste. The calm-launcher posture holds — the non-technical primary audience never trips over a "paste YAML" box, while the tinkerer who wants it finds it where power-user affordances live.
+Admin-only, and tucked away — not in the top bar, not in the Store. A plain **"Custom app"** link sits at the **bottom of Settings → Installed apps**, below the list and left aligned, visible only to admins (members never see Door 2 — `DECISIONS.md` 2026-06-02). It shows with no apps installed too. The form's Back and Cancel links, and a finished install, lead to Installed apps. It opens a dedicated full-screen form, **not** the catalog consent dialog: the two are different shapes. A store install *elects folder sources* off a known manifest; a custom install *authors* the manifest from a paste. The calm-launcher posture holds — the non-technical primary audience never trips over a "paste YAML" box, while the tinkerer who wants it finds it where power-user affordances live.
 
 ### The form — what we ask vs. autodetect
 

@@ -11,6 +11,9 @@
 // One card, stacked-list rows (DASHBOARD.md # Settings), built on the Tailwind
 // Plus "In card with links" component. Each row: logo, name + short
 // description, a readable status, and a second line with owner/version/access.
+//
+// Door 2 (custom-container install) is an admin-only "Custom app" link under
+// the list (DASHBOARD.md # Door-2). Members never see it.
 import Card from "@/components/ui/Card.vue";
 import Heading from "@/components/ui/Heading.vue";
 import { computed } from "vue";
@@ -22,7 +25,8 @@ import { useHealth } from "@/useHealth";
 import { ChevronRight } from "lucide-vue-next";
 import AppIcon from "@/components/ui/AppIcon.vue";
 
-const { singleUserMode } = useAuth();
+const { currentUser, singleUserMode } = useAuth();
+const isAdmin = computed(() => currentUser.value?.role === "admin");
 const { activeIssues } = useHealth();
 
 const apps = useQuery({
@@ -131,5 +135,13 @@ function detailParts(app: Instance): string[] {
         </div>
       </li>
     </Card>
+
+    <RouterLink
+      v-if="isAdmin"
+      to="/store/custom"
+      class="inline-block rounded-full text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
+    >
+      Custom app
+    </RouterLink>
   </section>
 </template>

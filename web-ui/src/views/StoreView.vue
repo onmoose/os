@@ -31,14 +31,9 @@
 // A catalog with no sections gets the older landing, in three steps so it is
 // never blank: the spotlight as a banner and the category groups, then the flat
 // Featured row, then a plain "pick a category or search" line.
-//
-// Door 2 (custom-container install) is admin-only and sits as a "Custom app"
-// link at the bottom of the page, never in the browse grid (DASHBOARD.md
-// # Door-2). Members never see it.
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { PackageOpen } from "lucide-vue-next";
-import { useAuth } from "../auth";
 import {
   api,
   type CatalogEntry,
@@ -59,9 +54,6 @@ import Card from "@/components/ui/Card.vue";
 import Heading from "@/components/ui/Heading.vue";
 import Notice from "@/components/ui/Notice.vue";
 import Spinner from "@/components/ui/Spinner.vue";
-
-const { currentUser } = useAuth();
-const isAdmin = computed(() => currentUser.value?.role === "admin");
 
 // Free-text query and the active category chip ("recommended" = the landing).
 // They are exclusive: selecting a chip clears the search, so mode() resolves
@@ -407,13 +399,5 @@ function clearFilters() {
       :error="resultsError"
       @clear="clearFilters"
     />
-
-    <RouterLink
-      v-if="isAdmin"
-      to="/store/custom"
-      class="mt-10 self-center rounded-full text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-selection"
-    >
-      Custom app
-    </RouterLink>
   </div>
 </template>

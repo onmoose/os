@@ -12,7 +12,7 @@ const routes: RouteRecordRaw[] = [
   { path: "/files", name: "files", component: () => import("@/views/FilesView.vue") },
   { path: "/store", name: "store", component: () => import("@/views/StoreView.vue") },
   // Door-2 custom-container install — a dedicated full-screen form, admin-only
-  // (the view guards the role; the Store affordance is hidden from members).
+  // (the view guards the role; Installed apps hides the link from members).
   // Declared before /store/:id; Vue Router also ranks the static segment higher,
   // so "custom" never matches the app-detail param.
   { path: "/store/custom", name: "store-custom", component: () => import("@/views/CustomInstallView.vue") },

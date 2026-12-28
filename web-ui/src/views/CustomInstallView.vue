@@ -40,13 +40,13 @@ const router = useRouter();
 const qc = useQueryClient();
 const { currentUser } = useAuth();
 
-// Door 2 is admin-only. The Store hides the affordance from members, but guard
+// Door 2 is admin-only. Installed apps hides the link from members, but guard
 // the route directly too (deep-link, or a role change mid-session).
 const isAdmin = computed(() => currentUser.value?.role === "admin");
 watch(
   currentUser,
   (u) => {
-    if (u && u.role !== "admin") router.replace("/store");
+    if (u && u.role !== "admin") router.replace("/settings/apps");
   },
   { immediate: true },
 );
@@ -220,7 +220,7 @@ const install = useMutation({
   },
   onSuccess: async () => {
     await qc.invalidateQueries({ queryKey: ["apps"] });
-    router.push("/store");
+    router.push("/settings/apps");
   },
   onError: (err: unknown) => {
     // A 422 carries the brain's field-named synthesize/admission message — coach
@@ -247,7 +247,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
   <div v-if="isAdmin" class="mx-auto w-full max-w-2xl space-y-6">
     <!-- Page heading -->
     <header class="flex flex-col gap-2">
-      <BackLink to="/store">Store</BackLink>
+      <BackLink to="/settings/apps">Installed apps</BackLink>
       <Heading :level="2">Install a custom app</Heading>
       <p class="text-sm text-muted-foreground">
         Paste a <code>docker-compose.yml</code> to run an app that isn't in the catalog. It installs into the same
@@ -444,7 +444,7 @@ const submitLabel = computed(() => (install.isPending.value ? "Installing…" : 
     <!-- 4. Submit -->
     <div class="flex items-center gap-3">
       <Button size="lg" :disabled="!canSubmit" @click="install.mutate()">{{ submitLabel }}</Button>
-      <Button :as="RouterLink" to="/store" variant="ghost" size="lg">Cancel</Button>
+      <Button :as="RouterLink" to="/settings/apps" variant="ghost" size="lg">Cancel</Button>
     </div>
   </div>
 </template>

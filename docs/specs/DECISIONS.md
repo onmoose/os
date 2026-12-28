@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-28 — The custom app link is in Settings, not in the Store
+
+**Previously:** The admin-only link to the custom app form was at the bottom of the Store (2026-06-02).
+**Now:** It is at the bottom of Settings → Installed apps, as the same plain link. The form itself did not change, and it is still for admins only.
+**Why:** The maintainer's decision.
+**Affected docs:** `DASHBOARD.md` # Door-2 custom container install flow, `APP_STORE.md` # Landing page, `APP_HOSTING.md`.
+
 ## 2026-12-23 — The dashboard has one Install button, for a personal copy
 
 **Previously:** On a box with several users, an admin could pick "Install for the whole household" next to Install, on the app page, the pack page and the custom app form. An app installed that way showed "Open shared app", and "Shared" in the installed apps list.

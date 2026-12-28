@@ -323,7 +323,7 @@ A search hides the banner and every section, and shows its results under the chi
 
 **When the catalog sends no sections** (an older catalog service), the box draws the older landing with the same parts: the spotlight app as a one-slide banner, the chips, and one shelf per category group. With neither, it shows the chips and the flat curated Featured list, then a plain "pick a category or search" line. The landing is never blank, but an empty page is not the same as "nothing curated."
 
-The admin-only "Custom app" link is at the bottom of the page.
+The Store has no link to the custom app form. The admin-only "Custom app" link is in Settings, at the bottom of Installed apps (`DASHBOARD.md` # Door-2 custom container install flow).
 
 ## Category labels
 
