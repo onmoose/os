@@ -116,7 +116,7 @@ Brain's own logs are JSON-structured (via Go's `log/slog` with the JSON handler)
 moose never rewrites an app's compose file (`APP_MANIFEST.md`), so we can't force the logging driver per-container. Three layers instead:
 
 - **Store apps (Door 1) — manifest review.** Curation criterion: app must log to stdout/stderr; no per-service `logging.driver:` override in compose; no `command:` redirects to files. Folds into the third-party manifest curation criteria entry in `NEXT.md`.
-- **Custom compose (Door 2) — detect and warn at install.** Brain parses (never rewrites) the compose. If it sees a `logging.driver` set to anything other than `journald`, or obvious file-redirect patterns in `command:`, the install screen surfaces a yellow banner: *"This app is configured to log to a file. Its logs won't appear in the moose dashboard — access them via SMB or SSH."* User installs anyway.
+- **Custom compose (Door 2) — detect and warn at install.** Brain parses (never rewrites) the compose. If it sees a `logging.driver` set to anything other than `journald`, or obvious file-redirect patterns in `command:`, the install screen surfaces a warning banner: *"This app is configured to log to a file. Its logs won't appear in the moose dashboard — access them via SMB or SSH."* User installs anyway.
 - **Runtime, all apps.** If a running container produces zero journal entries over a sliding window, its app card shows: *"No logs received. This app may be logging to a file."* Cheap signal; helps "why is the Logs tab empty?" answer itself.
 
 ### Caddy access logs are off by default

@@ -9,6 +9,8 @@
 // folder has "Don't use a folder" as a choice in its row. An app with
 // extra_folders has Add a folder, and each added folder has Remove. A 422 on
 // a row shows under that row.
+import Radio from "@/components/ui/Radio.vue";
+import { choiceBaseClass, choiceLabelClass } from "@/components/ui/choice";
 import { computed, ref } from "vue";
 import type { InstallPlanFolder, Scope } from "../../api";
 import { useAuth } from "../../auth";
@@ -88,14 +90,12 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
         <label
           v-for="opt in options(f)"
           :key="opt"
-          class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent"
+          :class="[choiceLabelClass, 'text-sm']"
         >
-          <input
-            type="radio"
+          <Radio
             :name="`folder-source-${f.folder}`"
             :value="opt"
             :checked="picks[f.folder]?.source === opt"
-            class="accent-accent"
             @change="setSource(f, opt)"
           />
           {{ sourceLabel(f.folder, opt, singleUserMode) }}
@@ -104,15 +104,12 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
 
       <fieldset :aria-label="`Where the ${folderName(f.folder)} folder points`" class="space-y-2">
         <label
-          class="relative flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm"
-          :class="f.optional ? 'cursor-pointer hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent' : ''"
+          :class="[f.optional ? choiceLabelClass : choiceBaseClass, 'text-sm']"
         >
-          <input
+          <Radio
             v-if="f.optional"
-            type="radio"
             :name="`folder-use-${f.folder}`"
             :checked="!picks[f.folder]?.skip"
-            class="accent-accent"
             @change="setSkip(f, false)"
           />
           <span class="min-w-0 flex-1 truncate text-foreground">
@@ -131,13 +128,11 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
         </label>
         <label
           v-if="f.optional"
-          class="relative flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm hover:border-olive-400 has-checked:border-accent has-checked:outline-1 has-checked:-outline-offset-2 has-checked:outline-accent"
+          :class="[choiceLabelClass, 'text-sm']"
         >
-          <input
-            type="radio"
+          <Radio
             :name="`folder-use-${f.folder}`"
             :checked="!!picks[f.folder]?.skip"
-            class="accent-accent"
             @change="setSkip(f, true)"
           />
           Don't use a folder
@@ -163,7 +158,7 @@ const whose = (src: string) => (src === "shared" ? (singleUserMode.value ? "Shar
         {{ appName }} can {{ folderAccess(extraFolders) }} in each folder you add.
       </p>
       <div v-for="(x, i) in extras" :key="`${x.source}:${x.path}`" class="space-y-2">
-        <div class="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-2.5 text-sm">
+        <div :class="[choiceBaseClass, 'text-sm']">
           <span class="min-w-0 flex-1 truncate text-foreground">
             {{ showPath(x.path) }}
             <span class="text-muted-foreground">({{ whose(x.source) }}{{ x.isNew ? ", new" : "" }})</span>

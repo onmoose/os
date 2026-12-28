@@ -10,6 +10,8 @@
 // on that ask, at most once in a few seconds. When the answer is old, or the
 // control plane could not be reached, the page says when it was read and shows
 // what it has.
+import Card from "@/components/ui/Card.vue";
+import Heading from "@/components/ui/Heading.vue";
 import { computed } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { ExternalLink } from "lucide-vue-next";
@@ -67,7 +69,7 @@ const usage = computed<Row[]>(() => {
 
 <template>
   <section class="space-y-4">
-    <h2 class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Billing</h2>
+    <Heading>Billing</Heading>
 
     <p v-if="denied" class="text-sm text-muted-foreground">Only the owner of this box can see its billing.</p>
     <p v-else-if="q.isPending.value" class="text-sm text-muted-foreground">Loading…</p>
@@ -84,10 +86,11 @@ const usage = computed<Row[]>(() => {
       </p>
 
       <!-- The box. -->
-      <div v-if="b.box" class="space-y-3 rounded-xl border border-border bg-card px-4 py-4">
+      <div v-if="b.box" class="space-y-3">
+        <Heading :level="3" as="h2">Box</Heading>
+        <Card class="space-y-4 p-5">
         <div class="flex flex-wrap items-center gap-3">
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Box</div>
             <div class="text-base font-medium">{{ b.box.name }}</div>
           </div>
           <div class="text-sm">{{ money(b.box.price) }}</div>
@@ -117,11 +120,13 @@ const usage = computed<Row[]>(() => {
             <dd>{{ b.box.disk_gb }} GB</dd>
           </div>
         </dl>
+        </Card>
       </div>
 
       <!-- Extras. -->
-      <div class="space-y-2 rounded-xl border border-border bg-card px-4 py-4">
-        <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Extras</div>
+      <div class="space-y-3">
+        <Heading :level="3" as="h2">Extras</Heading>
+        <Card class="px-5 py-3">
         <p v-if="!b.extras?.length" class="text-sm text-muted-foreground">No extras.</p>
         <ul v-else class="divide-y divide-border text-sm">
           <li v-for="(e, i) in b.extras ?? []" :key="i" class="flex items-center justify-between gap-3 py-2">
@@ -129,13 +134,15 @@ const usage = computed<Row[]>(() => {
             <span class="shrink-0">{{ money(e.price) }}</span>
           </li>
         </ul>
+        </Card>
       </div>
 
       <!-- Antler. -->
-      <div class="space-y-3 rounded-xl border border-border bg-card px-4 py-4">
+      <div class="space-y-3">
+        <Heading :level="3" as="h2">Antler</Heading>
+        <Card class="space-y-4 p-5">
         <div class="flex flex-wrap items-center gap-3">
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">Antler</div>
             <div class="text-base font-medium">{{ b.antler ? b.antler.name : "No plan" }}</div>
           </div>
           <div v-if="b.antler" class="text-sm">{{ money(b.antler.price) }}</div>
@@ -171,6 +178,7 @@ const usage = computed<Row[]>(() => {
             </div>
           </li>
         </ul>
+        </Card>
       </div>
     </template>
   </section>

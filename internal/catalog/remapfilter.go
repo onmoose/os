@@ -92,8 +92,9 @@ func (f remapFilter) packs() ([]Pack, error) {
 	return keepPacks(packs), err
 }
 
-// sections drops the apps that need the remap from slides and groups, and the
-// packs that hold one. A slide list, group or section left empty drops whole,
+// sections drops the apps that need the remap from slides, app lists and
+// groups, and the packs that hold one. An updated section is cut to its limit
+// after this (Catalog.Home). A slide list, group or section left empty drops whole,
 // as when the snapshot is resolved. A search section stays.
 func (f remapFilter) sections() ([]HomeSection, error) {
 	sections, err := f.source.sections()
@@ -119,8 +120,8 @@ func (f remapFilter) sections() ([]HomeSection, error) {
 				groups = append(groups, g)
 			}
 		}
-		sec.Slides, sec.Packs, sec.Groups = slides, keepPacks(sec.Packs), groups
-		if len(sec.Slides)+len(sec.Packs)+len(sec.Groups) > 0 {
+		sec.Slides, sec.Apps, sec.Packs, sec.Groups = slides, keepEntries(sec.Apps), keepPacks(sec.Packs), groups
+		if len(sec.Slides)+len(sec.Apps)+len(sec.Packs)+len(sec.Groups) > 0 {
 			out = append(out, sec)
 		}
 	}

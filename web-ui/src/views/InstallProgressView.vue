@@ -9,13 +9,16 @@
 // The page folds those ~15 steps into four phases, in the order the brain runs
 // them, and draws them as the Tailwind Plus "circles with text" step list. It
 // ends with an Open button, or a plain error with a way back.
+import BackLink from "@/components/ui/BackLink.vue";
+import Card from "@/components/ui/Card.vue";
 import { computed, ref, watch } from "vue";
 import { useRoute, RouterLink } from "vue-router";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
-import { ArrowLeft, Check, X } from "lucide-vue-next";
+import { Check, X } from "lucide-vue-next";
 import { api, ApiError, type CatalogDetail, type Instance, type Job } from "../api";
 import Button from "../components/ui/Button.vue";
 import Heading from "../components/ui/Heading.vue";
+import Notice from "@/components/ui/Notice.vue";
 
 const route = useRoute();
 const qc = useQueryClient();
@@ -131,16 +134,11 @@ const errorText = computed(() => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-xl space-y-8 px-4 pt-2 pb-10 sm:px-0">
-    <RouterLink
-      :to="`/store/${manifestId}`"
-      class="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
-    >
-      <ArrowLeft class="size-4" aria-hidden="true" /> {{ detailQuery.data.value?.name ?? "Back" }}
-    </RouterLink>
+  <div class="mx-auto flex w-full max-w-xl flex-col gap-6 pb-10">
+    <BackLink :to="`/store/${manifestId}`">{{ detailQuery.data.value?.name ?? "Back" }}</BackLink>
 
     <header>
-      <Heading :level="2">
+      <Heading class="wrap-anywhere">
         {{ done ? `${appName} is ready` : failed ? `${appName} didn't install` : `Installing ${appName}` }}
       </Heading>
     </header>
@@ -153,8 +151,8 @@ const errorText = computed(() => {
         there.
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button :as="RouterLink" to="/">Go to Home</Button>
-        <Button variant="secondary" :as="RouterLink" :to="`/store/${manifestId}`">Back to the app</Button>
+        <Button size="lg" :as="RouterLink" to="/">Go to Home</Button>
+        <Button size="lg" variant="secondary" :as="RouterLink" :to="`/store/${manifestId}`">Back to the app</Button>
       </div>
     </div>
 
@@ -163,7 +161,7 @@ const errorText = computed(() => {
     </p>
 
     <template v-else>
-      <nav aria-label="Install progress">
+      <Card as="nav" class="p-6" aria-label="Install progress">
         <ol role="list" class="overflow-hidden">
           <li v-for="(p, i) in PHASES" :key="p.label" class="relative" :class="i < PHASES.length - 1 ? 'pb-10' : ''">
             <div
@@ -184,17 +182,17 @@ const errorText = computed(() => {
                   v-else-if="phaseState(i) === 'failed'"
                   class="relative z-10 flex size-8 items-center justify-center rounded-full bg-destructive"
                 >
-                  <X class="size-4 text-white" />
+                  <X class="size-4 text-accent-foreground" />
                 </span>
                 <span
                   v-else-if="phaseState(i) === 'current'"
-                  class="relative z-10 flex size-8 items-center justify-center rounded-full border-2 border-accent bg-background"
+                  class="relative z-10 flex size-8 items-center justify-center rounded-full border-2 border-accent bg-card"
                 >
-                  <span class="size-2.5 animate-pulse rounded-full bg-accent" />
+                  <span class="size-2.5 rounded-full bg-accent motion-safe:animate-pulse" />
                 </span>
                 <span
                   v-else
-                  class="relative z-10 flex size-8 items-center justify-center rounded-full border-2 border-border bg-background"
+                  class="relative z-10 flex size-8 items-center justify-center rounded-full border-2 border-border bg-card"
                 />
               </span>
               <span class="ml-4 flex min-w-0 flex-col">
@@ -206,30 +204,30 @@ const errorText = computed(() => {
                     'text-muted-foreground': phaseState(i) === 'upcoming',
                   }"
                 >{{ p.label }}</span>
-                <span class="text-sm text-muted-foreground">{{ p.hint }}</span>
+                <span class="text-xs text-muted-foreground">{{ p.hint }}</span>
               </span>
             </div>
           </li>
         </ol>
-      </nav>
+      </Card>
 
       <!-- Screen readers hear the outcome once, not every poll. -->
       <div aria-live="polite">
         <div v-if="done" class="space-y-3">
           <p class="text-sm text-muted-foreground">{{ appName }} is installed and running.</p>
           <div class="flex flex-wrap gap-2">
-            <Button v-if="instance" :as="'a'" :href="instance.url" target="_blank" rel="noopener">
+            <Button v-if="instance" size="lg" :as="'a'" :href="instance.url" target="_blank" rel="noopener">
               Open {{ appName }}
             </Button>
-            <Button variant="secondary" :as="RouterLink" to="/">Go to Home</Button>
+            <Button size="lg" variant="secondary" :as="RouterLink" to="/">Go to Home</Button>
           </div>
         </div>
 
         <div v-else-if="failed" class="space-y-3">
-          <p class="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">{{ errorText }}</p>
+          <Notice tone="error" role="alert">{{ errorText }}</Notice>
           <div class="flex flex-wrap gap-2">
-            <Button :as="RouterLink" :to="retryTo">Try again</Button>
-            <Button variant="secondary" :as="RouterLink" :to="`/store/${manifestId}`">Back to the app</Button>
+            <Button size="lg" :as="RouterLink" :to="retryTo">Try again</Button>
+            <Button size="lg" variant="secondary" :as="RouterLink" :to="`/store/${manifestId}`">Back to the app</Button>
           </div>
         </div>
       </div>

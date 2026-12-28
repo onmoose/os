@@ -1,54 +1,42 @@
 <script setup lang="ts">
-// A single app tile (DASHBOARD.md # Tile). Calm by default — icon, name, and a
-// quiet label — with state surfacing *only* when not nominal. The only click
-// affordance is the logo square, and only to *open* a running app; a stopped or
-// failed tile is inert. Starting / stopping a service happens from the quick menu
-// (the controller-only button beside the name → AppMenuDialog), not the tile.
-//   - running:  a link that opens the app in a new tab at its own subdomain.
-//   - stopped:  grayed, with a "Service stopped" hover caption. A deliberate stop
-//               is not an error, so it gets no corner alert mark.
-//   - failed:   amber-tinted (warning, distinct from the gray stopped tile) with
-//               the corner alert mark and a "View details" link to the app page
-//               where the failure reason / logs live (retry is in the quick menu).
-//   - other:    grayed with the corner alert mark — needs attention.
-//   - needs setup (INSTALL_SETUP.md piece 4): a required setting is empty or
-//               the app has no LLM provider, often after its account was
-//               deleted. The corner mark shows in amber, and a controller gets
-//               a "Needs setup" link to the app's settings screen.
-//   - updating: grayed with an "Updating" caption, no alert mark: the box is
-//               moving the app to a new version (#631).
-//   - update_failed: shown like failed. An update could not put the old
-//               version back, and retry is in the quick menu.
-//   - no update badge: the tile does not say a new version is available
-//               (DECISIONS.md 2026-11-07). The app's settings page does.
-//   - update banner (UPDATES.md # 6 Failure signaling, #634): under the tile,
-//               until a controller closes it, "Photos couldn't update to 2.0
-//               last night. Rolled back to 1.4.", or the paused text, with a
-//               link to the app's page. Closing it is stored on the app, so it
-//               stays closed on every device.
-//
-// Icon rendering mirrors StoreAppCard: icon_url when present, AppGlyph fallback.
-import { computed, ref } from "vue";
+// A single app tile on Home (DASHBOARD.md # Tile). Calm by default: a large icon
+// and the name, with state showing only when it is not normal. Clicking the icon
+// opens a running app; on a stopped or failed app it does nothing. Stop, start
+// and retry are in the app menu: right-click, or long press on touch, only for
+// someone who may control the app. Marks sit on round badges at the icon's
+// corners, so they read on any icon and on the wallpaper:
+//   - top right:    the warning mark. Red for failed, update_failed and other
+//                   trouble. Amber for needs setup (INSTALL_SETUP.md piece 4).
+//                   For failed and needs setup it is a link to the app's
+//                   settings, for someone who may control the app.
+//   - bottom right: the public or partly public globe (hosted only).
+// A stopped app is greyed out. Under the name: a caption (Failed, Service
+// stopped, Updating…, or the pending action) and the failed update banner until
+// a controller closes it (UPDATES.md # 6, #634). The tile does not say a new
+// version is available (DECISIONS.md 2026-11-07).
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { AlertTriangle, EllipsisVertical, X } from "lucide-vue-next";
+import { Play, RotateCw, Settings, Square, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-vue-next";
 import { api, type Instance } from "../api";
 import { useAuth, isHosted } from "../auth";
 import { failureBanner, showFailureBanner } from "../updates";
-import AppGlyph from "./AppGlyph.vue";
-import AppMenuDialog from "./AppMenuDialog.vue";
+import { useAppControl } from "../useAppControl";
+import AppMenuHeader from "./AppMenuHeader.vue";
+import AppIcon from "./ui/AppIcon.vue";
+import ContextMenu from "./ui/ContextMenu.vue";
+import type { MenuItem } from "./ui/menu";
 
 const props = defineProps<{ instance: Instance }>();
-const { singleUserMode, currentUser } = useAuth();
+const { currentUser } = useAuth();
 
 const running = computed(() => props.instance.state === "running");
 const stopped = computed(() => props.instance.state === "stopped");
 const failed = computed(() => props.instance.state === "failed" || props.instance.state === "update_failed");
 const updating = computed(() => props.instance.state === "updating");
-const label = computed(() => (props.instance.scope === "household" ? "Shared" : "Personal"));
 
 // Mirrors the brain's control gate: admins anything, members only their own
-// personal instance. Drives whether the quick-menu button is shown.
+// personal instance.
 const canControl = computed(
   () => currentUser.value?.role === "admin" || props.instance.scope === "personal",
 );
@@ -74,11 +62,11 @@ const accessTitle = computed(() =>
     : "Partly public. Some app paths are open to the public.",
 );
 
-const brokenIcon = ref(false);
-
-// The corner alert is for trouble (failed/crashed), not a deliberate stop or
-// an update in progress.
+// The warning mark is for trouble, not a deliberate stop or an update.
 const showAlert = computed(() => !running.value && !stopped.value && !updating.value);
+// Needs setup is a softer warning than a failure, so it gets the amber mark
+// only when no failure mark is already there.
+const needsSetup = computed(() => !!props.instance.needs_setup);
 
 // The banner about a failed update, until a controller closes it (#634).
 const qc = useQueryClient();
@@ -87,127 +75,158 @@ const ack = useMutation({
   mutationFn: () => api.post(`/apps/${props.instance.id}/update/acknowledge`),
   onSettled: () => qc.invalidateQueries({ queryKey: ["apps"] }),
 });
-// Needs setup is a softer warning than a failure, so it gets the amber mark
-// only when no failure mark is already there.
-const needsSetup = computed(() => !!props.instance.needs_setup);
 
-// Element + behavior: a link when running (opens the app), otherwise an inert div
-// — the logo is the open affordance only, never a start/retry button.
-const tag = computed(() => (running.value ? "a" : "div"));
+const { stop, start, busy } = useAppControl(() => props.instance.id);
 
-// The quick menu (logo, description, service control, settings link) lives beside
-// the name. Gated to controllers — a member viewing a household app can't act on
-// it, so they get no menu button (the brain re-checks regardless).
-const menuOpen = ref(false);
+const caption = computed(() => {
+  if (stop.isPending.value) return "Stopping…";
+  if (start.isPending.value) return failed.value ? "Retrying…" : "Starting…";
+  if (failed.value) return "Failed";
+  if (stopped.value) return "Service stopped";
+  return updating.value ? "Updating…" : "";
+});
+
+const menuItems = computed<MenuItem[]>(() => {
+  const items: MenuItem[] = [];
+  if (running.value) {
+    items.push({
+      label: "Open",
+      icon: SquareArrowOutUpRight,
+      action: () => window.open(props.instance.url, "_blank", "noopener"),
+    });
+    items.push({
+      label: stop.isPending.value ? "Stopping…" : "Stop service",
+      icon: Square,
+      disabled: busy.value,
+      action: () => stop.mutate(),
+    });
+  } else {
+    const idle = failed.value ? "Retry" : "Start service";
+    const pending = failed.value ? "Retrying…" : "Starting…";
+    items.push({
+      label: start.isPending.value ? pending : idle,
+      icon: failed.value ? RotateCw : Play,
+      disabled: busy.value,
+      action: () => start.mutate(),
+    });
+  }
+  items.push({ separator: true });
+  items.push({ label: "App settings", icon: Settings, to: `/settings/apps/${props.instance.id}` });
+  return items;
+});
+
+// A stopped or failed tile is not a link, so it takes the focus itself and Enter
+// opens its menu, as a right-click does.
+const menuByKey = computed(() => !running.value && canControl.value);
+function openMenu(e: KeyboardEvent) {
+  if (!menuByKey.value) return;
+  e.preventDefault();
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  e.currentTarget?.dispatchEvent(
+    new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }),
+  );
+}
+
+const badge = "absolute grid size-[26%] place-items-center rounded-full shadow-tile";
+
+// The warning mark links to the app's settings for failed and needs setup, so
+// nobody retries blind (#154). Otherwise it is only a mark.
+const markLabel = computed(() => {
+  if (!canControl.value) return "";
+  if (failed.value) return `${props.instance.name} failed. Open its settings`;
+  return needsSetup.value ? `${props.instance.name} needs setup. Open its settings` : "";
+});
 </script>
 
 <template>
-  <div class="group/tile flex flex-col items-center gap-2 text-center">
-    <!-- The logo square is the *only* tile affordance, and only to open a running
-         app. A stopped/failed tile is inert (start/stop lives in the quick menu).
-         Parchment fill, bordered, app icon (or glyph) — mirrors StoreAppCard.
-         Grays out when not running; failed gets an amber warning tint instead. -->
-    <component
-      :is="tag"
-      :href="running ? instance.url : undefined"
-      :target="running ? '_blank' : undefined"
-      rel="noopener"
-      class="relative grid aspect-square w-full place-items-center overflow-hidden rounded-3xl border text-muted-foreground transition"
-      :class="[
-        running ? 'cursor-pointer' : 'cursor-default',
-        running
-          ? 'border-border bg-card group-hover/tile:shadow-md'
-          : failed
-            ? 'border-amber-400 bg-amber-50 opacity-90'
-            : 'border-border bg-card opacity-50',
-      ]"
-      :title="running ? `Open ${instance.name}` : `${instance.name} is ${instance.state}`"
-    >
-      <AlertTriangle
-        v-if="showAlert"
-        class="absolute right-3 top-3 size-4 text-destructive"
-      />
-      <AlertTriangle
-        v-else-if="needsSetup"
-        class="absolute right-3 top-3 size-4 text-amber-600"
-        aria-label="Needs setup"
-      />
-      <span
-        v-if="access !== 'closed'"
-        class="absolute bottom-3 right-3 block size-4 text-muted-foreground"
-        :class="access === 'partial' ? 'opacity-30' : ''"
-        :title="accessTitle"
-      >
-        <!-- The globe is drawn as a mask filled with currentColor, not as a plain
-             <img>: the source PNG is black line art, which would vanish on a dark
-             tile. One drawing serves both states. "Partly public" is the same
-             globe at 30% opacity, so a partly open app reads as a fainter version
-             of an open one rather than as a second symbol to learn.
-             Decorative here: the state is named in the sr-only text below. -->
-        <span class="globe-mask block size-full bg-current" />
-        <span class="sr-only">{{ access === "open" ? "Public" : "Partly public" }}</span>
-      </span>
-      <img
-        v-if="instance.icon_url && !brokenIcon"
-        :src="instance.icon_url"
-        :alt="`${instance.name} icon`"
-        class="size-1/2 object-contain"
-        @error="brokenIcon = true"
-      />
-      <AppGlyph v-else :name="instance.icon_glyph" class="size-1/2" />
-    </component>
-
-    <div class="min-w-0 w-full">
-      <!-- Name, centered; the quick-menu button (controllers only) is pinned to
-           the right edge of the tile, overlaid so the name stays centered. -->
-      <div class="relative">
-        <div class="truncate px-5 text-center text-base font-medium">{{ instance.name }}</div>
-        <button
-          v-if="canControl"
-          type="button"
-          class="absolute right-0 top-1/2 -translate-y-1/2 cursor-pointer rounded-md p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          :aria-label="`${instance.name} options`"
-          @click="menuOpen = true"
+  <div class="group/tile flex min-w-0 flex-col items-center gap-2 text-center">
+    <ContextMenu :items="menuItems" :disabled="!canControl">
+      <div class="flex w-full flex-col items-center gap-2">
+        <!-- Only a running app lifts and presses: the others do nothing on click. -->
+        <div
+          class="relative aspect-square w-full"
+          :class="
+            running &&
+            'transition-[translate,scale] duration-300 ease-spring motion-reduce:transition-none motion-safe:group-hover/tile:-translate-y-1 motion-safe:group-hover/tile:scale-104 motion-safe:has-[>a:first-child:active]:scale-93!'
+          "
         >
-          <EllipsisVertical class="size-4" />
-        </button>
-      </div>
-      <!-- Status caption under the logo, revealed on hover of the tile. -->
-      <div
-        v-if="failed"
-        class="text-xs text-amber-700 opacity-0 transition group-hover/tile:opacity-100"
-      >
-        Failed
-      </div>
-      <div
-        v-else-if="stopped"
-        class="text-xs text-muted-foreground opacity-0 transition group-hover/tile:opacity-100"
-      >
-        Service stopped
-      </div>
-      <div v-else-if="updating" class="text-xs text-muted-foreground">Updating…</div>
-      <div v-else-if="!singleUserMode" class="text-xs uppercase tracking-wide text-muted-foreground">{{ label }}</div>
-    </div>
+          <component
+            :is="running ? 'a' : 'div'"
+            :href="running ? instance.url : undefined"
+            :target="running ? '_blank' : undefined"
+            rel="noopener"
+            class="block size-full rounded-[26.19%] focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-selection"
+            :title="running ? `Open ${instance.name}` : `${instance.name} is ${instance.state}`"
+            :aria-label="running ? `Open ${instance.name}` : menuByKey ? `${instance.name}, ${caption || instance.state}` : undefined"
+            :role="menuByKey ? 'button' : undefined"
+            :aria-haspopup="menuByKey ? 'menu' : undefined"
+            :tabindex="menuByKey ? 0 : undefined"
+            @keydown.enter="openMenu"
+            @keydown.space="openMenu"
+          >
+            <AppIcon
+              :url="instance.icon_url"
+              :glyph="instance.icon_glyph"
+              class="size-full transition-shadow duration-300"
+              :class="[
+                running && 'group-hover/tile:shadow-tile',
+                !running && !failed && 'opacity-45 grayscale',
+              ]"
+            />
+          </component>
+          <!-- Failed is tinted amber, so it does not look like a stopped app. -->
+          <span
+            v-if="failed"
+            class="pointer-events-none absolute inset-0 rounded-[26.19%] bg-warning/25 ring-2 ring-warning ring-inset"
+            aria-hidden="true"
+          ></span>
 
-    <!-- Needs setup: the app's settings screen says what is missing. -->
-    <RouterLink
-      v-if="needsSetup && !failed && canControl"
-      :to="`/settings/apps/${instance.id}`"
-      class="text-xs text-amber-700 underline underline-offset-2 hover:text-foreground"
-    >
-      Needs setup
-    </RouterLink>
+          <component
+            :is="markLabel ? RouterLink : 'span'"
+            v-if="showAlert || needsSetup"
+            :to="markLabel ? `/settings/apps/${instance.id}` : undefined"
+            :aria-label="markLabel || undefined"
+            :class="[
+              badge,
+              '-top-[4%] -right-[4%] min-h-8 min-w-8 bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection',
+            ]"
+          >
+            <TriangleAlert
+              class="size-[55%]"
+              :class="showAlert ? 'text-destructive' : 'text-warning'"
+              :aria-hidden="markLabel ? true : undefined"
+              :aria-label="markLabel ? undefined : showAlert ? (failed ? 'Failed' : 'Needs attention') : 'Needs setup'"
+            />
+          </component>
+          <span v-if="access !== 'closed'" :class="[badge, '-right-[4%] -bottom-[4%] min-w-6 bg-card']" :title="accessTitle">
+            <!-- The globe is a mask filled with currentColor, so the one black
+                 drawing takes the text colour. "Partly public" is the same globe
+                 at 30%, so it reads as a fainter version of an open app. -->
+            <span class="globe-mask block size-[60%] bg-current" :class="access === 'partial' && 'opacity-30'" />
+            <span class="sr-only">{{ access === "open" ? "Public" : "Partly public" }}</span>
+          </span>
+        </div>
+
+        <div class="w-full min-w-0">
+          <div class="truncate text-base font-medium" :title="instance.name">{{ instance.name }}</div>
+          <div v-if="caption" class="text-xs/4">{{ caption }}</div>
+        </div>
+      </div>
+      <template #header>
+        <AppMenuHeader :instance="instance" />
+      </template>
+    </ContextMenu>
 
     <!-- A failed update: the banner, until a controller closes it (#634). -->
     <div
       v-if="banner && canControl"
-      class="flex w-full items-start gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-left text-xs text-amber-800"
+      class="flex w-full items-start gap-1 rounded-xl bg-card px-2.5 py-1.5 text-left text-xs text-warning"
       role="status"
     >
       <RouterLink :to="`/settings/apps/${instance.id}`" class="min-w-0 flex-1 hover:underline">{{ failureBanner(instance) }}</RouterLink>
       <button
         type="button"
-        class="shrink-0 cursor-pointer rounded p-0.5 hover:bg-amber-100"
+        class="shrink-0 cursor-pointer rounded-full p-1 hover:bg-muted"
         aria-label="Close"
         :disabled="ack.isPending.value"
         @click="ack.mutate()"
@@ -215,25 +234,13 @@ const menuOpen = ref(false);
         <X class="size-3" />
       </button>
     </div>
-
-    <!-- Don't retry blind: a controller can open the app page for the failure
-         reason / logs rather than looping on the tile (#154). -->
-    <RouterLink
-      v-if="failed && canControl"
-      :to="`/settings/apps/${instance.id}`"
-      class="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-    >
-      View details
-    </RouterLink>
-
-    <AppMenuDialog v-if="menuOpen" :instance="instance" @close="menuOpen = false" />
   </div>
 </template>
 
 <style scoped>
 /* The globe badge. The PNG is black line art on transparency, so it is used as a
    MASK filled with currentColor rather than drawn as an image — that way it takes
-   the tile's text color and stays visible in both themes. Vite resolves the
+   the badge's text colour. Vite resolves the
    relative url() at build time and hashes the asset. */
 .globe-mask {
   -webkit-mask-image: url("../assets/globe.png");

@@ -168,7 +168,7 @@ Public user apps on a domain moose owns need terms of use, a way to report abuse
 
 ## The dashboard
 
-- **Install.** At the bottom of the Store, next to Door 2: **Install from a repo**. One screen: the URL, then the values moose read (name, slug, port, branch), then Only me or Public, then **Install**. A private repo the App cannot see shows **Connect GitHub**.
+- **Install.** At the bottom of Settings → Installed apps, next to Door 2: **Install from a repo**. One screen: the URL, then the values moose read (name, slug, port, branch), then Only me or Public, then **Install**. A private repo the App cannot see shows **Connect GitHub**.
 - **Publish from a folder.** In Files, a folder with a `Dockerfile` shows **Publish**. It opens the same screen with the folder as the source.
 - **Build failures in plain words.** The common cases get a plain message: no `Dockerfile`, the port does not answer, the build ran out of memory or time. Each one has a **Copy a prompt for your agent** button. For example: "Add a Dockerfile and moose.yml to this repo for moose hosting. See <docs URL>."
 

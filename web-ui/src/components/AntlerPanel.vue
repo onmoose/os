@@ -49,7 +49,7 @@ const opened = ref(false);
 </script>
 
 <template>
-  <div class="space-y-3 rounded-lg border border-border bg-card p-4" data-testid="antler-panel">
+  <div class="space-y-3 rounded-xl bg-card p-4 ring-1 ring-border ring-inset" data-testid="antler-panel">
     <p class="text-sm text-foreground">Antler needs a plan on this box.</p>
     <template v-if="owner">
       <p v-if="!link()" class="text-sm text-muted-foreground">The plan page is not available right now.</p>

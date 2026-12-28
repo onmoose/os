@@ -64,6 +64,9 @@ watch(
 
 <style scoped>
 .banner {
+  /* Above the wallpaper on Home. */
+  position: relative;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -71,7 +74,7 @@ watch(
   padding: 0.55rem 1rem;
   border: none;
   border-bottom: 1px solid transparent;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -92,11 +95,9 @@ watch(
   flex: 0 0 auto;
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-olive-50);
+  color: var(--color-accent-foreground);
 }
 .banner[data-sev="error"] .sev { background: var(--color-warning); }
 .banner[data-sev="critical"] .sev { background: var(--color-destructive); }
@@ -108,7 +109,7 @@ watch(
   white-space: nowrap;
   font-weight: 500;
 }
-.more { flex: 0 0 auto; opacity: 0.85; font-size: 0.78rem; }
+.more { flex: 0 0 auto; opacity: 0.85; font-size: var(--text-xs); }
 .chev { flex: 0 0 auto; opacity: 0.7; }
 .banner:hover { filter: brightness(0.98); }
 </style>

@@ -216,6 +216,7 @@ func (s *Server) Handler() http.Handler {
 	// bypass huma and stay out of the OpenAPI surface — the store loads them
 	// directly in <img> tags (APP_STORE.md # Catalog schema).
 	mux.HandleFunc("GET /api/v1/catalog/{id}/icon", s.catalogIcon)
+	mux.HandleFunc("GET /api/v1/catalog/{id}/cover", s.catalogCover)
 	mux.HandleFunc("GET /api/v1/catalog/{id}/screenshots/{n}", s.catalogScreenshot)
 	mux.HandleFunc("GET /api/v1/catalog/illustration", s.catalogIllustration)
 	// AI provider logos, the same way: proxied and cached like an app icon.
@@ -669,6 +670,16 @@ func (s *Server) catalogPack(ctx context.Context, in *struct {
 // content-type and handles range/conditional requests.
 func (s *Server) catalogIcon(w http.ResponseWriter, r *http.Request) {
 	path, err := s.catalog.IconPath(r.PathValue("id"))
+	if s.serveAsset(w, r, path, err) {
+		http.ServeFile(w, r, path)
+	}
+}
+
+// catalogCover serves an app's cover picture, like its icon. The URL the
+// catalog payloads carry ends in ?v=<hash>, which only keeps browser caches
+// honest and is not read here.
+func (s *Server) catalogCover(w http.ResponseWriter, r *http.Request) {
+	path, err := s.catalog.CoverPath(r.PathValue("id"))
 	if s.serveAsset(w, r, path, err) {
 		http.ServeFile(w, r, path)
 	}

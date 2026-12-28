@@ -207,6 +207,11 @@ func (d *diskSource) assetPath(manifestID, rel string) (string, error) {
 	return full, nil
 }
 
+// CoverPath: a cover is published catalog data, so a disk tree has none.
+func (d *diskSource) CoverPath(id string) (string, error) {
+	return "", fmt.Errorf("%w: %q has no cover", ErrNotFound, id)
+}
+
 // Load returns the parsed manifest and the verbatim compose bytes. The context
 // is unused — a disk read needs none — but the method takes one because the
 // remote source's Load fetches over the network (source.Load, #434).

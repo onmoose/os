@@ -65,9 +65,9 @@ const boxClass = computed(() => {
 });
 const tileClass = computed(() => {
   if (props.size === "card" || props.size === "icon") {
-    return "flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-xs font-semibold text-muted-foreground";
+    return "flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-xs font-medium text-muted-foreground";
   }
-  return "flex h-6 w-6 items-center justify-center rounded-md bg-muted text-[0.625rem] font-semibold text-muted-foreground";
+  return "flex h-6 w-6 items-center justify-center rounded-md bg-muted text-[0.625rem] font-medium text-muted-foreground";
 });
 </script>
 

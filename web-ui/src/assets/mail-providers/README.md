@@ -29,7 +29,7 @@ A provider with no file here falls back to a lettermark tile with its initials. 
 - **Prefer SVG.** It stays sharp at any size and is usually the smallest.
 - **Prefer the square icon over the wordmark** where the brand has one. The provider's name is already printed under the logo, so a wordmark says it twice.
 - **Any aspect ratio works.** The slot is a fixed-height box with `object-contain`, so a wide wordmark renders wide and short rather than stretched or cropped.
-- **Transparent background.** The card behind it is olive, not white, so a white box around the mark will show.
+- **Transparent background.** The ground behind it is not always white, so a white box around the mark can show.
 - **Trim the padding.** Many downloads ship generous whitespace, which makes the mark look smaller than its neighbours.
 - Around **128px** is plenty for a raster file; the logo renders at roughly 32px.
 
