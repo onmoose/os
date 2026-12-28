@@ -40,11 +40,10 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 ### App hosting from a repo (`APP_HOSTING.md`)
 
-The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17 (`DECISIONS.md`). What still blocks slice 1:
+The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17, and the order of the work on 2026-12-28 (`DECISIONS.md`, `APP_HOSTING.md` # The order of the work). What still blocks the first slice:
 
-- **A spike on the build sandbox,** on the cloud image: rootless BuildKit in a container under the daemon's remap, the tight seccomp and AppArmor profile it needs, the kernel allowing unprivileged user namespaces, and gVisor (does BuildKit run under it, and how much slower are builds). The result decides whether gVisor ships in the first version.
-- **The order of the first slices.** The first use case is an agent in a terminal app writing a static site or a presentation. One option is a first slice with no build at all: the agent builds the site inside the terminal app, the user presses Publish on the output folder, and moose serves it read-only with one fixed static-server image of ours. The Dockerfile and build sandbox path would then come second, for server apps and repo URLs. Not decided.
-- **The app domain's name,** and whether store apps move to it too.
+- **A spike on the build sandbox.** Rootless BuildKit in a container under the daemon's remap, the tight seccomp and AppArmor profile it needs, and gVisor if it works easily. Most of it runs on a developer's Linux machine, in a local VM with the box's Debian, kernel and Docker settings. The last check is on the hosted OS image, in `CI / Cloud image`, because the kernel settings, the remap and AppArmor there are what a box really has.
+- **The app domain.** It is bought with the product's new name, and the feature does not ship before then. It does not block building or testing.
 - **What the build must define before slice 1:**
   - who clones a repo (BuildKit's own git context, a one-shot git container, or `git` in the brain image);
   - how a folder source reaches the build, since the brain does not mount `/home` (a host-agent copy op, or a read-only bind with the #604 risk);
@@ -58,10 +57,10 @@ The app domain, the way private repos are reached and the build sandbox's securi
   - the deploys table, how many deploys and logs are kept, queue or refuse a second build, a build that a brain restart cuts off, the endpoints, the job kind and the audit action names;
   - the takedown channel: a new control-plane to box channel, or off the box.
 
-Private repos and deploy on push also wait on # Box ↔ cloud API authentication (hosted): the control plane must know which box asks before it gives a box a token.
+Private repos and deploy on push also need the moose GitHub App and the token and webhook calls on the control plane. The box's signed requests (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) already prove which box asks.
 
 **Context:** `APP_HOSTING.md` # The build sandbox, # Private repos, # Public URLs and the app domain, # Abuse, `APP_LIFECYCLE.md` # image digest pinning, `APP_ISOLATION.md` # User-namespace tiers.
-**Why Tier 1:** the spike decides how the builder is built, and the open points above decide the shape of slice 1.
+**Why Tier 1:** the spike decides how the builder is built, and the open points above decide the shape of the first slice.
 
 ---
 

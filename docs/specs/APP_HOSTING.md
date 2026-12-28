@@ -1,6 +1,6 @@
 # moose app hosting: your own apps, from a repo or a folder
 
-> **Draft, not built.** Working spec for letting a user host their own app on a hosted box: from a GitHub repo URL, or from a folder an agent wrote on the box. Hosted profile only. Captures a design discussion held on 2026-12-10 (`DECISIONS.md` 2026-12-10). The two blocking decisions, the app domain and how private repos are reached, were made on 2026-12-17, with the build sandbox's security design (`DECISIONS.md` 2026-12-17). What is still open before the build starts is in `NEXT.md` # App hosting from a repo. Companion to `APP_MANIFEST.md` (the schema `moose.yml` is a subset of), `APP_LIFECYCLE.md` (the install, update and rollback path a built app joins), `APP_ISOLATION.md` (the sandbox it runs in), `ENVIRONMENT.md` (hosted access modes and certs), `TERMINAL_APPS.md` (the agents that write apps on the box) and `DASHBOARD.md` (Door 2, which this sits next to).
+> **Draft, not built.** Working spec for letting a user host their own app on a hosted box: from a GitHub repo URL, or from a folder an agent wrote on the box. Hosted profile only. Captures a design discussion held on 2026-12-10 (`DECISIONS.md` 2026-12-10). The two blocking decisions, the app domain and how private repos are reached, were made on 2026-12-17, with the build sandbox's security design (`DECISIONS.md` 2026-12-17). The order of the work, and that nothing ships before the product's rename, were settled on 2026-12-28 (`DECISIONS.md` 2026-12-28). What is still open before the build starts is in `NEXT.md` # App hosting from a repo. Companion to `APP_MANIFEST.md` (the schema `moose.yml` is a subset of), `APP_LIFECYCLE.md` (the install, update and rollback path a built app joins), `APP_ISOLATION.md` (the sandbox it runs in), `ENVIRONMENT.md` (hosted access modes and certs), `TERMINAL_APPS.md` (the agents that write apps on the box) and `DASHBOARD.md` (Door 2, which this sits next to).
 
 ## Goal
 
@@ -26,7 +26,7 @@ Like Door 2, it is **admin-only**. On hosted the owner is an admin, so the owner
 There are two sources, and only the fetch step differs between them:
 
 - **A repo URL.** A public repo needs no login. A private repo needs the moose GitHub App (# Private repos). The user picks a branch, and the repo's default branch is the suggestion.
-- **A folder on the box.** A folder the user owns, inside the folder limit (`APP_ISOLATION.md` # User content). This is how an agent in a terminal app publishes. The agent does not install anything itself: it writes the files, and the user presses **Publish** in the dashboard or in Files. This needs no API token and gives an agent no new path to the brain.
+- **A folder on the box.** A folder the user owns, inside the folder limit (`APP_ISOLATION.md` # User content). This is how an agent in a terminal app publishes. The agent does not install anything itself: it writes the files, and the user presses **Publish** in the dashboard. This needs no API token and gives an agent no new path to the brain.
 
 ## The contract: a Dockerfile and a moose.yml
 
@@ -64,7 +64,7 @@ Rules:
 
 ## The pipeline
 
-1. **Fetch.** Clone the repo at the branch head, shallow, into a build folder, and record the commit SHA. For a folder source, copy the folder. Either way the build gets a fixed snapshot, so the build does not change while it runs.
+1. **Fetch.** Clone the repo at the branch head, shallow, into a build folder, and record the commit SHA. For a folder source, copy the folder. Either way the build gets a fixed snapshot, so the build does not change while it runs, and later edits in the folder do not go live until the user presses **Publish** again.
 2. **Build.** Run the build in the build sandbox, and stream the log to the dashboard.
 3. **Pin.** Load the image the builder exported, and pin it by its image ID. The brain ignores every name inside the builder's image tar and sets the tag itself, `moose-build/<instance_id>:<commit>`, by image ID (# The build sandbox # The image tar is untrusted). A local build has no registry digest, so the pin and rollback code (`APP_LIFECYCLE.md` # image digest pinning) must learn to pin by image ID for this door.
 4. **Install or update.** The first deploy is an install. Every later deploy is an update through the path that exists (`APP_LIFECYCLE.md` # update + rollback): snapshot, swap, health wait, and roll back on failure. The one-generation rollback button works as it does for other apps.
@@ -99,7 +99,9 @@ BuildKit must call `unshare` and `mount`, so Docker's default seccomp and AppArm
 1. **A tight seccomp profile, never `unconfined`.** It starts from Docker's default profile and adds only the calls BuildKit needs (`unshare`, `mount`, `clone` with namespace flags). Everything else stays blocked, including `bpf`, `keyctl`, `userfaultfd` and `perf_event_open`. A matching AppArmor profile goes with it.
 2. **Risky kernel features off on the host.** `io_uring` is turned off (`kernel.io_uring_disabled=2` where the kernel has it). Neither apps nor builds need it, and it is a common exploit path. This is a sysctl in the OS image.
 3. **Fast kernel updates.** Kernel security fixes ship on the A/B OS update (`UPDATES.md` # 1) without waiting for a feature release.
-4. **gVisor (`runsc`) as the builder's runtime.** Its user-space kernel takes the build's system calls, so they almost never reach the host kernel. It needs no nested virtualization, which the hosting provider does not offer. It is a new package and a Docker runtime in the OS image, and builds are slower under it (package installs are heavy on file I/O). It is used for the builder only: store apps run under Docker's default profile and are curated, and gVisor would slow them down and break some of them (GPU, heavy disk I/O). Whether it ships in the first version depends on the spike (`NEXT.md` # App hosting from a repo): BuildKit must run under it, and builds must stay fast enough.
+4. **gVisor (`runsc`) as the builder's runtime.** Its user-space kernel takes the build's system calls, so they almost never reach the host kernel. It needs no virtual machine of its own. It is a new package and a Docker runtime in the OS image, and builds are slower under it (package installs are heavy on file I/O). It is used for the builder only: store apps run under Docker's default profile and are curated, and gVisor would slow them down and break some of them (GPU, heavy disk I/O). It is optional: if it does not work easily in the spike (`NEXT.md` # App hosting from a repo), or makes builds too slow, the first version ships without it.
+
+**A VM for each build was turned down** (`DECISIONS.md` 2026-12-28). It is a stronger wall, but it needs a build service on the control-plane side, and it is too much work for what it adds here: a box is already one VM per user.
 
 ### The network
 
@@ -113,7 +115,10 @@ An allowlist of package hosts was considered and turned down: builds that fetch 
 
 ### The image tar is untrusted
 
-The builder exports the image as a tar, and the brain loads it with `docker load` through the socket proxy (the `IMAGES` family). A builder that was taken over can put any name in that tar, for example the Caddy image's name, and `docker load` would move that tag. So the brain ignores every name in the tar and tags the image by its ID itself, and nothing on the box may start an image by tag. Control-plane images and app images are pinned by digest today, and the build work checks that this stays true.
+The builder exports the image as a tar, and the brain loads it with `docker load` through the socket proxy (the `IMAGES` family). A builder that was taken over can put any name in that tar, for example the Caddy image's name, and `docker load` would move that tag. Tagging the image by its ID afterwards does not undo that. So two things must hold before the first build ships:
+
+- **No name in the tar reaches Docker.** The brain takes the names out of the tar before it loads it, and then tags the image by its ID itself.
+- **Nothing on the box starts an image by a tag a build could move.** This is not true today: a hosted box starts Caddy as `moose-caddy-acmedns:dev`, and a new box starts the brain as `moose-brain:dev` and the UI as `moose-ui:dev`, until a control-plane update names them by digest. They must start by digest or image ID.
 
 ## Deploys
 
@@ -134,15 +139,15 @@ A public repo needs nothing: moose clones it over HTTPS. A private repo, and dep
 - holds the App's key, and gives a box a short-lived installation token for the repos that user picked, when the box asks for one;
 - receives the App's webhooks, and passes each one on to the box that tracks that repo.
 
-A device-flow token kept on the box was turned down: refreshing a GitHub App user token needs the App's client secret, so the control plane would be in the path anyway. Asking for a token is a call that must prove which box is asking, so this waits on `NEXT.md` # Box ↔ cloud API authentication (hosted): a token must never go to a box that only claims a `box_id`.
+A device-flow token kept on the box was turned down: refreshing a GitHub App user token needs the App's client secret, so the control plane would be in the path anyway. Asking for a token is a call that must prove which box is asking: a token must never go to a box that only claims a `box_id`. The signed requests a box already makes for moose's AI (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) are that proof, and the token call uses the same signing.
 
-The token is kept by the brain, used for the fetch step only, and never reaches a build step or an app.
+A token covers one repo, is read-only and is short-lived. The brain keeps it, uses it for the fetch step only, and it never reaches a build step or an app.
 
 ## Public URLs and the app domain
 
 The install form asks **Only me** or **Public** and shows the URL. This is the access mode that exists (`ENVIRONMENT.md` # Per-app owner-only access). The hosted default stays Only me.
 
-**User apps get their own domain on the Public Suffix List** (`DECISIONS.md` 2026-12-17), for example `<slug>.<box>.onmoose.app`. The domain's name is not chosen yet. `onmoose.io` is not on the PSL (`ENVIRONMENT.md` # Networking & discovery), so today every app is same-site with the dashboard and the portal (`AUTH.md` # Roles, the elevation challenge). Door 2 already runs arbitrary code, but rarely. With this door, public arbitrary code becomes the main use. On a shared domain that brings two risks:
+**User apps get their own domain on the Public Suffix List** (`DECISIONS.md` 2026-12-17), as `<slug>.<box>.<app domain>`. The domain is not chosen or bought yet: the product is being renamed, and the domains are bought with the new name. Code must take the app domain as a setting and never assume it is the box's own domain. Store apps stay on the box's domain. `onmoose.io` is not on the PSL (`ENVIRONMENT.md` # Networking & discovery), so today every app is same-site with the dashboard and the portal (`AUTH.md` # Roles, the elevation challenge). Door 2 already runs arbitrary code, but rarely. With this door, public arbitrary code becomes the main use. On a shared domain that brings two risks:
 
 - **Same-site attacks on the dashboard:** cookie tossing between subdomains, and requests that `SameSite=Lax` does not stop.
 - **Domain reputation:** one phishing page on one box could get `onmoose.io` flagged by Safe Browsing, and that breaks every box and the portal.
@@ -153,7 +158,7 @@ A separate domain on the PSL removes both, and it gets its own Let's Encrypt rat
 - the second wildcard cert per box, and its acme-dns record on the control plane;
 - forward-auth (Only me) on the new domain. Its cookie is set for the box's `onmoose.io` domain today, so the sign-in needs one more step that sets a cookie on the app domain too.
 
-**Public** stays off for built apps until the app domain is live. Only me does not wait for it: an app behind forward-auth is far less exposed to both risks.
+**Every built app is on the app domain from its first deploy, Only me too** (`DECISIONS.md` 2026-12-28), so its URL does not change when the user makes it public. So the feature does not ship before the domain, its certs and the sign-in on it work, and it does not ship before the rename. Building and testing do not wait. **Public** also waits for the PSL listing and for a way to take an app down (# Abuse). Only me does not wait for the listing: the new domain alone already separates apps from the dashboard, and the listing adds the wall between two boxes.
 
 ## Abuse
 
@@ -169,7 +174,7 @@ Public user apps on a domain moose owns need terms of use, a way to report abuse
 ## The dashboard
 
 - **Install.** At the bottom of Settings → Installed apps, next to Door 2: **Install from a repo**. One screen: the URL, then the values moose read (name, slug, port, branch), then Only me or Public, then **Install**. A private repo the App cannot see shows **Connect GitHub**.
-- **Publish from a folder.** In Files, a folder with a `Dockerfile` shows **Publish**. It opens the same screen with the folder as the source.
+- **Publish from a folder.** **Publish a folder** is in the same place. The user picks a folder with a `Dockerfile`, and the same screen opens with the folder as the source. It is not in Files, because no control on screen links to that page (`DASHBOARD.md`).
 - **Build failures in plain words.** The common cases get a plain message: no `Dockerfile`, the port does not answer, the build ran out of memory or time. Each one has a **Copy a prompt for your agent** button. For example: "Add a Dockerfile and moose.yml to this repo for moose hosting. See <docs URL>."
 
 ## Docs for agents
@@ -182,6 +187,19 @@ Agents find what is written down. One author page covers the contract, `moose.ym
 
 This settles part of `NEXT.md` # Documentation surface for app authors.
 
+## The order of the work
+
+Settled on 2026-12-28 (`DECISIONS.md`):
+
+1. **The spike on the build sandbox** (`NEXT.md` # App hosting from a repo).
+2. **Publish from a folder** with a `Dockerfile`, Only me. A static site is the same path: a `Dockerfile` of a few lines that an agent writes. There is no separate path for static files.
+3. **Install from a public repo URL.**
+4. **`moose.yml`:** the data folder, a managed database, public paths, a subfolder.
+5. **Redeploy, and deploy on push.** Deploy on push needs the moose GitHub App, so it lands with step 6 if the App is not ready.
+6. **Private repos.**
+
+The author docs land with the steps they describe. Before launch we attack the builder ourselves on a test box, from a normal account, and try to break out.
+
 ## Later
 
 - Branch previews (`pr-12.<app>...`), Only me by default.
@@ -191,4 +209,4 @@ This settles part of `NEXT.md` # Documentation surface for app authors.
 
 ## Open questions
 
-Tracked in `NEXT.md` # App hosting from a repo: the spike on the build sandbox, the order of the first slices, the app domain's name, and what the build must define before slice 1.
+Tracked in `NEXT.md` # App hosting from a repo: the spike on the build sandbox, the app domain, and what the build must define before the first slice.
