@@ -42,7 +42,8 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17, and the order of the work on 2026-12-28 (`DECISIONS.md`, `APP_HOSTING.md` # The order of the work). What still blocks the first slice:
 
-- **A spike on the build sandbox.** Rootless BuildKit in a container under the daemon's remap, the tight seccomp and AppArmor profile it needs, and gVisor if it works easily. Most of it runs on a developer's Linux machine, in a local VM with the box's Debian, kernel and Docker settings. The last check is on the hosted OS image, in `CI / Cloud image`, because the kernel settings, the remap and AppArmor there are what a box really has.
+- **The last check of the build sandbox,** on the hosted OS image in `CI / Cloud image`. The local part is done (`docs/dev/spikes/build-sandbox.md`): rootless BuildKit works under the remap with a tight seccomp profile, and gVisor is not in the first version.
+- **AppArmor on the hosted image.** The image does not have the `apparmor` package, so containers very likely run with no AppArmor profile, for apps as well as for the builder. Check it on a booted box, then decide whether to add the package.
 - **The app domain.** It is bought with the product's new name, and the feature does not ship before then. It does not block building or testing.
 - **What the build must define before slice 1:**
   - who clones a repo (BuildKit's own git context, a one-shot git container, or `git` in the brain image);
@@ -60,7 +61,7 @@ The app domain, the way private repos are reached and the build sandbox's securi
 Private repos and deploy on push also need the moose GitHub App and the token and webhook calls on the control plane. The box's signed requests (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) already prove which box asks.
 
 **Context:** `APP_HOSTING.md` # The build sandbox, # Private repos, # Public URLs and the app domain, # Abuse, `APP_LIFECYCLE.md` # image digest pinning, `APP_ISOLATION.md` # User-namespace tiers.
-**Why Tier 1:** the spike decides how the builder is built, and the open points above decide the shape of the first slice.
+**Why Tier 1:** the open points above decide the shape of the first slice.
 
 ---
 
