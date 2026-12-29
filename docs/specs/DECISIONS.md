@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-29 — App hosting: moose works out how to run a project, and settings reach the build (#688)
+
+**Previously:** the project had to bring a `Dockerfile`, and moose never guessed how to run an app. No setting reached a build step. `moose.yml` came after the repo URL, and could not give a value to the app under the app's own name. Who clones a repo was open.
+**Now:** (1) When there is no `Dockerfile`, moose writes one, from a few rules of its own for Node, Vite, Python and static sites. (2) Rules also find the databases and the settings. The user is asked only for what is missing. (3) Projects the rules do not cover wait for the planned OS-wide agent. Both, and the user, fill in the same `moose.yml`. (4) Every setting the user enters reaches the build and the running app. Only the address of a database moose made stays out of the build. (5) A compose file is read for hints and never run. (6) `moose.yml` is built together with the repo URL, and has `env`, `dockerfile` and `context`. (7) A container of its own clones the repo. (8) The app page lets the user change the settings they entered, and add one.
+**Why:** (1) Of 21 public repos made with Lovable, Bolt or v0, 2 had a Dockerfile. Our users will not know what one is. We looked at Railpack, which does this for many languages, and turned it down: it is another company's project, its plan is made for its own builder, and our users' projects come in a few kinds. (3) A list of rules for every odd repo would never end. (4) Vite and Next.js build settings into their pages, and some projects do not build without them. A limit to names such as `VITE_` would need a list that keeps growing, and it protects little: the running app has the same secrets, much of the same code, and the internet. (7) The brain must read the files before the build, and a private repo's token must never reach the builder. (8) Keys change, and without this the only way is to remove the app and its data.
+**Affected docs:** `APP_HOSTING.md` # Import a project: the second slice, `NEXT.md` # App hosting from a repo.
+
 ## 2026-12-29 — App hosting: picking a folder makes and publishes the app, and everything else is on the app page (#688)
 
 **Previously:** the first slice only published a folder, and publishing it again came with redeploy, in a later step. **Publish a folder** was a link of its own in Settings → Installed apps, with a form. How the folder reaches the build, where builds live, how a built image is pinned and how a deploy is recorded were open. A store app keeps every data copy for 7 days, and its image may not change user.

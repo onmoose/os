@@ -30,7 +30,7 @@ There are two sources, and only the fetch step differs between them:
 
 ## The contract: a Dockerfile and a moose.yml
 
-The repo (or folder) holds a `Dockerfile` at its root, or in the folder `moose.yml` names. moose never guesses how to run an app. The user, or their agent, decides how it runs: a static file server, a Node server, a dev server with hot reload. A Dockerfile is cheap for an agent to write, even for a static site.
+The repo (or folder) holds a `Dockerfile` at its root, or where `moose.yml` says. When there is none, moose writes one for the common kinds of project (# Import a project # No Dockerfile). A Dockerfile that is there always wins.
 
 **What moose reads from the Dockerfile**, so that a simple app needs no `moose.yml`:
 
@@ -38,22 +38,30 @@ The repo (or folder) holds a `Dockerfile` at its root, or in the folder `moose.y
 - the health check from `HEALTHCHECK`, if there is one;
 - the name and slug from the repo name or the folder name.
 
-**`moose.yml` is optional.** It is a subset of the manifest schema (`APP_MANIFEST.md`), parsed by `internal/manifest`, and `moose manifest lint` checks it. The brain turns the Dockerfile and `moose.yml` into a full manifest and a compose file, the same way Door 2 makes its synthetic manifest. A sample with every field:
+**`moose.yml` is optional.** It uses the words of the manifest schema (`APP_MANIFEST.md`), parsed by `internal/manifest`, and `moose manifest lint` checks it. The brain turns the Dockerfile and `moose.yml` into a full manifest and a compose file, the same way Door 2 makes its synthetic manifest. A sample with every field:
 
 ```yaml
+moose: 1                   # the version of this format
 name: Trip planner
 port: 3000                 # overrides EXPOSE
-context: apps/web          # where the Dockerfile is, for a monorepo
-data: /app/data            # where the app keeps its files; default /moose/data
+dockerfile: apps/web/Dockerfile   # default: Dockerfile
+context: .                 # the folder the build sees; default: the root
+data: /app/data            # where the app keeps its files, one path or a list; default /moose/data
 services:
-  db: postgres             # a managed database, as in APP_MANIFEST.md # D
-access:
-  public_paths: [/api/*]   # as in APP_MANIFEST.md # E2
-config:                    # values the user sets in the dashboard, as in # D4
+  db: postgres             # postgres, mysql, mariadb or redis, as in APP_MANIFEST.md # D
+secrets: [auth]            # moose makes the value once, as in APP_MANIFEST.md # D2
+env:                       # what the app gets, under the names it expects
+  POSTGRES_URL: ${MOOSE_SERVICE_DB_DSN}
+  AUTH_SECRET: ${MOOSE_SECRET_AUTH}
+  BASE_URL: ${MOOSE_APP_URL}
+  LOG_LEVEL: info
+config:                    # values only the user knows, as in APP_MANIFEST.md # D4
   - app_env: MAPS_API_KEY
     title: Maps API key
     secret: true
 ```
+
+`dockerfile` and `context` are two fields, because a repo with several parts often keeps its Dockerfile in one folder and builds from the root. `access.public_paths` comes with Public, and `mount_source` with hot reload.
 
 Rules:
 
@@ -180,6 +188,102 @@ Tests set it to the box's own domain, where the cert and the login already work.
 - `CI / Build sandbox` has a `publish` case that takes the real path (`dev/cloud/build-sandbox/publish.sh`): publish Gatus and Excalidraw from a folder through the API, open them, publish a change and check the data, publish a broken version and check that the old one is back, restart the brain in the middle of a build, and go back to the earlier version by hand.
 - The hostile step and the hostile tar stay in that run.
 
+## Import a project: the second slice
+
+> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29), not built. It is for people whose code came from a tool such as Lovable or ChatGPT, or from an agent on the box. They do not know what a Dockerfile is, and most of their projects have none.
+
+The user pastes the URL of a public repo, or picks a folder. moose reads the project, works out how to run it, and publishes it. It asks only for what it cannot find.
+
+### What moose fills in, and who else can
+
+`moose.yml` is the one place that says what an app needs. Three hands can write it, and the rest of the pipeline does not know which one did:
+
+1. **The project itself,** when the repo or folder has the file.
+2. **moose's rules** (below), which make the same thing in memory from the project's files, again at each publish. They are plain code: free, instant, and the same answer each time.
+3. **The OS-wide agent,** when it exists. It handles the projects the rules do not.
+
+A field in the project's own `moose.yml` wins over a rule. What the user typed (a setting, the port, the start command) wins over both, and is kept with the app, never written into the project.
+
+**The rules stay few.** A rule must work for many projects, never for one repo. A new one is added when many imports fail in the same way.
+
+### Fetching a repo
+
+- **A container of its own does the clone,** on the build network, with the same firewall, no extra rights and no mounts. It clones the default branch, shallow and without submodules, and writes the files (without `.git`) as a tar to its output. The brain unpacks that into the build's source folder, with the limits a folder copy has (1 GB, 200,000 files), and records the commit.
+- **Why not BuildKit's own git support:** the brain must read the files before the build, and a private repo's token must later reach the clone and never the builder.
+- **HTTPS only,** and an address with a name or password in it is refused.
+- **Publish again** fetches the newest commit of the same branch.
+- The brain reads project files only through an `os.Root`, and only files up to 1 MB, because a repo is not trusted. The rules only read. They run nothing from the project.
+
+### No Dockerfile
+
+moose picks the first row that fits, and writes the Dockerfile next to the copy, never into the user's folder:
+
+| The project has | moose runs it as |
+|---|---|
+| `package.json` with Next.js, or with a `start` script | Node: install, `build` when there is one, then `start` |
+| `package.json` with Vite and no server | Build, then a static file server that sends unknown paths to `index.html` |
+| `requirements.txt` or `pyproject.toml` with Flask, FastAPI or Django | Python, with that framework's production server |
+| `index.html` | A static file server |
+
+- The package manager comes from the lock file, and the Node and Python versions from the project when it names one.
+- The app gets `PORT` and `HOST=0.0.0.0`, and the Dockerfile has a `USER` that is not root, so the app runs in the strict sandbox.
+- With Prisma migrations in the project, they run before each start.
+- **A project in one subfolder** is used from there.
+- **A Node or Python project that fits no row** makes the app page ask: "How do you start this app?" The answer is kept.
+- **Anything else** fails with a plain message. That includes a project with a separate frontend and backend, because each one joins the two in its own way.
+
+### Databases
+
+moose looks for a database in this order: a compose file, `.env.example`, the Prisma schema, then the libraries the project uses. **A compose file is only read, never run.** It gives the databases, the names the app uses for them, and the folders it keeps.
+
+- When it is clear that the app needs Postgres, MySQL, MariaDB or Redis, moose makes one without asking. The app page shows it.
+- The app gets the address as `DATABASE_URL`, or `REDIS_URL` for Redis (Valkey), and also under any other name the project uses for it.
+- A library alone is not always clear: a project can hold one it never uses. Then the app page asks.
+- **Supabase and Firebase stay where they are.** They are outside services, and the app keeps using them with the user's own keys.
+- A database is made at the first publish that needs it, and is never removed by a later publish.
+
+### Settings
+
+- **What moose asks for:** each name in `.env.example` with no real value (empty, or a placeholder such as `your-key-here`), and each `config:` entry.
+- **What it does not ask for:** a name with a real value, which is passed on as it is; the database's address; a few well-known names for the app's own address, which get `MOOSE_APP_URL`; and a few well-known names for a login secret (`AUTH_SECRET`, `NEXTAUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`), which moose generates once. These are exact names, so a Stripe or Google secret is still asked for.
+- **They reach the build too, all of them.** Many projects build the values into their pages, or refuse to build without them. A secret one is given to the build as a BuildKit secret, so it is not saved in the image or printed by moose. The project's own code can still do either. Other settings are build arguments.
+- **The one exception is the address of a database moose made.** The builder cannot reach it, so the build gets a fake address of the same kind, and only the running app gets the real one.
+- They are stored and shown as a store app's settings are (`APP_MANIFEST.md` # D4): a secret can be replaced and not read.
+
+### Data that would be lost
+
+Only the app's data folder is kept from one version to the next. An app that writes anywhere else looks fine and loses that data at the next publish. This can happen in the first slice too, so it is fixed first.
+
+1. **Each `VOLUME` of the built image** and each path in `data:` is a folder inside the app's data folder. It is in the data copy, so going back restores it.
+2. **A compose file's folders** count the same, when moose reads one.
+3. **SQLite with no path of its own** is put in the data folder, when the project reads its path from `DATABASE_URL`.
+4. **For the rest, moose looks at what the running app changed outside its data folder** (`docker diff`), without the usual places for temporary files. When it finds something that looks like data, the app page says so before the next publish. How well this works must be tested first.
+
+### The dashboard
+
+- **Custom app** gets a third choice: a repo URL. One field, then moose makes the app and opens its page, as for a folder.
+- **When something is missing,** the deploy stops before the build in a new state, `needs_input`. The app page lists the missing settings with empty fields and one **Publish** button. A folder app gets the same.
+- **A Settings row on the app page** shows the settings the user filled in, and lets them change, remove or add one. It does not show what moose sets itself, or a setting that has a value in the project. Adding one by that name overrides it. A change takes effect with the next publish, and the row says so.
+
+### What it looked like on real projects
+
+On 2026-12-29 the draft rules ran on 38 public repos. This shows that a project was recognised, not that it builds and runs.
+
+- Made with an app builder (Lovable, Bolt, v0): 21 of 21 recognised. 2 had a Dockerfile, 8 used Supabase or Firebase, none used Postgres.
+- Made with ChatGPT or a coding agent: 7 of 17. 7 of the other 10 have a separate frontend and backend, and one of those has a Dockerfile of its own. 2 are not web apps. 6 of the 17 used Postgres.
+
+### The order
+
+1. Data that would be lost.
+2. Settings and databases, with `moose.yml`.
+3. The Dockerfile moose writes, and the rules that find databases and settings.
+4. The repo URL.
+
+### How it is tested
+
+- Go tests for each rule, on small made-up projects, and for hostile ones: huge files, links out of the project, broken JSON and YAML.
+- `CI / Build sandbox` publishes real projects at a fixed commit through the API: a Lovable site, a v0 Next.js app, a Flask app, and one that needs Postgres. It checks that they answer, that the data is kept over a second publish, and that a secret setting is not in the image.
+
 ## The build sandbox
 
 A `Dockerfile`'s `RUN` lines are code the box did not write. Running the built app is already safe: it runs under the normal app sandbox. Building it is the new risk. The builder must make a small container for each `RUN` step, with its own namespaces and mounts, so it needs more power than an app and cannot run under the app sandbox as it is.
@@ -196,7 +300,7 @@ Rootless BuildKit makes the step containers without being root. A `RUN` step run
 **The container:**
 
 - **No Docker socket, no host mounts** except the build folder and the build cache.
-- **No moose secrets in the build.** No env, no config values, no tokens reach a build step. `RUN --mount=type=ssh` and `--mount=type=secret` get nothing.
+- **No moose secrets in the build.** No token of moose's own and no address of a managed database reaches a build step. The settings the user entered do (# Import a project # Settings).
 - **Limits.** Build time, memory, CPU, build-context size and cache disk all have limits, and one build runs at a time. Starting values: 20 minutes, 10 GB of disk for the build cache, and for memory a **soft limit** of half the box's RAM (2 GB on the smallest box), a hard limit 1 GB above it, and 4 GB of swap. Above the soft limit the kernel slows the build down and moves its memory to swap. A hard limit of 2 GB alone does not work, with or without swap: a normal Next.js app was killed most of the time, with most of the swap still free (`docs/dev/spikes/build-sandbox.md` # On the hosted image). The swap is a file that is on only while a build runs. The builder runs at a lower CPU priority than the apps, so a build does not slow down the apps people are using. The memory limits are on a systemd slice that holds the builder, because Docker has no flag for a soft limit that slows a container down. CPU is a container flag, the time limit is the brain's, the disk limit is a volume with a fixed size that holds BuildKit's state (its garbage collection only cleans up, and cannot stop a running step from filling the disk), and the context size is checked before the build starts.
 - **A cache belongs to one user at a time.** `RUN --mount=type=cache` folders are shared between the builds that use one cache, so one build could write into a cache another build reads. The apps of one user share the cache. When another admin builds, the cache is emptied first.
 - **What we record.** The commit SHA, the image ID and the digest of every base image the build pulled, kept with the deploy. `FROM` pulls whatever the user names, and the record is how a bad base image is traced.
@@ -304,8 +408,8 @@ Settled on 2026-12-28 (`DECISIONS.md`):
 
 1. **The spike on the build sandbox** (`NEXT.md` # App hosting from a repo).
 2. **Publish from a folder** with a `Dockerfile`, Only me (# Publish a folder: the first slice). A static site is the same path: a `Dockerfile` of a few lines that an agent writes. There is no separate path for static files.
-3. **Install from a public repo URL.**
-4. **`moose.yml`:** the data folder, a managed database, public paths, a subfolder.
+3. **Import a project** (# Import a project: the second slice): keep all of the app's data, settings and databases with `moose.yml`, a Dockerfile when there is none, and a public repo URL.
+4. **Public paths** in `moose.yml`, with Public.
 5. **Redeploy from a repo, and deploy on push.** Publishing a folder again is in step 2. Deploy on push needs the moose GitHub App, so it lands with step 6 if the App is not ready.
 6. **Private repos.**
 

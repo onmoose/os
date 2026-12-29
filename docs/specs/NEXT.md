@@ -40,7 +40,7 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 ### App hosting from a repo (`APP_HOSTING.md`)
 
-The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `APP_HOSTING.md` # Publish a folder: the first slice is the design of the first slice. What is still open:
+The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `APP_HOSTING.md` # Publish a folder: the first slice is the design of the first slice, and # Import a project: the second slice of the next one. What is still open:
 
 **Before launch:**
 
@@ -53,8 +53,8 @@ The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `AP
 
 **Before the slice that needs it:**
 
-- **Who clones a repo.** BuildKit's own git context works for a public repo (`docs/dev/spikes/build-sandbox.md`). For a private repo it would need the token inside the builder, which the spec forbids.
-- **The `moose.yml` schema:** its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows.
+- **Data written outside the data folder.** Whether `docker diff` tells real data from noise well enough to warn the user (`APP_HOSTING.md` # Data that would be lost).
+- **A project with a separate frontend and backend.** Left out of the second slice. It is 7 of the 38 repos we looked at.
 - **`mount_source` and the tier.** It is a folder bind (host tier), and admission refuses `image_user` with folders.
 
 Private repos and deploy on push also need the moose GitHub App and the token and webhook calls on the control plane. The box's signed requests (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) already prove which box asks.
