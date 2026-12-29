@@ -77,7 +77,7 @@ Rules:
 
 > **Proposed on 2026-12-29, waits for the maintainer's yes.** Not built.
 
-An admin on a hosted box picks a folder with a `Dockerfile`, watches the build, and gets a running app that only they can open. They change the files and press **Publish again**, and the new version takes over with the app's data kept. Publish again is in this slice, because an app nobody can change is not useful.
+An admin on a hosted box picks a folder with a `Dockerfile`. moose makes the app at once, opens its page, and builds and publishes it with no other step. Only the admin can open the app. They change the files and press **Publish again** on the same page, and the new version takes over with the app's data kept. Publish again is in this slice, because an app nobody can change is not useful.
 
 **Not in this slice:** `moose.yml`, `mount_source`, managed databases, repos, Public, and the app domain itself (# The app domain setting).
 
@@ -123,21 +123,21 @@ One container per build, with the settings in `docs/dev/spikes/build-sandbox.md`
 
 ### Deploys
 
-One row per publish, in a new table `app_deploys`: the app id, a number that counts up per app, the source (user, folder), who pressed Publish, the state, the failure kind and message, the image ID, the digests of the base images, and the times. The app id is made at the first publish and becomes the instance id, so the image tag and the log have a home before the app exists.
+One row per publish, in a new table `app_deploys`: the app id, a number that counts up per app, the source (user, folder), who pressed Publish, the state, the failure kind and message, the image ID, the digests of the base images, and the times. The app's row in `instances` is made when the folder is picked, before the first build, so the app page, the image tag and the log have a home from the start.
 
 - **States:** `waiting`, `building`, `starting`, then `live`, `failed`, `cancelled` or `replaced` (a newer publish of the same app took its place in the queue).
 - **The copy is made when Publish is pressed,** also for a publish that has to wait. The user gets the files as they were at that moment.
 - **The queue is the table.** One worker in the brain takes the oldest waiting row. When a restart cuts a build off, the brain removes the old builder and builds that row once more from its copy. A second cut fails it with a plain message.
 - **Logs** are files, `/var/lib/moose/state/builds/<app id>/<number>.log`, at most 2 MB each (the start and the end are kept). The last 5 deploys of an app keep their row and their log. The live log uses the stream format the app logs have.
-- **Endpoints,** all admin-only and only for the admin's own apps: `POST /api/v1/deploys` (a first publish), `POST /api/v1/apps/{id}/deploys` (publish again), `GET /api/v1/deploys`, `GET /api/v1/deploys/{id}`, `GET /api/v1/deploys/{id}/log` (stream), `POST /api/v1/deploys/{id}/cancel`.
+- **Endpoints,** all admin-only and only for the admin's own apps: `POST /api/v1/apps/from-folder` (makes the app and starts its first publish), `POST /api/v1/apps/{id}/deploys` (publish again), `GET /api/v1/apps/{id}/deploys`, `GET /api/v1/apps/{id}/deploys/{number}/log` (stream), `POST /api/v1/apps/{id}/deploys/{number}/cancel`.
 - **Audit:** `app.publish` with the folder and the deploy number, on success and on failure, and `app.publish_cancel`.
 
 ### The app it makes
 
 - **A generated manifest and compose,** as Door 2 has: one service, `app`, the port, `./data` bound at `/moose/data`, internet on, personal to the admin who published it. They pass the same admission rules.
 - **A new column, `instances.source`,** says `built`. The update check, the nightly updates and the catalog lookups skip a built app by it. The version of the app is its deploy number.
-- **Names.** The name is the folder's name, and the user can change it before the first publish. `manifest_id` is `built-<app id>`, so two folders with one name never mix. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
-- **The port** is the one the user typed, else the only TCP port in the built image. With none or several, the deploy fails and asks for the port. The next try is fast, because the build is cached.
+- **Names.** The name is the folder's name, and nobody is asked for it. `manifest_id` is `built-<app id>`, so two folders with one name never mix. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
+- **The port** is the only TCP port in the built image. With none or several, the deploy fails and the app page asks for the port. The brain keeps the answer for later deploys. The next try is fast, because the build is cached.
 - **The tier** is picked from the built image (# The pipeline): the image tier for a normal `USER`, the caps tier for root or none.
 - **The pin.** The compose override names the image by its ID (`image: sha256:…`), which no tag can move. `instance_images` gets a `local` flag that says there is no registry behind it.
 - **A missing image** is not pulled and not rebuilt. The app does not start, and the app page says: "The files of this app's version are missing on this box. Publish it again." The data is not touched.
@@ -146,7 +146,7 @@ One row per publish, in a new table `app_deploys`: the app id, a number that cou
 
 An image with a `HEALTHCHECK` is waited for as today. Without one, "the container runs" is not enough, because an app that listens on the wrong port also runs. So the app must also answer on its port. The brain asks through Caddy's probe socket (`HEALTH.md`), which reaches the app without the login, while visitors still see the splash page. Any answer from the app counts, also a 404. The wait is 120 seconds.
 
-- **A first publish that does not start leaves no app behind.** The deploy page shows the build log and the last lines the app wrote. So an app in the list always has a version that worked once.
+- **A first publish that fails keeps the app,** in the state `failed`, with nothing running. Its page shows the message, the build log and the last lines the app wrote, and **Publish again** is the way to try again. Until its first good version an app is not on the home screen, has no route and no Start button, and the startup and health checks skip it. **Uninstall** removes it.
 - **A later publish that does not start** puts the old version and its data back, as for any app.
 
 ### Publish again
@@ -161,10 +161,10 @@ Three things differ from a store app:
 
 ### The dashboard
 
-- **Settings → Installed apps:** a **Publish a folder** link next to **Custom app**. It shows only for admins, and only when app hosting is on.
-- **The publish page:** the folder chooser, the name, and the port (optional). The button is **Publish**.
-- **The deploy page:** the step it is at, the live log, and **Cancel**. When it is done, **Open**. When it failed, the plain message, **Copy a prompt for your agent**, and **Try again**.
-- **The app page:** where the store app has Updates, a built app has the folder, the version and when it was published, **Publish again**, a link to the last build's log, and the rollback button that exists. There is no Public switch yet.
+- **One door.** The **Custom app** link at the bottom of Settings → Installed apps stays the only link. On a hosted box with app hosting on, it first asks what to add: a folder, or a compose file as today. A repo becomes a third choice later.
+- **Picking a folder is the whole form.** The folder chooser opens, and the choice makes the app, opens its page and starts the build.
+- **The app page has everything else,** at `/settings/apps/<id>` like any app. While a deploy runs it shows the step, the live log and **Cancel**. After that it shows the folder, the version and when it was published, **Publish again**, the last build's log, the rollback button that exists, and Uninstall. After a failure it also shows the plain message and **Copy a prompt for your agent**. There is no Public switch yet.
+- **No automatic publish for a folder.** Changed files go live only when the user presses **Publish again**, so half-finished work never does. An automatic update switch comes with repos, where a new commit is a clear signal (# Deploys, deploy on push).
 
 The messages have a kind each: no `Dockerfile`, the folder is too big, not enough disk space, a build step failed, out of memory, out of time, moose does not know the port, the app does not answer on its port, the app stopped right after it started, and the build was cut off.
 
@@ -285,7 +285,7 @@ Public user apps on a domain moose owns need terms of use, a way to report abuse
 ## The dashboard
 
 - **Install.** At the bottom of Settings → Installed apps, next to Door 2: **Install from a repo**. One screen: the URL, then the values moose read (name, slug, port, branch), then Only me or Public, then **Install**. A private repo the App cannot see shows **Connect GitHub**.
-- **Publish from a folder.** **Publish a folder** is in the same place. The user picks a folder with a `Dockerfile`, and the same screen opens with the folder as the source. It is not in Files, because no control on screen links to that page (`DASHBOARD.md`).
+- **Publish from a folder.** It is behind the **Custom app** link in the same place: the user picks a folder with a `Dockerfile`, and moose makes the app, opens its page and builds it at once (# Publish a folder # The dashboard). It is not in Files, because no control on screen links to that page (`DASHBOARD.md`).
 - **Build failures in plain words.** The common cases get a plain message: no `Dockerfile`, the port does not answer, the build ran out of memory or time. Each one has a **Copy a prompt for your agent** button. For example: "Add a Dockerfile and moose.yml to this repo for moose hosting. See <docs URL>."
 
 ## Docs for agents
