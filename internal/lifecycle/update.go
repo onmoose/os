@@ -1079,6 +1079,13 @@ func (m *Manager) endPrevious(id string, rec updateRecord) {
 	m.reclaimImages(context.Background(), id, append(rec.NewImages, rec.DroppedImages...))
 }
 
+// reclaimReplaced removes the images of a version that was taken back. finishRecord
+// already tries, but Docker refuses while a stopped container still uses the
+// image. Call it once the old version's containers took their place.
+func (m *Manager) reclaimReplaced(ctx context.Context, id string, rec updateRecord) {
+	m.reclaimImages(ctx, id, rec.NewImages)
+}
+
 // keepGoodRecord ends a good update: its record is kept with the previous
 // generation as update.prev.json, so a rollback by hand knows what the update
 // added, and the older copy goes. The row is already written.
@@ -1207,6 +1214,13 @@ func (m *Manager) rollbackUpdate(ctx context.Context, inst store.Instance, oldMa
 	}
 	m.finishRecord(inst.ID, rec)
 	if rec.was() != "running" {
+		// The old version stays stopped, so its containers are made and not
+		// started. Until then the new version's stopped ones hold its images.
+		if out, err := m.docker.ComposeCreate(ctx, m.instanceDir(inst.ID), "moose-"+inst.ID); err != nil {
+			slog.Warn("update: make the old version's containers again", "instance_id", inst.ID, "err", err, "output", out)
+		} else {
+			m.reclaimReplaced(ctx, inst.ID, rec)
+		}
 		m.endRolledBack(inst, rec, kind, msg+". moose put the old version back")
 		m.splashWas(ctx, inst, oldMan, rec)
 		return errors.New(msg + ". moose put the old version back")
@@ -1215,6 +1229,7 @@ func (m *Manager) rollbackUpdate(ctx context.Context, inst store.Instance, oldMa
 		m.endUpdateFailed(ctx, inst, oldMan, rec.To, kind, msg+". The old version did not start again either", err)
 		return errors.New(msg + ". The old version did not start again either")
 	}
+	m.reclaimReplaced(ctx, inst.ID, rec)
 	m.endRolledBack(inst, rec, kind, msg+". moose put the old version back")
 	return errors.New(msg + ". moose put the old version back")
 }

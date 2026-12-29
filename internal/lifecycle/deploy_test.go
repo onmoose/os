@@ -443,7 +443,7 @@ func TestPublishAgain(t *testing.T) {
 	if removed(first.ImageID) {
 		t.Error("the one old version is gone")
 	}
-	inst, _ = e.again(id, "root", 0)
+	inst, third := e.again(id, "root", 0)
 	if !removed(first.ImageID) || removed(second.ImageID) {
 		t.Error("want exactly one old version kept")
 	}
@@ -460,6 +460,7 @@ func TestPublishAgain(t *testing.T) {
 	if inst = e.app(id); inst.Version != "2" || !strings.Contains(e.file(id, "compose.override.yml"), second.ImageID) {
 		t.Errorf("after the rollback: %+v", inst)
 	}
+	e.wantReclaimed(t, third.ImageID)
 }
 
 // A broken new version puts the old one and its data back, and an app that did
@@ -494,8 +495,9 @@ func TestPublishAgainBroken(t *testing.T) {
 	if err := e.m.Stop(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	e.again(id, "root", 0)
+	_, d := e.again(id, "root", 0)
 	check("a silent version of a stopped app", "stopped")
+	e.wantReclaimed(t, d.ImageID)
 	e.quiet(false)
 	if inst, _ := e.again(id, "root", 0); inst.State != "running" || inst.Version != "5" {
 		t.Errorf("a good version of a stopped app: %+v", inst)
