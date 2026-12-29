@@ -545,6 +545,7 @@ func TestCheckStructureHostPaths(t *testing.T) {
 		"moose's pins":           {vol(`./compose.pins.yml:/d`), "keeps for itself"},
 		"moose's env":            {vol(`./.env:/d`), "keeps for itself"},
 		"snapshots":              {vol(`./snapshots/x:/d`), "keeps for itself"},
+		"an update's older copy": {vol(`./compose.yml.prev.old:/d`), "keeps for itself"},
 		"variable":               {vol(`${X}:/d`), "variable"},
 		"variable without brace": {vol(`$X:/d`), "variable"},
 		"variable in the path":   {vol(`./data/${X}:/d`), "variable"},
