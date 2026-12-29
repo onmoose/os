@@ -399,3 +399,32 @@ func hasString(v any, s string) bool {
 	}
 	return false
 }
+
+// Compose refuses the same security_opt entry twice, so the override leaves out
+// the one a service sets itself and keeps it on every other service.
+func TestInstallNoNewPrivilegesSetByAuthor(t *testing.T) {
+	e := newTestEnv(t)
+	compose := strings.Replace(multiDirCompose, "  redis:\n", "  redis:\n    security_opt: [\"no-new-privileges:true\"]\n", 1)
+	e.writeCatalogApp(t, "multidir", compose, multiDirManifest())
+	e.docker.digests[testImage] = testDigest
+
+	inst, err := e.m.Install(context.Background(), mustLoadApp(t, e.m, "multidir"),
+		Owner{UserID: "u_admin", Username: "admin"}, store.ScopeHousehold, nil, "", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	var doc struct {
+		Services map[string]struct {
+			SecurityOpt []string `yaml:"security_opt"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(readInstanceFile(t, e, inst.ID, "compose.override.yml")), &doc); err != nil {
+		t.Fatalf("parse override: %v", err)
+	}
+	if got := doc.Services["redis"].SecurityOpt; len(got) != 0 {
+		t.Errorf("redis security_opt = %v, want none", got)
+	}
+	if got := doc.Services["app"].SecurityOpt; len(got) != 1 || got[0] != noNewPrivileges {
+		t.Errorf("app security_opt = %v, want %s", got, noNewPrivileges)
+	}
+}

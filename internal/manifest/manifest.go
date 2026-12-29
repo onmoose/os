@@ -408,8 +408,9 @@ func CleanStoragePath(raw string) (string, error) {
 		return "", fmt.Errorf("leaves the app's folder")
 	}
 	first, _, _ := strings.Cut(clean, "/")
-	// An update keeps the generation before the last as <name>.old.
-	if slices.Contains(reservedInstancePaths, strings.TrimSuffix(first, ".old")) {
+	// An update keeps the generation before the last as <name>.old, and writes
+	// a file as <name>.tmp before it takes its place.
+	if slices.Contains(reservedInstancePaths, strings.TrimSuffix(strings.TrimSuffix(first, ".tmp"), ".old")) {
 		return "", fmt.Errorf("names %s, which moose keeps for itself in the app's folder", first)
 	}
 	return clean, nil

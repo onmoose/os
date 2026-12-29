@@ -32,78 +32,16 @@ func reject(format string, args ...any) error {
 	return &Error{Message: fmt.Sprintf(format, args...)}
 }
 
-type rawService struct {
-	Ports       []any  `yaml:"ports"`
-	Privileged  bool   `yaml:"privileged"`
-	CapAdd      []any  `yaml:"cap_add"`
-	NetworkMode string `yaml:"network_mode"`
-	Pid         string `yaml:"pid"`
-	Ipc         string `yaml:"ipc"`
-	UsernsMode  string `yaml:"userns_mode"`
-	Build       any    `yaml:"build"`
-	Volumes     []any  `yaml:"volumes"`
-	Extends     any    `yaml:"extends"`
-	User        any    `yaml:"user"` // string or bare YAML int
-	Devices     []any  `yaml:"devices"`
-	EnvFile     any    `yaml:"env_file"` // a path, or a list of paths or mappings
-	VolumesFrom []any  `yaml:"volumes_from"`
-	UseAPI      bool   `yaml:"use_api_socket"`
-	PostStart   []hook `yaml:"post_start"`
-	PreStop     []hook `yaml:"pre_stop"`
-
-	ContainerName string `yaml:"container_name"`
-	Hostname      string `yaml:"hostname"`
-	Domainname    string `yaml:"domainname"`
-	Networks      any    `yaml:"networks"` // a list of names, or a mapping
-	SecurityOpt   []any  `yaml:"security_opt"`
-	Cgroup        string `yaml:"cgroup"`
-	CgroupParent  string `yaml:"cgroup_parent"`
-	UTS           string `yaml:"uts"`
-	Sysctls       any    `yaml:"sysctls"`
-	GPUs          any    `yaml:"gpus"`
-	LabelFile     any    `yaml:"label_file"`
-	Provider      any    `yaml:"provider"`
-	Deploy        struct {
-		Replicas  *int `yaml:"replicas"`
-		Resources struct {
-			Reservations struct {
-				Devices []any `yaml:"devices"`
-			} `yaml:"reservations"`
-		} `yaml:"resources"`
-	} `yaml:"deploy"`
-}
-
-type hook struct {
-	Privileged bool `yaml:"privileged"`
-}
-
-type composeDoc struct {
-	Services map[string]rawService `yaml:"services"`
-	Include  any                   `yaml:"include"`
-	Configs  map[string]fileSource `yaml:"configs"`
-	Secrets  map[string]fileSource `yaml:"secrets"`
-	Networks map[string]network    `yaml:"networks"`
-}
-
-// network is a top-level networks entry, kept as written so that a key the
-// rules do not know is refused.
-type network map[string]any
-
-// fileSource is a top-level configs or secrets entry. file: names a file on the
-// box that compose mounts into the app.
-type fileSource struct {
-	File any `yaml:"file"`
-}
-
-// Check validates the compose syntax via `docker compose config` and then
-// applies the structural rejection rules to the verbatim YAML. It inspects the
-// raw (un-normalized) compose so relative bind paths aren't rewritten to
-// absolute by compose's normalization.
+// Check applies the structural rejection rules to the verbatim YAML, then
+// validates the compose syntax via `docker compose config`. The rules come
+// first, so Compose never opens a file that a refused compose names. They
+// inspect the raw (un-normalized) compose so relative bind paths aren't
+// rewritten to absolute by compose's normalization.
 func Check(ctx context.Context, composeBytes []byte) error {
-	if err := validateSyntax(ctx, composeBytes); err != nil {
+	if err := CheckStructure(ctx, composeBytes); err != nil {
 		return err
 	}
-	return CheckStructure(ctx, composeBytes)
+	return validateSyntax(ctx, composeBytes)
 }
 
 // CheckManifest applies the manifest-side admission rules — declarations that
@@ -255,22 +193,187 @@ func checkImageUser(man *manifest.Manifest) error {
 // refuses a numeric user: for every app; this also catches a name.
 // Door-symmetric, and `moose manifest check` runs it too, like CheckManifest.
 func CheckManifestCompose(man *manifest.Manifest, composeBytes []byte) error {
-	var doc composeDoc
-	if err := yaml.Unmarshal(composeBytes, &doc); err != nil {
-		return reject("compose is not valid YAML: %v", err)
+	doc, err := parseCompose(composeBytes)
+	if err != nil {
+		return err
 	}
-	for _, name := range sortedKeys(doc.Services) {
-		svc := doc.Services[name]
+	services, networks := mapping(doc["services"]), mapping(doc["networks"])
+	for _, name := range sortedKeys(services) {
+		svc := mapping(services[name])
 		if !man.Permissions.Internet {
-			nets, _ := serviceNetworks(svc.Networks)
+			nets, _ := serviceNetworks(svc["networks"])
 			for _, n := range sortedKeys(nets) {
-				if doc.Networks[n]["internal"] != true {
+				if mapping(networks[n])["internal"] != true {
 					return reject("service %q joins network %q, and the app has no internet permission — set internal: true on that network, or remove it", name, n)
 				}
 			}
 		}
-		if man.ImageUser && svc.User != nil {
+		if man.ImageUser && svc["user"] != nil {
 			return reject("manifest sets image_user: true and service %q sets user: in the compose, so the image's own user would not apply. Remove user: from the compose (APP_MANIFEST.md # B)", name)
+		}
+	}
+	return nil
+}
+
+// The keys a compose may use. Admission refuses any other key, so a key that
+// Compose adds later is refused until someone decides it is safe. A key belongs
+// here when it changes nothing outside the app's containers, or when a rule
+// below checks its value. x- keys are always allowed.
+var (
+	topKeys = keySet("services", "networks", "configs", "name", "version")
+
+	serviceKeys = keySet(
+		// What runs inside the container, and when.
+		"image", "command", "entrypoint", "environment", "working_dir", "labels", "healthcheck",
+		"depends_on", "restart", "init", "tty", "stdin_open", "stop_signal", "stop_grace_period",
+		"profiles", "platform", "pull_policy", "expose", "configs",
+		// The container's own memory, files and limits, or less than the default.
+		"read_only", "tmpfs", "shm_size", "ulimits", "cap_drop", "mem_limit", "mem_reservation", "cpus", "pids_limit",
+		// Checked below.
+		"volumes", "volumes_from", "env_file", "networks", "container_name", "hostname", "domainname",
+		"user", "security_opt", "deploy",
+	)
+
+	// A configs entry holds its text in the compose. file: and environment:
+	// would read from the box.
+	configKeys = keySet("content")
+
+	volumeKeys      = keySet("type", "source", "target", "read_only", "consistency", "bind", "tmpfs")
+	volumeBindKeys  = keySet("create_host_path")
+	volumeTmpfsKeys = keySet("size", "mode")
+
+	deployKeys      = keySet("replicas", "resources")
+	resourceKeys    = keySet("limits", "reservations")
+	limitKeys       = keySet("cpus", "memory", "pids")
+	reservationKeys = keySet("cpus", "memory")
+
+	networkKeys        = keySet("driver", "internal", "labels", "attachable", "enable_ipv6", "external")
+	serviceNetworkKeys = keySet("aliases", "priority", "gw_priority")
+)
+
+// What to do instead, for the refused keys people often paste.
+var (
+	topHints = map[string]string{
+		"include": "apps must be self-contained in one compose file",
+		"secrets": "use environment: instead",
+		"volumes": "named volumes are not supported; use a bind mount like ./data/name and remove this block",
+	}
+
+	serviceHints = map[string]string{
+		"ports":          "host ports are not allowed; moose routes apps via Caddy on internal networks, so remove the ports mapping",
+		"privileged":     "apps run unprivileged; remove it",
+		"cap_add":        "apps get no added capabilities; remove it",
+		"build":          "apps must ship a prebuilt image, not a Dockerfile",
+		"extends":        "apps must be self-contained in one compose file",
+		"network_mode":   "moose manages app networking; remove it",
+		"pid":            "namespace sharing is not allowed; remove it",
+		"ipc":            "namespace sharing is not allowed; remove it",
+		"userns_mode":    "namespace sharing is not allowed; remove it",
+		"devices":        "list the device paths in the manifest's permissions.devices",
+		"gpus":           "set permissions.gpu in the manifest",
+		"use_api_socket": "apps get no access to Docker; remove it",
+		"logging":        "moose keeps and shows app logs itself; remove it",
+		"post_start":     "hooks are not supported; run the step in the entrypoint or in a one-off service",
+		"pre_stop":       "hooks are not supported; run the step in the entrypoint",
+		"secrets":        "use environment: instead",
+	}
+)
+
+func keySet(keys ...string) map[string]bool {
+	out := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out
+}
+
+// checkKeys refuses the first key of m that is not allowed. where names the
+// block in the message.
+func checkKeys(where string, m map[string]any, allowed map[string]bool, hints map[string]string) error {
+	for _, key := range sortedKeys(m) {
+		if allowed[key] || strings.HasPrefix(key, "x-") {
+			continue
+		}
+		field := key + ":"
+		switch v := m[key].(type) {
+		case string, bool, int:
+			field = fmt.Sprintf("%s: %v", key, v)
+		}
+		hint := hints[key]
+		if hint == "" {
+			hint = "moose does not allow this key; remove it"
+		}
+		return reject("%s sets %s — %s", where, field, hint)
+	}
+	return nil
+}
+
+// mapping returns v as a mapping, or an empty one.
+func mapping(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+
+// block is mapping for a value that must be a mapping or absent.
+func block(where string, v any) (map[string]any, error) {
+	m, ok := v.(map[string]any)
+	if !ok && v != nil {
+		return nil, reject("%s must be a mapping", where)
+	}
+	return m, nil
+}
+
+// list reads a value that must be a list or absent.
+func list(where string, v any) ([]any, error) {
+	l, ok := v.([]any)
+	if !ok && v != nil {
+		return nil, reject("%s must be a list", where)
+	}
+	return l, nil
+}
+
+// parseCompose reads the one YAML document of a compose file. It refuses what
+// Compose would read differently from these rules: a second document, which
+// Compose merges into the first, and a tag such as !reset or !override.
+func parseCompose(composeBytes []byte) (map[string]any, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(composeBytes))
+	var doc map[string]any
+	for i := 0; ; i++ {
+		var node yaml.Node
+		err := dec.Decode(&node)
+		if errors.Is(err, io.EOF) {
+			return doc, nil
+		}
+		if err != nil {
+			return nil, reject("compose is not valid YAML: %v", err)
+		}
+		if err := checkTags(&node); err != nil {
+			return nil, err
+		}
+		var v any
+		if err := node.Decode(&v); err != nil {
+			return nil, reject("compose is not valid YAML: %v", err)
+		}
+		switch {
+		case i == 0:
+			if doc, err = block("compose", v); err != nil {
+				return nil, err
+			}
+		case v != nil: // an empty document, as a trailing --- leaves, is fine
+			return nil, reject("compose holds more than one YAML document — keep it all in one, with no --- in the middle")
+		}
+	}
+}
+
+func checkTags(n *yaml.Node) error {
+	switch n.ShortTag() {
+	case "", "!!str", "!!int", "!!bool", "!!null", "!!float", "!!map", "!!seq", "!!timestamp", "!!merge":
+	default:
+		return reject("compose uses the YAML tag %s on line %d — remove it", n.ShortTag(), n.Line)
+	}
+	for _, c := range n.Content {
+		if err := checkTags(c); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -281,44 +384,58 @@ func CheckManifestCompose(man *manifest.Manifest, composeBytes []byte) error {
 // shelling out to `docker compose config -q` would turn pure unit tests into
 // flaky integration tests.
 func CheckStructure(_ context.Context, composeBytes []byte) error {
-	var doc composeDoc
-	if err := yaml.Unmarshal(composeBytes, &doc); err != nil {
-		return reject("compose is not valid YAML: %v", err)
-	}
-	if err := checkOneDocument(composeBytes); err != nil {
+	doc, err := parseCompose(composeBytes)
+	if err != nil {
 		return err
 	}
-	if len(doc.Services) == 0 {
+	services, err := block("services", doc["services"])
+	if err != nil {
+		return err
+	}
+	if len(services) == 0 {
 		return reject("compose declares no services")
-	}
-	if doc.Include != nil {
-		return reject("compose uses include: — apps must be self-contained in one compose file")
-	}
-	for _, top := range []struct {
-		field   string
-		entries map[string]fileSource
-	}{{"configs", doc.Configs}, {"secrets", doc.Secrets}} {
-		for _, k := range sortedKeys(top.entries) {
-			if top.entries[k].File != nil {
-				return reject("%s entry %q uses file: — apps cannot mount a file from the box this way; remove it", top.field, k)
-			}
-		}
-	}
-	for _, name := range sortedKeys(doc.Networks) {
-		if err := checkNetwork(name, doc.Networks[name]); err != nil {
-			return err
-		}
 	}
 	// Iterate in sorted order so rejection messages are stable across runs;
 	// without this, table-driven tests would be flaky on the "first failing
 	// service" message.
 	var binds []bind
-	for _, name := range sortedKeys(doc.Services) {
-		svcBinds, err := checkService(name, doc.Services[name])
+	for _, name := range sortedKeys(services) {
+		svc, err := block("service "+strconv.Quote(name), services[name])
+		if err != nil {
+			return err
+		}
+		svcBinds, err := checkService(name, svc)
 		if err != nil {
 			return err
 		}
 		binds = append(binds, svcBinds...)
+	}
+	// The top level comes after the services, so a named volume is reported
+	// where it is mounted before the volumes: block that declares it.
+	if err := checkKeys("compose", doc, topKeys, topHints); err != nil {
+		return err
+	}
+	for _, top := range []struct {
+		field string
+		check func(where string, m map[string]any) error
+	}{
+		{"configs", func(where string, m map[string]any) error { return checkKeys(where, m, configKeys, nil) }},
+		{"networks", checkNetwork},
+	} {
+		entries, err := block(top.field, doc[top.field])
+		if err != nil {
+			return err
+		}
+		for _, name := range sortedKeys(entries) {
+			where := fmt.Sprintf("%s entry %q", top.field, name)
+			m, err := block(where, entries[name])
+			if err != nil {
+				return err
+			}
+			if err := top.check(where, m); err != nil {
+				return err
+			}
+		}
 	}
 	return checkNestedBinds(binds)
 }
@@ -340,28 +457,23 @@ func checkNestedBinds(binds []bind) error {
 }
 
 // checkNetwork allows only a network of the app's own, with Docker's ordinary
-// settings. name is the key in the top-level networks block.
-func checkNetwork(name string, n network) error {
+// settings.
+func checkNetwork(where string, n map[string]any) error {
+	if err := checkKeys(where, n, networkKeys, map[string]string{
+		"name": "an app may only use networks of its own",
+	}); err != nil {
+		return err
+	}
 	for _, key := range sortedKeys(n) {
 		val := n[key]
 		switch {
 		case strings.HasPrefix(key, "x-"):
-			continue
 		case strings.Contains(fmt.Sprint(val), "$"):
-			return reject("network %q uses a variable in %s: — write the value itself", name, key)
-		}
-		switch key {
-		case "internal", "labels", "attachable", "enable_ipv6":
-		case "driver":
-			if val != "bridge" && val != "" && val != nil {
-				return reject("network %q sets driver: %v — only the default bridge driver is allowed", name, val)
-			}
-		case "external":
-			if val != false {
-				return reject("network %q is external: — an app may only use networks of its own", name)
-			}
-		default:
-			return reject("network %q sets %s: — moose manages app networking; remove it", name, key)
+			return reject("%s uses a variable in %s: — write the value itself", where, key)
+		case key == "driver" && val != "bridge" && val != "" && val != nil:
+			return reject("%s sets driver: %v — only the default bridge driver is allowed", where, val)
+		case key == "external" && val != false:
+			return reject("%s is external: — an app may only use networks of its own", where)
 		}
 	}
 	return nil
@@ -404,90 +516,91 @@ func reservedName(name string) bool {
 
 // checkNames applies to every name a service is reached by: its own, its
 // container_name, hostname, domainname and network aliases.
-func checkNames(svc string, s rawService) error {
-	nets, ok := serviceNetworks(s.Networks)
+func checkNames(svc string, s map[string]any) error {
+	nets, ok := serviceNetworks(s["networks"])
 	if !ok {
 		return reject("service %q has a networks: block that moose cannot read", svc)
 	}
-	names := []struct{ field, val string }{
-		{"service name", svc}, {"container_name", s.ContainerName}, {"hostname", s.Hostname}, {"domainname", s.Domainname},
+	type dnsName struct {
+		field string
+		val   any
+	}
+	names := []dnsName{{"service name", svc}}
+	for _, field := range []string{"container_name", "hostname", "domainname"} {
+		if v := s[field]; v != nil {
+			names = append(names, dnsName{field, v})
+		}
 	}
 	for _, net := range sortedKeys(nets) {
 		if strings.Contains(net, "$") {
 			return reject("service %q uses a variable in networks: — write the name itself", svc)
 		}
-		for _, key := range sortedKeys(nets[net]) {
-			switch key {
-			case "priority", "gw_priority":
-			case "aliases":
-				aliases, ok := nets[net][key].([]any)
-				if !ok && nets[net][key] != nil {
-					return reject("service %q has aliases: that are not a list", svc)
-				}
-				for _, a := range aliases {
-					names = append(names, struct{ field, val string }{"network alias", fmt.Sprint(a)})
-				}
-			default:
-				return reject("service %q sets %s: on network %q — moose manages app networking; remove it", svc, key, net)
-			}
+		where := fmt.Sprintf("service %q, network %q,", svc, net)
+		if err := checkKeys(where, nets[net], serviceNetworkKeys, nil); err != nil {
+			return err
+		}
+		aliases, err := list(where+" aliases", nets[net]["aliases"])
+		if err != nil {
+			return err
+		}
+		for _, a := range aliases {
+			names = append(names, dnsName{"network alias", a})
 		}
 	}
 	for _, n := range names {
-		if strings.Contains(n.val, "$") {
+		val := fmt.Sprint(n.val)
+		if strings.Contains(val, "$") {
 			return reject("service %q uses a variable in its %s — write the value itself", svc, n.field)
 		}
-		if reservedName(n.val) {
-			return reject("service %q uses the %s %q, which moose keeps for itself — choose another name", svc, n.field, n.val)
+		if reservedName(val) {
+			return reject("service %q uses the %s %q, which moose keeps for itself — choose another name", svc, n.field, val)
 		}
 	}
 	return nil
 }
 
-// checkIsolation refuses keys that give a service less isolation than moose's
-// default.
-func checkIsolation(name string, svc rawService) error {
-	for _, o := range svc.SecurityOpt {
-		if o != "no-new-privileges" && o != "no-new-privileges:true" {
-			return reject("service %q sets security_opt: %v — only no-new-privileges is allowed", name, o)
+// checkDeploy allows one replica and memory and CPU settings.
+func checkDeploy(svc string, v any) error {
+	where := fmt.Sprintf("service %q, deploy,", svc)
+	deploy, err := block(where, v)
+	if err != nil {
+		return err
+	}
+	if err := checkKeys(where, deploy, deployKeys, nil); err != nil {
+		return err
+	}
+	if n := deploy["replicas"]; n != nil {
+		// moose is a single-node appliance: a second replica buys no
+		// availability and Caddy routes to one upstream alias per instance.
+		// The main service also has its container_name pinned for the per-app
+		// Logs tail (APP_LIFECYCLE.md # Locked: override file contents), which
+		// compose refuses to scale.
+		if i, ok := n.(int); !ok || i > 1 {
+			return reject("service %q sets deploy.replicas: %v — moose is a single-node appliance and runs one replica per service; remove deploy.replicas", svc, n)
 		}
 	}
-	var field string
-	switch {
-	case svc.CgroupParent != "":
-		field = "cgroup_parent"
-	case svc.Sysctls != nil:
-		field = "sysctls"
-	case svc.GPUs != nil:
-		field = "gpus (set permissions.gpu in the manifest)"
-	case len(svc.Deploy.Resources.Reservations.Devices) > 0:
-		field = "deploy.resources.reservations.devices (set the manifest's permissions)"
-	case svc.LabelFile != nil:
-		field = "label_file"
-	case svc.Provider != nil:
-		field = "provider"
-	default:
-		return nil
+	resources, err := block(where+" resources", deploy["resources"])
+	if err != nil {
+		return err
 	}
-	return reject("service %q sets %s — not allowed in the compose; remove it", name, field)
-}
-
-// checkOneDocument refuses a second YAML document. Compose merges every
-// document of a file, and the rules here read only the first one. An empty
-// document, as a trailing --- leaves, is fine.
-func checkOneDocument(composeBytes []byte) error {
-	dec := yaml.NewDecoder(bytes.NewReader(composeBytes))
-	for i := 0; ; i++ {
-		var doc any
-		err := dec.Decode(&doc)
-		switch {
-		case errors.Is(err, io.EOF):
-			return nil
-		case err != nil:
-			return reject("compose is not valid YAML: %v", err)
-		case i > 0 && doc != nil:
-			return reject("compose holds more than one YAML document — keep it all in one, with no --- in the middle")
+	if err := checkKeys(where+" resources", resources, resourceKeys, nil); err != nil {
+		return err
+	}
+	for _, part := range []struct {
+		field   string
+		allowed map[string]bool
+	}{{"limits", limitKeys}, {"reservations", reservationKeys}} {
+		m, err := block(where+" resources."+part.field, resources[part.field])
+		if err != nil {
+			return err
+		}
+		if err := checkKeys(where+" resources."+part.field, m, part.allowed, map[string]string{
+			"devices": "set permissions.gpu or permissions.devices in the manifest",
+		}); err != nil {
+			return err
 		}
 	}
+	return nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -499,81 +612,55 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func checkService(name string, svc rawService) ([]bind, error) {
-	switch {
-	case len(svc.Ports) > 0:
-		return nil, reject("service %q declares host ports (ports:) — moose routes apps via Caddy on internal networks; remove the ports mapping", name)
-	case svc.Privileged:
-		return nil, reject("service %q sets privileged: true — Tier-3 apps run unprivileged; capability-needing apps belong in Tier 2", name)
-	case len(svc.CapAdd) > 0:
-		return nil, reject("service %q uses cap_add — Tier-3 apps get no added capabilities", name)
-	case svc.Build != nil:
-		return nil, reject("service %q declares build: — apps must ship a prebuilt image, not a Dockerfile", name)
-	case svc.Extends != nil:
-		return nil, reject("service %q uses extends: — apps must be self-contained in one compose file", name)
-	case len(svc.Devices) > 0:
-		return nil, reject("service %q declares devices: — remove it and list the device paths in the manifest's permissions.devices", name)
-	case svc.UseAPI:
-		return nil, reject("service %q sets use_api_socket: true — apps get no access to Docker", name)
-	case svc.Deploy.Replicas != nil && *svc.Deploy.Replicas > 1:
-		// moose is a single-node appliance: a second replica buys no
-		// availability and Caddy routes to one upstream alias per instance.
-		// The main service additionally has its container_name pinned for the
-		// per-app Logs tail (APP_LIFECYCLE.md # Locked: override file contents),
-		// which compose refuses to scale — so reject the unsupported config at
-		// admission, naming the field, instead of failing opaquely at `up`.
-		return nil, reject("service %q sets deploy.replicas: %d — moose is a single-node appliance and runs one replica per service; remove deploy.replicas", name, *svc.Deploy.Replicas)
+// checkService checks one service and returns its bind sources.
+func checkService(name string, svc map[string]any) ([]bind, error) {
+	where := fmt.Sprintf("service %q", name)
+	if err := checkKeys(where, svc, serviceKeys, serviceHints); err != nil {
+		return nil, err
 	}
-	for _, h := range append(append([]hook{}, svc.PostStart...), svc.PreStop...) {
-		if h.Privileged {
-			return nil, reject("service %q has a post_start or pre_stop hook with privileged: true — Tier-3 apps run unprivileged", name)
+	if err := checkUser(name, svc["user"]); err != nil {
+		return nil, err
+	}
+	if err := checkNames(name, svc); err != nil {
+		return nil, err
+	}
+	if err := checkDeploy(name, svc["deploy"]); err != nil {
+		return nil, err
+	}
+	opts, err := list(where+" security_opt", svc["security_opt"])
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range opts {
+		if o != "no-new-privileges" && o != "no-new-privileges:true" {
+			return nil, reject("service %q sets security_opt: %v — only no-new-privileges is allowed", name, o)
 		}
 	}
-	// Compose fills a variable in after these checks, so the value here would
-	// not be the value that runs.
-	for _, f := range []struct{ field, val string }{
-		{"network_mode", svc.NetworkMode}, {"pid", svc.Pid}, {"ipc", svc.Ipc}, {"userns_mode", svc.UsernsMode},
-		{"cgroup", svc.Cgroup}, {"uts", svc.UTS},
-	} {
-		if strings.Contains(f.val, "$") {
-			return nil, reject("service %q uses a variable in %s: — write the value itself", name, f.field)
+	froms, err := list(where+" volumes_from", svc["volumes_from"])
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range froms {
+		from, ok := v.(string)
+		if !ok || strings.HasPrefix(from, "container:") || strings.Contains(from, "$") {
+			return nil, reject("service %q uses volumes_from: %v — name only a service of this compose file", name, v)
 		}
 	}
-	if m := svc.NetworkMode; m == "host" || m == "none" || strings.HasPrefix(m, "container:") {
-		return nil, reject("service %q sets network_mode: %s — not allowed; moose manages app networking", name, m)
+	if err := checkEnvFile(name, svc["env_file"]); err != nil {
+		return nil, err
 	}
-	for _, ns := range []struct{ field, val string }{
-		{"pid", svc.Pid}, {"ipc", svc.Ipc}, {"userns_mode", svc.UsernsMode},
-		{"cgroup", svc.Cgroup}, {"uts", svc.UTS},
-	} {
-		if ns.val == "host" {
-			return nil, reject("service %q sets %s: host — host namespace sharing is not allowed", name, ns.field)
-		}
-	}
-	for _, check := range []func() error{
-		func() error { return checkUser(name, svc.User) },
-		func() error { return checkNames(name, svc) },
-		func() error { return checkIsolation(name, svc) },
-		func() error { return checkEnvFile(name, svc.EnvFile) },
-	} {
-		if err := check(); err != nil {
-			return nil, err
-		}
+	volumes, err := list(where+" volumes", svc["volumes"])
+	if err != nil {
+		return nil, err
 	}
 	var binds []bind
-	for _, v := range svc.Volumes {
+	for _, v := range volumes {
 		src, err := checkVolume(name, v)
 		if err != nil {
 			return nil, err
 		}
 		if src != "" {
 			binds = append(binds, bind{name, src})
-		}
-	}
-	for _, v := range svc.VolumesFrom {
-		from, ok := v.(string)
-		if !ok || strings.HasPrefix(from, "container:") || strings.Contains(from, "$") {
-			return nil, reject("service %q uses volumes_from: %v — name only a service of this compose file", name, v)
 		}
 	}
 	return binds, nil
@@ -630,31 +717,48 @@ func checkUser(name string, u any) error {
 }
 
 // checkVolume allows only bind mounts of a folder or file inside the app's own
-// folder (./data/…). Absolute host paths, paths that leave the folder, the
-// folder itself and named volumes are rejected (APP_MANIFEST.md: bind mounts
-// only, no Docker named volumes for app data). A variable in the type or the
-// source is rejected too: compose fills it in after this check. It returns the
-// cleaned bind source, or "" for a mount that binds nothing.
+// folder (./data/…) and tmpfs mounts. Absolute host paths, paths that leave the
+// folder, the folder itself and named volumes are rejected (APP_MANIFEST.md:
+// bind mounts only, no Docker named volumes for app data). A variable in the
+// type or the source is rejected too: compose fills it in after this check. It
+// returns the cleaned bind source, or "" for a mount that binds nothing.
 func checkVolume(svc string, v any) (string, error) {
 	switch t := v.(type) {
 	case string:
 		src, _, _ := strings.Cut(t, ":")
 		return classifyBindSource(svc, src)
 	case map[string]any:
+		where := fmt.Sprintf("service %q, volume,", svc)
+		if err := checkKeys(where, t, volumeKeys, nil); err != nil {
+			return "", err
+		}
+		for _, sub := range []struct {
+			key     string
+			allowed map[string]bool
+		}{{"bind", volumeBindKeys}, {"tmpfs", volumeTmpfsKeys}} {
+			m, err := block(where+" "+sub.key, t[sub.key])
+			if err != nil {
+				return "", err
+			}
+			if err := checkKeys(where+" "+sub.key, m, sub.allowed, nil); err != nil {
+				return "", err
+			}
+		}
 		typ, _ := t["type"].(string)
 		src, _ := t["source"].(string)
-		if strings.Contains(typ, "$") {
+		switch {
+		case strings.Contains(typ, "$"):
 			return "", reject("service %q uses a variable in a volume type: — write the value itself", svc)
-		}
-		if strings.Contains(src, "$") || typ == "bind" || isPath(src) {
+		case strings.Contains(src, "$") || typ == "bind" || isPath(src):
 			return classifyBindSource(svc, src)
-		}
-		if typ == "volume" || (typ == "" && src != "") {
+		case typ == "volume" || (typ == "" && src != ""):
 			return "", reject("service %q mounts named volume %q — use a relative bind mount like ./data/%s instead", svc, src, src)
+		case typ != "tmpfs" && typ != "":
+			return "", reject("service %q uses a volume of type %q — use a bind mount or tmpfs", svc, typ)
 		}
 		return "", nil
 	default:
-		return "", nil
+		return "", reject("service %q has a volume entry moose cannot read: %v", svc, v)
 	}
 }
 
@@ -694,6 +798,11 @@ func validateSyntax(ctx context.Context, composeBytes []byte) error {
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "compose.yml")
 	if err := os.WriteFile(path, composeBytes, 0o600); err != nil {
+		return fmt.Errorf("admission write: %w", err)
+	}
+	// env_file: .env is the .env moose writes at install. Compose fails on a
+	// missing env file, so give it an empty one.
+	if err := os.WriteFile(filepath.Join(dir, ".env"), nil, 0o600); err != nil {
 		return fmt.Errorf("admission write: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", path, "config", "-q")
