@@ -24,15 +24,24 @@ import (
 	"github.com/onmoose/os/internal/store"
 )
 
+// envFileValue writes a value a person typed as compose reads it back from a .env
+// file. Compose fills in "$x" there, and quotes, "#" and a backslash mean something too.
+func envFileValue(v string) string {
+	if !strings.ContainsAny(v, "$'\"\\# \t`") {
+		return v
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`).Replace(v) + `"`
+}
+
 // mailEnvLines renders a provider as the MOOSE_MAIL_* env lines: the discrete
 // fields plus a Symfony-style DSN, since apps differ in what they consume.
 func mailEnvLines(p store.MailProvider) []string {
 	return []string{
-		"MOOSE_MAIL_HOST=" + p.Host,
+		"MOOSE_MAIL_HOST=" + envFileValue(p.Host),
 		"MOOSE_MAIL_PORT=" + strconv.Itoa(p.Port),
-		"MOOSE_MAIL_USER=" + p.Username,
-		"MOOSE_MAIL_PASSWORD=" + p.Password,
-		"MOOSE_MAIL_FROM=" + p.FromAddress,
+		"MOOSE_MAIL_USER=" + envFileValue(p.Username),
+		"MOOSE_MAIL_PASSWORD=" + envFileValue(p.Password),
+		"MOOSE_MAIL_FROM=" + envFileValue(p.FromAddress),
 		"MOOSE_MAIL_ENCRYPTION=" + p.Encryption,
 		// Boolean projections of the encryption mode, for apps that take two
 		// separate flags rather than the string or DSN — STARTTLS vs implicit
@@ -40,7 +49,7 @@ func mailEnvLines(p store.MailProvider) []string {
 		// which Paperless surfaces). Compose can't derive these from the string.
 		"MOOSE_MAIL_USE_TLS=" + strconv.FormatBool(p.Encryption == store.MailEncryptionSTARTTLS),
 		"MOOSE_MAIL_USE_SSL=" + strconv.FormatBool(p.Encryption == store.MailEncryptionTLS),
-		"MOOSE_MAIL_DSN=" + mailDSN(p),
+		"MOOSE_MAIL_DSN=" + envFileValue(mailDSN(p)),
 	}
 }
 
