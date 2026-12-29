@@ -1,6 +1,6 @@
 # moose app hosting: your own apps, from a repo or a folder
 
-> **Draft, not built.** Working spec for letting a user host their own app on a hosted box: from a GitHub repo URL, or from a folder an agent wrote on the box. Hosted profile only. Captures a design discussion held on 2026-12-10 (`DECISIONS.md` 2026-12-10). The two blocking decisions, the app domain and how private repos are reached, were made on 2026-12-17, with the build sandbox's security design (`DECISIONS.md` 2026-12-17). The order of the work, and that nothing ships before the product's rename, were settled on 2026-12-28 (`DECISIONS.md` 2026-12-28). What is still open before the build starts is in `NEXT.md` # App hosting from a repo. Companion to `APP_MANIFEST.md` (the schema `moose.yml` is a subset of), `APP_LIFECYCLE.md` (the install, update and rollback path a built app joins), `APP_ISOLATION.md` (the sandbox it runs in), `ENVIRONMENT.md` (hosted access modes and certs), `TERMINAL_APPS.md` (the agents that write apps on the box) and `DASHBOARD.md` (Door 2, which this sits next to).
+> **Partly built.** The first slice, # Publish a folder, is built (#727) and off on every box until the app domain is set. The rest is a draft. Working spec for letting a user host their own app on a hosted box: from a GitHub repo URL, or from a folder an agent wrote on the box. Hosted profile only. Captures a design discussion held on 2026-12-10 (`DECISIONS.md` 2026-12-10). The two blocking decisions, the app domain and how private repos are reached, were made on 2026-12-17, with the build sandbox's security design (`DECISIONS.md` 2026-12-17). The order of the work, and that nothing ships before the product's rename, were settled on 2026-12-28 (`DECISIONS.md` 2026-12-28). What is still open is in `NEXT.md` # App hosting from a repo. Companion to `APP_MANIFEST.md` (the schema `moose.yml` is a subset of), `APP_LIFECYCLE.md` (the install, update and rollback path a built app joins), `APP_ISOLATION.md` (the sandbox it runs in), `ENVIRONMENT.md` (hosted access modes and certs), `TERMINAL_APPS.md` (the agents that write apps on the box) and `DASHBOARD.md` (Door 2, which this sits next to).
 
 ## Goal
 
@@ -115,7 +115,7 @@ The brain calls finish after every build, and at its own start for a build a res
 
 One container per build, with the settings in `docs/dev/spikes/build-sandbox.md`, plus these:
 
-- **The image comes out on stdout, never as a file.** The brain reads the tar as a stream and writes a new one straight into `docker load`. Tested on a laptop on 2026-12-29 (Docker 28, no remap; not on the hosted image yet): BuildKit puts the names last in the tar, and Docker loads a tar with only the blobs and our own manifest, under the same image ID. The brain checks that the ID it computed is the ID Docker loaded.
+- **The image comes out on stdout, never as a file.** The brain reads the tar as a stream and writes a new one straight into `docker load`. Tested on the hosted image, with the remap and the socket proxy in between: BuildKit puts the names last in the tar, and Docker loads a tar with only the blobs and our own manifest, under the same image ID. The brain checks that the ID it computed is the ID Docker loaded.
 - **`--log-driver none`.** Docker would otherwise write the whole image into the journal.
 - **A heartbeat.** The socket proxy closes a stream that is quiet for 10 minutes. The builder writes an empty line to its log every minute, so a long quiet step does not lose the build.
 - **The firewall also drops all IPv6** from the builder. The tested rules only named IPv4 ranges.
@@ -177,7 +177,7 @@ Tests set it to the box's own domain, where the cert and the login already work.
 ### How it is tested
 
 - Go tests for the queue, the tar rewrite (hostile tars included), the pins, the restart cases and Publish again.
-- `CI / Build sandbox` moves from its own script to the real path: publish Gatus and Excalidraw from a folder through the API, open them, publish a change and check the data, publish a broken version and check that the old one is back, and restart the brain in the middle of a build.
+- `CI / Build sandbox` has a `publish` case that takes the real path (`dev/cloud/build-sandbox/publish.sh`): publish Gatus and Excalidraw from a folder through the API, open them, publish a change and check the data, publish a broken version and check that the old one is back, restart the brain in the middle of a build, and go back to the earlier version by hand.
 - The hostile step and the hostile tar stay in that run.
 
 ## The build sandbox
