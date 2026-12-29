@@ -17,7 +17,8 @@ import { api, waitForJob, type Instance, type Job } from "@/api";
 import Button from "@/components/ui/Button.vue";
 import ConfirmDialog from "@/components/ui/ConfirmDialog.vue";
 
-const props = defineProps<{ app: Instance }>();
+// link draws it as a text link, on the page of an app moose builds (#727).
+const props = defineProps<{ app: Instance; link?: boolean }>();
 const qc = useQueryClient();
 
 const from = computed(() => props.app.update.updated_from ?? "");
@@ -44,7 +45,17 @@ const rollback = useMutation({
 
 <template>
   <div class="space-y-1">
+    <button
+      v-if="link"
+      type="button"
+      class="cursor-pointer rounded-md text-sm text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selection disabled:cursor-default disabled:opacity-50"
+      :disabled="rollback.isPending.value || app.state === 'updating'"
+      @click="confirm?.open()"
+    >
+      {{ rollback.isPending.value ? "Going back…" : `Go back to version ${from}` }}
+    </button>
     <Button
+      v-else
       variant="secondary"
       size="sm"
       :disabled="rollback.isPending.value || app.state === 'updating'"

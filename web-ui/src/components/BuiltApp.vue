@@ -74,7 +74,7 @@ async function copyPrompt() {
           <div class="min-w-0 flex-1">
             <div class="text-sm font-medium">{{ app.unpublished ? "Not published yet" : `Version ${app.version}` }}</div>
             <div class="text-xs wrap-anywhere text-muted-foreground">
-              From {{ built.folder }}. Changed something? Publish again to update the app.
+              From {{ built.folder }}. Click Publish again if you've made changes to the project.
             </div>
           </div>
           <Button v-if="!askPort || current" size="sm" :disabled="publish.isPending.value || app.state === 'updating'" @click="publish.mutate()">
@@ -116,9 +116,9 @@ async function copyPrompt() {
 
         <div v-if="app.update.updated_from && !current" class="flex flex-wrap items-center gap-3 px-5 py-4">
           <div class="min-w-0 flex-1 text-xs text-muted-foreground">
-            If version {{ app.version }} does not work well, you can go back to version {{ app.update.updated_from }}.
+            Use this to go back to your previous version.
           </div>
-          <RollbackButton v-if="app.update.can_rollback" :app="app" />
+          <RollbackButton v-if="app.update.can_rollback" :app="app" link />
         </div>
       </Card>
       <p v-if="publish.isError.value" class="text-sm text-destructive">Couldn't publish: {{ message(publish.error.value) }}</p>
