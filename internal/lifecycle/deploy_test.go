@@ -1,6 +1,7 @@
 package lifecycle
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,6 +43,7 @@ type fakeBuilds struct {
 	setUp    chan struct{}
 	diff     string
 	diffErr  error
+	appLogs  string // what the app wrote, "app says hi" when empty
 }
 
 func (f *fakeBuilds) BuildCopy(_ context.Context, req protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
@@ -140,10 +142,12 @@ func (f *fakeBuilds) Inspect(_ context.Context, id string) (builder.Config, erro
 	defer f.mu.Unlock()
 	return f.configs[id], nil
 }
-func (f *fakeBuilds) Tag(context.Context, string, string) error         { return nil }
-func (f *fakeBuilds) RemoveLeftovers(context.Context) error             { return nil }
-func (f *fakeBuilds) Logs(context.Context, string, int) (string, error) { return "app says hi", nil }
-func (f *fakeBuilds) Diff(context.Context, string) (string, error)      { return f.diff, f.diffErr }
+func (f *fakeBuilds) Tag(context.Context, string, string) error { return nil }
+func (f *fakeBuilds) RemoveLeftovers(context.Context) error     { return nil }
+func (f *fakeBuilds) Logs(context.Context, string, int) (string, error) {
+	return cmp.Or(f.appLogs, "app says hi"), nil
+}
+func (f *fakeBuilds) Diff(context.Context, string) (string, error) { return f.diff, f.diffErr }
 
 type buildEnv struct {
 	*testEnv

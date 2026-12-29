@@ -29,7 +29,7 @@ func TestBuiltApp(t *testing.T) {
 	if err := s.SetBuiltAppPort("site", 3000); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := s.GetBuiltApp("site"); err != nil || !reflect.DeepEqual(a, BuiltApp{"site", "Projects/site", 3000, []string{}}) {
+	if a, err := s.GetBuiltApp("site"); err != nil || !reflect.DeepEqual(a, BuiltApp{InstanceID: "site", Folder: "Projects/site", Port: 3000, Volumes: []string{}}) {
 		t.Errorf("built app = %+v, %v", a, err)
 	}
 	if err := s.SetBuiltAppVolumes("site", []string{"/a", "/b c"}); err != nil {

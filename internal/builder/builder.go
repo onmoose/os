@@ -81,6 +81,12 @@ type Spec struct {
 	// "Dockerfile".
 	Context    string
 	Dockerfile string
+	// Values are what the build is given, Hide the ones its log must not
+	// show, and NoCache makes every step run again: a changed secret does not
+	// by itself.
+	Values  []Value
+	Hide    []string
+	NoCache bool
 	// From host-agent (protocol.BuildStartResponse).
 	StateDir        string
 	CgroupParent    string
@@ -110,7 +116,10 @@ func (b *Builder) Build(ctx context.Context, spec Spec, log io.Writer) (Result, 
 	if err := prepare(ctx); err != nil {
 		return Result{}, err
 	}
-	args := runArgs(spec, seccomp, ids)
+	args, env, err := runArgs(spec, seccomp, ids)
+	if err != nil {
+		return Result{}, err
+	}
 
 	name := container(spec.ID)
 	remove(ctx, name) // left by a build that was cut off
@@ -118,8 +127,9 @@ func (b *Builder) Build(ctx context.Context, spec Spec, log io.Writer) (Result, 
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	tail := &logTail{to: log}
+	tail := &logTail{to: log, hide: Hide(spec.Hide)}
 	run := exec.CommandContext(ctx, "docker", args...)
+	run.Env = append(os.Environ(), env...)
 	run.Stderr = tail
 	stdout, err := run.StdoutPipe()
 	if err != nil {
@@ -194,8 +204,12 @@ func buildError(err error, last []string) error {
 	return ErrBuildFailed
 }
 
-func runArgs(spec Spec, seccomp, ids string) []string {
-	args := []string{"run", "--rm", "--name", container(spec.ID), "--label", label + "=true",
+func runArgs(spec Spec, seccomp, ids string) (args, env []string, err error) {
+	values, env, err := valueFlags(spec.Values)
+	if err != nil {
+		return nil, nil, err
+	}
+	args = []string{"run", "--rm", "--name", container(spec.ID), "--label", label + "=true",
 		// The image comes out on stdout, and Docker's log would keep a copy.
 		"--log-driver", "none",
 		"--network", network, "--pids-limit", "4096",
@@ -213,15 +227,17 @@ func runArgs(spec Spec, seccomp, ids string) []string {
 	if spec.CgroupParent != "" {
 		args = append(args, "--cgroup-parent", spec.CgroupParent)
 	}
-	return append(args, Image, "-c",
-		// The Docker socket proxy closes a stream that is quiet for 10 minutes,
-		// and a long step can be. The empty lines are not kept in the log.
-		`while sleep 60; do echo >&2; done & exec buildctl-daemonless.sh "$@"`, "build",
+	args = append(args, values...)
+	args = append(args, Image, "-c", startScript, "build",
 		"build", "--progress=plain", "--frontend", "dockerfile.v0",
 		"--local", "context="+path.Join("/src", spec.Context),
 		"--local", "dockerfile="+path.Join("/src", path.Dir(spec.Dockerfile)),
 		"--opt", "filename="+path.Base(cmp.Or(spec.Dockerfile, "Dockerfile")),
 		"--output", "type=docker")
+	if spec.NoCache {
+		args = append(args, "--no-cache")
+	}
+	return args, env, nil
 }
 
 // files writes the seccomp profile and the id map. The Docker CLI reads the
@@ -403,6 +419,7 @@ var baseLine = regexp.MustCompile(`^#\d+ \[[^\]]*\] FROM (\S+@sha256:[0-9a-f]{64
 // keeps the last lines and the base images.
 type logTail struct {
 	to    io.Writer
+	hide  *strings.Replacer
 	part  []byte
 	last  []string
 	bases []string
@@ -433,6 +450,9 @@ func (t *logTail) flush() {
 	t.part = t.part[:0]
 	if line == "" {
 		return
+	}
+	if t.hide != nil {
+		line = t.hide.Replace(line)
 	}
 	if len(line) > maxLine {
 		line = line[:maxLine]

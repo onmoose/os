@@ -5,9 +5,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/onmoose/os/internal/builder"
 	"github.com/onmoose/os/internal/store"
 )
 
@@ -364,4 +366,122 @@ func TestGoingBackKeepsTheEarlierValuesAfterManyFailures(t *testing.T) {
 	if v, err := e.store.GetDeploySettings(id, 2); err != nil || len(v) != 1 || v[0].Value != "one" {
 		t.Fatalf("the earlier version's values: %v, %v", v, err)
 	}
+}
+
+func TestBuildValues(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("moose.yml", `moose: 1
+services: {db: postgres, cache: redis}
+secrets: [auth]
+env:
+  GREETING: hello $5
+  AUTH_SECRET: ${MOOSE_SECRET_AUTH}
+  PG: ${MOOSE_SERVICE_DB_DSN}
+  BASE: ${MOOSE_APP_URL}/x
+config: [{app_env: API_KEY, secret: true}, {app_env: PUBLIC_KEY, secret: true, required: false}]
+`)
+	inst, _ := e.first("unused\n")
+	id := inst.ID
+	e.put("Dockerfile", "ok\n  arg PUBLIC_KEY OTHER=1\n")
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-user-key"}, {AppEnv: "PUBLIC_KEY", Value: "pk-user-key"}, {AppEnv: "GREETING", Value: "mine"}})
+	build := func() builder.Spec {
+		t.Helper()
+		if _, d := e.publish(id); d.State != store.DeployLive {
+			t.Fatalf("deploy = %+v", d)
+		}
+		return e.b.specs[len(e.b.specs)-1]
+	}
+	spec := build()
+	got := map[string]builder.Value{}
+	for _, v := range spec.Values {
+		got[v.Name] = v
+	}
+	url := e.m.URLOf(e.app(id))
+	for name, want := range map[string]builder.Value{
+		"GREETING":      {Value: "mine", Arg: true},
+		"BASE":          {Value: url + "/x", Arg: true},
+		"MOOSE_APP_URL": {Value: url, Arg: true},
+		"AUTH_SECRET":   {Value: standInSecret, Arg: true},
+		"PG":            {Value: "postgres://moose:moose@db.invalid:5432/moose", Arg: true},
+		"DATABASE_URL":  {Value: "postgres://moose:moose@db.invalid:5432/moose", Arg: true},
+		"REDIS_URL":     {Value: "redis://moose:moose@redis.invalid:6379/1", Arg: true},
+		"API_KEY":       {Value: "sk-user-key", Secret: true},
+		"PUBLIC_KEY":    {Value: "pk-user-key", Secret: true, Arg: true},
+	} {
+		want.Name = name
+		if got[name] != want {
+			t.Errorf("%s = %+v, want %+v", name, got[name], want)
+		}
+	}
+	// Nothing moose made gets in.
+	secrets, _ := e.store.GetInstanceSecrets(id)
+	for _, v := range spec.Values {
+		for _, g := range e.grants(id) {
+			if strings.Contains(v.Value, g.Password) {
+				t.Errorf("%s holds a database password", v.Name)
+			}
+		}
+		if strings.Contains(v.Value, secrets[0].Value) {
+			t.Errorf("%s holds a generated secret", v.Name)
+		}
+	}
+	if !slices.Contains(spec.Hide, "sk-user-key") || !slices.Contains(spec.Hide, "pk-user-key") {
+		t.Errorf("hide = %q", spec.Hide)
+	}
+
+	// Steps run again only when a secret changed.
+	if !spec.NoCache || build().NoCache {
+		t.Error("no-cache: want it for the first secrets, and not for the same ones")
+	}
+	e.set(id, []store.InstanceConfig{{AppEnv: "GREETING", Value: "another"}})
+	if build().NoCache {
+		t.Error("a plain value turned the cache off")
+	}
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-new-key"}})
+	if !build().NoCache || build().NoCache {
+		t.Error("no-cache: want it once after a secret changed")
+	}
+	// A build that fails with new secrets leaves the cache in doubt.
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-third-key"}})
+	e.put("Dockerfile", "fail")
+	e.publish(id)
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-new-key"}})
+	e.put("Dockerfile", "ok")
+	if !build().NoCache {
+		t.Error("no-cache: the failed build left steps behind")
+	}
+}
+
+func TestBuildLogHidesSecretsOfTheApp(t *testing.T) {
+	e := newBuildEnv(t)
+	inst, _ := e.first("ok")
+	id := inst.ID
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-user-key", Secret: true}})
+	e.put("moose.yml", "moose: 1\nsecrets: [auth]\nservices: {db: postgres}\n")
+	e.again(id, "ok", 0)
+	secrets, _ := e.store.GetInstanceSecrets(id)
+	words := []string{"sk-user-key", secrets[0].Value, e.grants(id)[0].Password}
+	e.b.appLogs = "crash: " + strings.Join(words, " ")
+	e.quiet(true)
+	_, d := e.again(id, "ok", 0)
+	log, err := os.ReadFile(e.m.BuildLog(id, d.Number))
+	if err != nil || !strings.Contains(string(log), "crash: *** *** ***") {
+		t.Errorf("log = %s, %v", log, err)
+	}
+	for _, w := range words {
+		if strings.Contains(string(log), w) || strings.Contains(d.Message, w) {
+			t.Errorf("%q is in the log or the message", w)
+		}
+	}
+}
+
+// publish publishes the folder as it is now.
+func (e *buildEnv) publish(id string) (store.Instance, store.Deploy) {
+	e.t.Helper()
+	d, err := e.m.PublishAgain(context.Background(), id, e.owner.UserID, 0)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	d = e.wait(id, d.Number)
+	return e.app(id), d
 }

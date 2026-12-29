@@ -686,9 +686,26 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 	if err := m.store.SetDeploySettings(id, d.Number, src.values); err != nil {
 		return mooseFault(err)
 	}
-	res, err := m.build(ctx, inst, dir, src, *d, log)
+	values, err := buildValues(src, id, m.URLOf(inst))
 	if err != nil {
 		return err
+	}
+	mark := secretsMark(values)
+	fresh := mark != app.SecretsMark
+	if fresh {
+		if err := m.store.SetBuiltAppSecretsMark(id, cacheUnknown); err != nil {
+			return mooseFault(err)
+		}
+	}
+	res, err := m.build(ctx, inst, *d, builder.Spec{Source: dir, Context: src.Context, Dockerfile: src.Dockerfile,
+		Values: values, Hide: secretValues(values), NoCache: fresh}, log)
+	if err != nil {
+		return err
+	}
+	if fresh {
+		if err := m.store.SetBuiltAppSecretsMark(id, mark); err != nil {
+			return mooseFault(err)
+		}
 	}
 	d.ImageID, d.Bases = res.ImageID, res.Bases
 	image := []store.InstanceImage{{Service: "app", Image: builtTagPrefix + id + ":" + strconv.Itoa(d.Number), Digest: res.ImageID, Ref: res.ImageID}}
@@ -722,6 +739,9 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		if out, lerr := m.builder.Logs(lctx, "moose-"+id+"-app", 50); lerr == nil && strings.TrimSpace(out) != "" {
+			if hide := m.hiddenFromLog(id, secretValues(values)); hide != nil {
+				out = hide.Replace(out)
+			}
 			fmt.Fprintf(log, "\nThe last lines the app wrote:\n%s\n", out)
 		}
 	}
@@ -738,7 +758,7 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 
 // build makes the image. A build disk that is full gets one more try with an
 // empty cache, because the cache is most of what is on it.
-func (m *Manager) build(ctx context.Context, inst store.Instance, dir string, src source, d store.Deploy, log *buildLog) (builder.Result, error) {
+func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy, spec builder.Spec, log *buildLog) (builder.Result, error) {
 	var oom bool
 	try := func(empty bool) (builder.Result, error) {
 		bid := buildID(inst.ID, d.Number)
@@ -760,7 +780,8 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, dir string, sr
 			bctx, stop := context.WithCancelCause(tctx)
 			defer stop(nil)
 			go m.watchDisk(bctx, stop)
-			res, err = m.builder.Build(bctx, builder.Spec{ID: bid, Source: dir, Context: src.Context, Dockerfile: src.Dockerfile, StateDir: host.StateDir, CgroupParent: host.CgroupParent, AppArmorProfile: host.AppArmorProfile}, log)
+			spec.ID, spec.StateDir, spec.CgroupParent, spec.AppArmorProfile = bid, host.StateDir, host.CgroupParent, host.AppArmorProfile
+			res, err = m.builder.Build(bctx, spec, log)
 			if err != nil && errors.Is(context.Cause(bctx), errDiskLow) {
 				err = &deployFailure{kind: DeployFailedNoSpace, msg: "moose stopped the build, because the drive is almost full. Free up some space and publish it again", cause: errDiskLow}
 			}
@@ -1254,4 +1275,24 @@ func (l *buildLog) Close() error {
 		_, err = l.f.WriteString("\n... the log is too long. These are its last lines ...\n" + strings.Join(l.tail, ""))
 	}
 	return errors.Join(err, l.f.Close())
+}
+
+// hiddenFromLog is what an app's own lines must not put in the build log: the
+// user's secrets, and the secrets and passwords moose made for it.
+func (m *Manager) hiddenFromLog(id string, secrets []string) *strings.Replacer {
+	generated, err := m.store.GetInstanceSecrets(id)
+	if err != nil {
+		slog.Warn("deploy: read the secrets to hide them", "instance_id", id, "err", err)
+	}
+	for _, s := range generated {
+		secrets = append(secrets, s.Value)
+	}
+	grants, err := m.store.GetServiceGrants(id)
+	if err != nil {
+		slog.Warn("deploy: read the databases to hide their passwords", "instance_id", id, "err", err)
+	}
+	for _, g := range grants {
+		secrets = append(secrets, g.Password)
+	}
+	return builder.Hide(secrets)
 }
