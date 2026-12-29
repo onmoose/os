@@ -4,7 +4,7 @@
 // the version, Publish again, the deploy that runs now with Cancel, why the last one failed, and the way back to the earlier version.
 import { computed, ref, watch } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { ApiError, api, type BuiltApp, type Deploy, type Instance } from "@/api";
+import { ApiError, api, type AtRisk, type BuiltApp, type Deploy, type Instance } from "@/api";
 import { agentPrompt, canPrompt, currentDeploy, deployStep } from "@/deploys";
 import { useDeployLog } from "@/useDeployLog";
 import RollbackButton from "@/components/RollbackButton.vue";
@@ -26,6 +26,15 @@ const query = useQuery({
   queryFn: () => api.get<BuiltApp>(`/apps/${id.value}/deploys`),
 });
 const built = computed(() => query.data.value ?? null);
+
+// Folders the next publish would lose. It has a key of its own, because the
+// answer can take seconds and must not be asked for again at every app event.
+const atRisk = useQuery({
+  queryKey: computed(() => ["app-at-risk", id.value, props.app.version]),
+  queryFn: () => api.get<AtRisk>(`/apps/${id.value}/at-risk`),
+  enabled: computed(() => !props.app.unpublished),
+});
+const lost = computed(() => new Intl.ListFormat("en").format(atRisk.data.value?.folders ?? []));
 const deploys = computed<Deploy[]>(() => built.value?.deploys ?? []);
 const latest = computed<Deploy | null>(() => deploys.value[0] ?? null);
 const current = computed(() => currentDeploy(deploys.value));
@@ -78,6 +87,9 @@ async function copyPrompt() {
     <p v-if="query.isLoading.value" class="text-sm text-muted-foreground">Loading…</p>
     <p v-else-if="query.isError.value" class="text-sm text-destructive">Couldn't load this. {{ message(query.error.value) }}</p>
     <template v-else-if="built">
+      <Notice v-if="lost" tone="warning" title="Some data in this app will be lost when you publish again" class="wrap-anywhere">
+        The app saves files in {{ lost }}, which moose doesn't keep. Save them in /moose/data instead.
+      </Notice>
       <Card class="divide-y divide-border">
         <div class="flex flex-wrap items-center gap-3 px-5 py-4">
           <div class="min-w-0 flex-1">

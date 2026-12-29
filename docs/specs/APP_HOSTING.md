@@ -262,11 +262,10 @@ Only the app's data folder and the folders below are kept from one version to th
 - **The copy of the data has them,** so a version that fails and going back both restore them. A version with another `USER` gets these folders with the data folder. Uninstall removes the folders and the volumes.
 - **Not every path counts.** `/`, `/moose/data`, and `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/var/run` and `/var/tmp` are left out. A publish fails with a plain message when a path holds `:`, `$` or a control character, or when the app has more than 10.
 - **A `VOLUME` that holds the app's code keeps the first version's code,** as in plain Docker. moose cannot tell code from data there: some apps have their data in their `WORKDIR`.
-- **moose looks at what the running app changed outside them** (`docker diff`), and returns the folders that look like data: `GET /api/v1/apps/{id}/at-risk`, at most 5. It leaves out system places (except inside the image's `WORKDIR`), caches, logs and other temporary files. It is a guess. It misses data in those places, and it can name a folder that an app only fills for itself.
+- **moose looks at what the running app changed outside them** (`docker diff`), and returns the folders that look like data: `GET /api/v1/apps/{id}/at-risk`, at most 5. The app page warns about them above the publish row. It leaves out system places (except inside the image's `WORKDIR`), caches, logs and other temporary files. It is a guess. It misses data in those places, and it can name a folder that an app only fills for itself.
 
 **Not built yet:**
 
-- The app page does not show the warning yet.
 - A compose file's folders count the same, when moose reads one. This waits for `moose.yml` and the rules that read a project.
 - So does each path in `data:`, and SQLite with no path of its own, which is put in the data folder when the project reads its path from `DATABASE_URL`.
 
