@@ -78,8 +78,6 @@ type BuiltApp struct {
 	// Volumes are the VOLUME paths of every good version so far. The app
 	// keeps them, also when a later image no longer says one.
 	Volumes []string
-	// SecretsMark says which secret values the last build had.
-	SecretsMark string
 }
 
 // MissingSetting is a value the app needs that the owner has not typed.
@@ -126,7 +124,7 @@ func (s *Store) AddBuiltApp(a BuiltApp) error {
 func (s *Store) GetBuiltApp(id string) (BuiltApp, error) {
 	a := BuiltApp{InstanceID: id}
 	var volumes string
-	err := s.db.QueryRow(`SELECT folder, port, volumes, secrets_mark FROM built_apps WHERE instance_id=?`, id).Scan(&a.Folder, &a.Port, &volumes, &a.SecretsMark)
+	err := s.db.QueryRow(`SELECT folder, port, volumes FROM built_apps WHERE instance_id=?`, id).Scan(&a.Folder, &a.Port, &volumes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BuiltApp{}, ErrNotFound
 	}
@@ -146,11 +144,6 @@ func (s *Store) SetBuiltAppVolumes(id string, paths []string) error {
 		return err
 	}
 	return s.updateOne(`UPDATE built_apps SET volumes=? WHERE instance_id=?`, string(b), id)
-}
-
-// SetBuiltAppSecretsMark records which secret values the last build had.
-func (s *Store) SetBuiltAppSecretsMark(id, mark string) error {
-	return s.updateOne(`UPDATE built_apps SET secrets_mark=? WHERE instance_id=?`, mark, id)
 }
 
 // SetBuiltAppPort keeps the owner's answer for later deploys.

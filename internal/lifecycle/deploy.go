@@ -200,22 +200,23 @@ func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder, slug s
 	if len(base) > 40 { // room for a suffix in a DNS label
 		base = strings.TrimRight(base[:40], "-")
 	}
-	picked := slug != ""
-	var err error
-	if picked {
-		// Checked here, next to the row: it can be taken since the page asked.
-		reason, rerr := m.addressProblem(slug)
-		switch {
-		case rerr != nil:
-			err = rerr
-		case reason != "":
-			err = &AddressError{reason}
+	// The address moose makes itself keeps to the same rules.
+	if slug == "" {
+		a, err := m.CheckAddress(base)
+		if err != nil {
+			return store.Instance{}, store.Deploy{}, err
 		}
-	} else {
-		slug, err = m.allocateSlug(&manifest.Manifest{ID: base, PreferredSlugs: []string{base}}, store.ScopePersonal, owner.Username)
+		if slug = a.Slug; !a.Free {
+			slug = a.Suggestion
+		}
 	}
+	// Checked here, next to the row: it can be taken since the page asked.
+	reason, err := m.addressProblem(slug)
 	if err != nil {
 		return store.Instance{}, store.Deploy{}, err
+	}
+	if reason != "" {
+		return store.Instance{}, store.Deploy{}, &AddressError{reason}
 	}
 	id := newBuiltID(base)
 	inst := store.Instance{
@@ -225,7 +226,7 @@ func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder, slug s
 	}
 	if err := m.store.Create(inst); err != nil {
 		// The row's slug is unique, so of two that pass the check one gets it.
-		if taken, terr := m.store.SlugTaken(slug); picked && terr == nil && taken {
+		if taken, terr := m.store.SlugTaken(slug); terr == nil && taken {
 			return store.Instance{}, store.Deploy{}, &AddressError{addressTaken}
 		}
 		return store.Instance{}, store.Deploy{}, fmt.Errorf("write instance row: %w", err)
@@ -723,22 +724,10 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 	if err != nil {
 		return err
 	}
-	mark := secretsMark(values)
-	fresh := mark != app.SecretsMark
-	if fresh {
-		if err := m.store.SetBuiltAppSecretsMark(id, cacheUnknown); err != nil {
-			return mooseFault(err)
-		}
-	}
 	res, err := m.build(ctx, inst, *d, builder.Spec{Source: dir, Context: src.Context, Dockerfile: src.Dockerfile,
-		Values: values, Hide: secretValues(values), NoCache: fresh}, log)
+		Values: values, Hide: secretValues(values), NoCache: mountsSecret(src.dockerfile)}, log)
 	if err != nil {
 		return err
-	}
-	if fresh {
-		if err := m.store.SetBuiltAppSecretsMark(id, mark); err != nil {
-			return mooseFault(err)
-		}
 	}
 	d.ImageID, d.Bases = res.ImageID, res.Bases
 	image := []store.InstanceImage{{Service: "app", Image: builtTagPrefix + id + ":" + strconv.Itoa(d.Number), Digest: res.ImageID, Ref: res.ImageID}}

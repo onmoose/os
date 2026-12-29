@@ -27,9 +27,10 @@ const secret = ref(true);
 const save = useMutation({
   mutationFn: (change: { set?: { name: string; value: string; secret: boolean }[]; remove?: string[] }) =>
     api.put<BuiltSettings>(`/apps/${props.id}/settings`, change),
-  onSuccess: (data) => {
+  onSuccess: (data, change) => {
     qc.setQueryData(key.value, data);
-    editing.value = null;
+    // Removing one leaves a form that is open for another.
+    if (change.set) editing.value = null;
   },
 });
 

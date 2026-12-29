@@ -6,8 +6,7 @@ package lifecycle
 // database's address and a generated secret are stand-ins of the same shape.
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"maps"
 	"regexp"
 	"slices"
@@ -113,24 +112,12 @@ func secretValues(values []builder.Value) []string {
 	return out
 }
 
-// secretsMark says which secret values a build had, "" for none. BuildKit does
-// not run a step again because a secret it mounts changed, so moose looks
-// itself.
-func secretsMark(values []builder.Value) string {
-	h := sha256.New()
-	n := 0
-	for _, v := range values {
-		if v.Secret {
-			n++
-			h.Write([]byte(v.Name + "\x00" + v.Value + "\x00"))
-		}
-	}
-	if n == 0 {
-		return ""
-	}
-	return hex.EncodeToString(h.Sum(nil))
+// mountsSecret reports whether a Dockerfile may mount a secret in a step. The
+// value of one is not in BuildKit's cache key, and the apps of one user share
+// the cache. So such a step could come from the cache with an older secret, or
+// with one of another app. Its build runs every step again. A secret that is a
+// build argument is in the key.
+func mountsSecret(dockerfile []byte) bool {
+	d := bytes.ToLower(dockerfile)
+	return bytes.Contains(d, []byte("--mount")) && bytes.Contains(d, []byte("secret"))
 }
-
-// cacheUnknown is the mark while a build with changed secrets has not ended
-// well: the cache may hold steps made with either.
-const cacheUnknown = "?"

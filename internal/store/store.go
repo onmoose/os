@@ -619,7 +619,6 @@ func (s *Store) migrate() error {
 		{"instance_images", "ref", "ALTER TABLE instance_images ADD COLUMN ref TEXT NOT NULL DEFAULT ''"},
 		// The VOLUME paths a built app keeps (builtapps.go).
 		{"built_apps", "volumes", "ALTER TABLE built_apps ADD COLUMN volumes TEXT NOT NULL DEFAULT '[]'"},
-		{"built_apps", "secrets_mark", "ALTER TABLE built_apps ADD COLUMN secrets_mark TEXT NOT NULL DEFAULT ''"},
 		{"app_deploys", "missing", "ALTER TABLE app_deploys ADD COLUMN missing TEXT NOT NULL DEFAULT '[]'"},
 		{"app_deploys", "settings", "ALTER TABLE app_deploys ADD COLUMN settings TEXT NOT NULL DEFAULT '[]'"},
 	} {

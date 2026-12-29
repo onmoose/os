@@ -432,26 +432,14 @@ config: [{app_env: API_KEY, secret: true}, {app_env: PUBLIC_KEY, secret: true, r
 		t.Errorf("hide = %q", spec.Hide)
 	}
 
-	// Steps run again only when a secret changed.
-	if !spec.NoCache || build().NoCache {
-		t.Error("no-cache: want it for the first secrets, and not for the same ones")
+	// A step that mounts a secret must not come from the cache, which other
+	// apps of the user fill too. Every other build keeps the cache.
+	if spec.NoCache {
+		t.Error("no-cache without a secret mount")
 	}
-	e.set(id, []store.InstanceConfig{{AppEnv: "GREETING", Value: "another"}})
-	if build().NoCache {
-		t.Error("a plain value turned the cache off")
-	}
-	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-new-key"}})
-	if !build().NoCache || build().NoCache {
-		t.Error("no-cache: want it once after a secret changed")
-	}
-	// A build that fails with new secrets leaves the cache in doubt.
-	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-third-key"}})
-	e.put("Dockerfile", "fail")
-	e.publish(id)
-	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-new-key"}})
-	e.put("Dockerfile", "ok")
-	if !build().NoCache {
-		t.Error("no-cache: the failed build left steps behind")
+	e.put("Dockerfile", "ok\nRUN --mount=type=SECRET,id=API_KEY make")
+	if !build().NoCache || !build().NoCache {
+		t.Error("a secret mount was built from the cache")
 	}
 }
 
@@ -584,6 +572,12 @@ func TestAddresses(t *testing.T) {
 		t.Fatalf("picked = %+v, %v", made, err)
 	}
 	e.wait(made.ID, d.Number)
+	// The address moose makes itself does not take a store app's either.
+	e.b.copyErr = errors.New("no copy")
+	if inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/claude", ""); err != nil || inst.Slug != "claude-2" {
+		t.Errorf("made by moose = %q, %v", inst.Slug, err)
+	}
+	e.b.copyErr = nil
 	// Without a catalog only that rule is skipped.
 	e.m.catalog = catalog.New(filepath.Join(dir, "nothing-here"))
 	if a, err := e.m.CheckAddress("claude"); err != nil || !a.Free {

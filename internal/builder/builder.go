@@ -82,8 +82,8 @@ type Spec struct {
 	Context    string
 	Dockerfile string
 	// Values are what the build is given, Hide the ones its log must not
-	// show, and NoCache makes every step run again: a changed secret does not
-	// by itself.
+	// show, and NoCache makes every step run again: a secret that
+	// a step mounts is not in the cache key.
 	Values  []Value
 	Hide    []string
 	NoCache bool

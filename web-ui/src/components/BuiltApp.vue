@@ -128,7 +128,6 @@ const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e
           <Field v-for="m in missing" :key="m.name" :label="m.title || m.name" :hint="m.description">
             <Input v-model="values[m.name]" :type="m.secret ? 'password' : 'text'" autocomplete="off" required />
           </Field>
-          <p v-if="fill.isError.value" class="text-sm text-destructive" role="alert">{{ message(fill.error.value) }}</p>
           <div class="flex justify-end">
             <Button type="submit" :disabled="!filled || fill.isPending.value">{{ fill.isPending.value ? "Publishing…" : "Publish" }}</Button>
           </div>
@@ -156,6 +155,7 @@ const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e
           <RollbackButton v-if="app.update.can_rollback" :app="app" link />
         </div>
       </Card>
+      <p v-if="fill.isError.value" class="text-sm text-destructive" role="alert">Couldn't publish: {{ message(fill.error.value) }}</p>
       <p v-if="publish.isError.value" class="text-sm text-destructive">Couldn't publish: {{ message(publish.error.value) }}</p>
       <p v-if="cancel.isError.value" class="text-sm text-destructive">Couldn't cancel: {{ message(cancel.error.value) }}</p>
     </template>
