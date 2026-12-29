@@ -75,6 +75,8 @@ const (
 const (
 	buildTimeout = 20 * time.Minute
 	copyTimeout  = 10 * time.Minute
+	// hostTimeout is for host-agent to set a build up, or to clean up after it.
+	hostTimeout = 2 * time.Minute
 	// keepDeploys is how many deploys of an app keep their row and their log.
 	keepDeploys = 5
 	// maxBuildLog is where a log stops. The last lines are always written.
@@ -291,6 +293,15 @@ func (m *Manager) copySource(d store.Deploy) {
 	ctx, cancel := context.WithTimeout(context.Background(), copyTimeout)
 	defer cancel()
 	id := d.InstanceID
+	// A publish made while the brain starts is copied by its own request and by
+	// recoverDeploys. The second one must not touch the copy: a build may
+	// already read it.
+	if cur, err := m.store.GetDeploy(id, d.Number); err != nil || cur.State != store.DeployCopying {
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			slog.Error("deploy: read it before the copy", "instance_id", id, "err", err)
+		}
+		return
+	}
 	if err := m.copyFolder(ctx, d); err != nil {
 		// A cancel or an uninstall during the copy already ended the deploy.
 		if cur, gerr := m.store.GetDeploy(id, d.Number); gerr == nil && !cur.Ended() {
@@ -675,14 +686,24 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy
 	var oom bool
 	try := func(empty bool) (builder.Result, error) {
 		bid := buildID(inst.ID, d.Number)
-		host, err := m.buildHost.BuildStart(ctx, protocol.BuildStartRequest{BuildID: bid, UserID: inst.OwnerUserID, EmptyCache: empty})
-		if err != nil {
-			return builder.Result{}, hostFailure(err, "")
+		// host-agent does the whole setup, also when the caller goes away. So a
+		// cancel waits for it, and every start gets its finish: without one the
+		// swap stays on and the build disk stays mounted.
+		sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), hostTimeout)
+		defer scancel()
+		host, err := m.buildHost.BuildStart(sctx, protocol.BuildStartRequest{BuildID: bid, UserID: inst.OwnerUserID, EmptyCache: empty})
+		var res builder.Result
+		switch {
+		case err != nil:
+			err = hostFailure(err, "")
+		case ctx.Err() != nil:
+			err = ctx.Err()
+		default:
+			bctx, cancel := context.WithTimeoutCause(ctx, buildTimeout, context.DeadlineExceeded)
+			defer cancel()
+			res, err = m.builder.Build(bctx, builder.Spec{ID: bid, Source: source, StateDir: host.StateDir, CgroupParent: host.CgroupParent, AppArmorProfile: host.AppArmorProfile}, log)
 		}
-		bctx, cancel := context.WithTimeoutCause(ctx, buildTimeout, context.DeadlineExceeded)
-		defer cancel()
-		res, err := m.builder.Build(bctx, builder.Spec{ID: bid, Source: source, StateDir: host.StateDir, CgroupParent: host.CgroupParent, AppArmorProfile: host.AppArmorProfile}, log)
-		fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), hostTimeout)
 		defer fcancel()
 		fin, ferr := m.buildHost.BuildFinish(fctx, protocol.BuildFinishRequest{BuildID: bid})
 		if ferr != nil {
@@ -726,15 +747,15 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 		return generation{}, mooseFault(err)
 	}
 	port := app.Port
-	if port == 0 {
-		if len(cfg.Ports) != 1 {
-			msg := "moose does not know which port the app listens on, because the Dockerfile has no EXPOSE line"
-			if len(cfg.Ports) > 1 {
-				msg = "moose does not know which port to use, because the Dockerfile exposes more than one"
-			}
-			return generation{}, &deployFailure{kind: DeployFailedPort, msg: msg}
-		}
+	switch {
+	case len(cfg.Ports) == 1:
+		// The image says it, so an older answer of the owner is out of date.
 		port = cfg.Ports[0]
+	case port != 0:
+	case len(cfg.Ports) > 1:
+		return generation{}, &deployFailure{kind: DeployFailedPort, msg: "moose does not know which port to use, because the Dockerfile exposes more than one"}
+	default:
+		return generation{}, &deployFailure{kind: DeployFailedPort, msg: "moose does not know which port the app listens on, because the Dockerfile has no EXPOSE line"}
 	}
 	if err := m.builder.Tag(ctx, image.Digest, image.Image); err != nil {
 		return generation{}, mooseFault(err)

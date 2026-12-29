@@ -67,9 +67,6 @@ func TestStartAndFinish(t *testing.T) {
 	if want := "[Slice]\nMemoryHigh=2147483648\nMemoryMax=3221225472\nMemorySwapMax=4294967296\n"; string(unit) != want {
 		t.Errorf("slice on a 4 GB box = %q", unit)
 	}
-	if _, err := m.Start(ctx, protocol.BuildStartRequest{BuildID: "other-1", UserID: "u1", EmptyCache: false}); !errors.Is(err, hostagent.ErrBuildBusy) {
-		t.Errorf("a second build = %v, want hostagent.ErrBuildBusy", err)
-	}
 	if _, err := m.Finish(ctx, protocol.BuildFinishRequest{BuildID: "other-1"}); !errors.Is(err, hostagent.ErrBuildBusy) {
 		t.Errorf("finish of another build = %v, want hostagent.ErrBuildBusy", err)
 	}
@@ -86,6 +83,19 @@ func TestStartAndFinish(t *testing.T) {
 	}
 	if _, err := m.Finish(ctx, protocol.BuildFinishRequest{BuildID: "trip-1"}); err != nil {
 		t.Errorf("a second finish = %v", err)
+	}
+
+	// A build whose finish got lost does not stop the next one.
+	for _, id := range []string{"lost-1", "next-1"} {
+		if _, err := m.Start(ctx, protocol.BuildStartRequest{BuildID: id, UserID: "u1"}); err != nil {
+			t.Fatalf("start %s: %v", id, err)
+		}
+	}
+	if _, err := m.Finish(ctx, protocol.BuildFinishRequest{BuildID: "lost-1"}); !errors.Is(err, hostagent.ErrBuildBusy) {
+		t.Errorf("a late finish of the lost build = %v, want hostagent.ErrBuildBusy", err)
+	}
+	if _, err := m.Finish(ctx, protocol.BuildFinishRequest{BuildID: "next-1"}); err != nil {
+		t.Errorf("finish of the next build = %v", err)
 	}
 }
 

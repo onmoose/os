@@ -476,9 +476,9 @@ Three calls behind `APP_HOSTING.md` # Publish a folder. The brain runs the build
 | `POST /v1/builds/finish` | `build_id` | `out_of_memory` |
 
 - **copy** takes `path` relative to the home, with the rules of `prepare-folder`, and walks to it like `folders/pin`, so a symlink on the way is 409 `not-a-directory`. The copy itself reads through a handle on the folder, so nothing in it can lead outside. Over the limits it answers 413 `too-big`.
-- **start** answers 503 `sandbox-not-ready` when the builder's AppArmor profile or its firewall rules are not loaded, and 409 `busy` while another build holds the build disk.
+- **start** answers 503 `sandbox-not-ready` when the builder's AppArmor profile or its firewall rules are not loaded. The brain runs one build at a time, so a build that still holds the build disk is one whose finish got lost, and the new one takes over from it.
 - **copy and start** answer 507 `no-space` with `need_bytes` and `free_bytes`.
-- **finish** can be sent twice, and for a build that never started.
+- **finish** can be sent twice, and for a build that never started. The brain sends one after every start, also a failed or cancelled one. For another build than the one that runs it answers 409 `busy`.
 
 These calls can take minutes, so the brain's client gives them no 30 second limit.
 

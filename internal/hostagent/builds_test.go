@@ -41,7 +41,7 @@ func TestBuildOps(t *testing.T) {
 		{"too big", protocol.BuildCopyPath, copyOK, fakeBuilds{ErrBuildTooBig}, 413, "too-big"},
 		{"a link", protocol.BuildCopyPath, copyOK, fakeBuilds{fmt.Errorf("%w: x", ErrNotADirectory)}, 409, "not-a-directory"},
 		{"unknown user", protocol.BuildCopyPath, copyOK, fakeBuilds{ErrUnknownUser}, 404, "unknown-user"},
-		{"busy", protocol.BuildStartPath, `{}`, fakeBuilds{ErrBuildBusy}, 409, "busy"},
+		{"busy", protocol.BuildFinishPath, `{}`, fakeBuilds{ErrBuildBusy}, 409, "busy"},
 		{"no sandbox", protocol.BuildStartPath, `{}`, fakeBuilds{fmt.Errorf("%w: x", ErrBuildNotReady)}, 503, "sandbox-not-ready"},
 		{"no space", protocol.BuildStartPath, `{}`, fakeBuilds{&BuildNoSpaceError{Need: 16, Free: 3}}, 507, `"code":"no-space","message":"a build needs 0 MB free, and there are 0 MB","need_bytes":16,"free_bytes":3`},
 		{"other", protocol.BuildFinishPath, `{}`, fakeBuilds{errors.New("secret detail")}, 500, "build-finish failed"},

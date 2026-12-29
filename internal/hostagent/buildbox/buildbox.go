@@ -143,15 +143,16 @@ func (m *Manager) Copy(req protocol.BuildCopyRequest) (out protocol.BuildCopyRes
 // Start implements hostagent.BuildHost. The cache belongs to one user at a
 // time: when the user is not the one of the last build, or EmptyCache is set,
 // the build disk is made again.
+//
+// The brain runs one build at a time, so a build that still holds the disk is
+// one whose finish got lost. The new one takes over: refusing it would stop
+// every build until host-agent restarts.
 func (m *Manager) Start(ctx context.Context, req protocol.BuildStartRequest) (out protocol.BuildStartResponse, err error) {
 	if !buildID.MatchString(req.BuildID) || req.UserID == "" {
 		return out, hostagent.ErrBadBuildID
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.current != "" && m.current != req.BuildID {
-		return out, hostagent.ErrBuildBusy
-	}
 	if err := m.ready(ctx); err != nil {
 		return out, err
 	}
@@ -162,6 +163,7 @@ func (m *Manager) Start(ctx context.Context, req protocol.BuildStartRequest) (ou
 	if _, err := m.cleanup(ctx); err != nil {
 		return out, err
 	}
+	m.current = ""
 	if err := m.start(ctx, req.UserID, req.EmptyCache); err != nil {
 		if _, cerr := m.cleanup(ctx); cerr != nil {
 			slog.Error("build: clean up a failed start", "err", cerr)

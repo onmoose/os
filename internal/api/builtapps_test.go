@@ -143,6 +143,37 @@ func TestBuiltAppsHidden(t *testing.T) {
 	}
 }
 
+// A publish or a cancel of another person's app is refused, and audited.
+func TestRefusedPublishIsAudited(t *testing.T) {
+	s, admin, _ := builtServer(t, true)
+	dto, _ := makeApp(s, admin, "Projects/site")
+	other := auth.WithIdentity(context.Background(), auth.Identity{User: store.User{ID: "admin-2", Role: store.RoleAdmin}})
+	if err := s.store.CreateUser(store.User{ID: "admin-2", Username: "bob", DisplayName: "Bob", Role: store.RoleAdmin, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.publishApp(other, &struct {
+		ID   string `path:"id"`
+		Body struct {
+			Port int `json:"port,omitempty" doc:"The port the app listens on, when moose asked for it"`
+		}
+	}{ID: dto.ID})
+	if statusOf(err) != 404 {
+		t.Errorf("publish = %v", err)
+	}
+	_, err = s.cancelDeploy(other, &struct {
+		ID     string `path:"id"`
+		Number int    `path:"number"`
+	}{ID: dto.ID, Number: 1})
+	if statusOf(err) != 404 {
+		t.Errorf("cancel = %v", err)
+	}
+	for _, action := range []string{audit.ActionAppPublish, audit.ActionAppPublishCancel} {
+		if got := auditsOf(t, s, action); len(got) != 1 || got[0].Success || got[0].TargetID != dto.ID || got[0].ActorUserID != "admin-2" {
+			t.Errorf("%s audits = %+v", action, got)
+		}
+	}
+}
+
 func TestRecordDeploy(t *testing.T) {
 	s, _, u := builtServer(t, true)
 	inst := store.Instance{ID: "x", Name: "Site", Slug: "site"}

@@ -42,9 +42,6 @@ func (d *Dev) Copy(req protocol.BuildCopyRequest) (out protocol.BuildCopyRespons
 func (d *Dev) Start(_ context.Context, req protocol.BuildStartRequest) (out protocol.BuildStartResponse, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.current != "" && d.current != req.BuildID {
-		return out, hostagent.ErrBuildBusy
-	}
 	state := filepath.Join(d.Dir, "state")
 	if err := os.MkdirAll(state, 0o755); err != nil {
 		return out, err

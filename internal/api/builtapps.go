@@ -113,6 +113,14 @@ func (s *Server) ownBuiltApp(ctx context.Context, id string) (auth.Identity, sto
 	return who, inst, nil
 }
 
+// refusedBuiltApp audits a change that ownBuiltApp refused. With app hosting off
+// there is nothing to record.
+func (s *Server) refusedBuiltApp(ctx context.Context, action, id string) {
+	if s.life != nil && s.life.BuildsOn() {
+		s.auditor.Record(ctx, action, audit.Target{Kind: "app", ID: id}, nil, false)
+	}
+}
+
 func (s *Server) createAppFromFolder(ctx context.Context, in *struct {
 	Body struct {
 		Folder string `json:"folder" doc:"Relative to your home, such as Projects/my-site"`
@@ -183,6 +191,7 @@ func (s *Server) publishApp(ctx context.Context, in *struct {
 }) (*struct{ Body DeployDTO }, error) {
 	who, inst, err := s.ownBuiltApp(ctx, in.ID)
 	if err != nil {
+		s.refusedBuiltApp(ctx, audit.ActionAppPublish, in.ID)
 		return nil, err
 	}
 	d, err := s.life.PublishAgain(ctx, inst.ID, who.User.ID, in.Body.Port)
@@ -206,6 +215,7 @@ func (s *Server) cancelDeploy(ctx context.Context, in *struct {
 }) (*struct{}, error) {
 	_, inst, err := s.ownBuiltApp(ctx, in.ID)
 	if err != nil {
+		s.refusedBuiltApp(ctx, audit.ActionAppPublishCancel, in.ID)
 		return nil, err
 	}
 	err = s.life.CancelDeploy(inst.ID, in.Number)

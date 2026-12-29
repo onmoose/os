@@ -37,6 +37,8 @@ type fakeBuilds struct {
 	copyErr  error
 	startErr error
 	oom      bool
+	starting chan struct{} // when set, BuildStart says it began and waits for setUp
+	setUp    chan struct{}
 }
 
 func (f *fakeBuilds) BuildCopy(_ context.Context, req protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
@@ -57,6 +59,10 @@ func (f *fakeBuilds) BuildCopy(_ context.Context, req protocol.BuildCopyRequest)
 }
 
 func (f *fakeBuilds) BuildStart(_ context.Context, req protocol.BuildStartRequest) (protocol.BuildStartResponse, error) {
+	if f.starting != nil {
+		f.starting <- struct{}{}
+		<-f.setUp
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if req.EmptyCache {
@@ -348,6 +354,71 @@ func TestPortQuestion(t *testing.T) {
 	}
 	if _, d = e.again(inst.ID, "noport", 0); d.State != store.DeployLive {
 		t.Errorf("the answer is not kept: %+v", d)
+	}
+	// An EXPOSE line that comes later puts a wrong answer right.
+	if inst, d = e.again(inst.ID, "root", 0); d.State != store.DeployLive || !strings.Contains(e.file(inst.ID, "manifest.yml"), "main_port: 8080") {
+		t.Errorf("with an EXPOSE line: %+v", d)
+	}
+}
+
+// host-agent does the whole setup of a build, also when it is cancelled
+// meanwhile. The build must be finished then, or the host keeps the disk.
+func TestCancelDuringSetup(t *testing.T) {
+	e := newBuildEnv(t)
+	e.b.starting, e.b.setUp = make(chan struct{}), make(chan struct{})
+	e.write("root")
+	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-e.b.starting
+	if err := e.m.CancelDeploy(inst.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	close(e.b.setUp)
+	if d := e.wait(inst.ID, 1); d.State != store.DeployCancelled {
+		t.Errorf("deploy = %+v", d)
+	}
+	e.b.mu.Lock()
+	defer e.b.mu.Unlock()
+	if !slices.Equal(e.b.finish, []string{inst.ID + "-1"}) || len(e.b.built) != 0 {
+		t.Errorf("finished %q, built %q", e.b.finish, e.b.built)
+	}
+}
+
+// A publish made while the brain starts is copied twice: by its request and by
+// the recovery. The second must leave the copy a build reads alone.
+func TestSecondCopyLeavesTheFirstAlone(t *testing.T) {
+	e := newBuildEnv(t)
+	e.b.started, e.b.release = make(chan string, 9), make(chan struct{})
+	e.write("root")
+	inst, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-e.b.started
+	e.m.copySource(d)
+	if l := e.left(); len(l) != 1 {
+		t.Errorf("copies during the build: %q", l)
+	}
+	close(e.b.release)
+	if d := e.wait(inst.ID, 1); d.State != store.DeployLive {
+		t.Errorf("deploy = %+v", d)
+	}
+}
+
+// A setup that fails on the host is finished too.
+func TestFailedSetupIsFinished(t *testing.T) {
+	e := newBuildEnv(t)
+	e.b.startErr = errors.New("no")
+	inst, d := e.first("root")
+	if d.FailedKind != DeployFailedMoose {
+		t.Errorf("deploy = %+v", d)
+	}
+	e.b.mu.Lock()
+	defer e.b.mu.Unlock()
+	if !slices.Equal(e.b.finish, []string{inst.ID + "-1"}) {
+		t.Errorf("finished %q", e.b.finish)
 	}
 }
 
