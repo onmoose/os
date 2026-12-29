@@ -246,7 +246,7 @@ moose looks for a database in this order: a compose file, `.env.example`, the Pr
 
 - **What moose asks for:** each name in `.env.example` with no real value (empty, or a placeholder such as `your-key-here`), and each `config:` entry.
 - **What it does not ask for:** a name with a real value, which is passed on as it is; the database's address; a few well-known names for the app's own address, which get `MOOSE_APP_URL`; and a few well-known names for a login secret (`AUTH_SECRET`, `NEXTAUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`), which moose generates once. These are exact names, so a Stripe or Google secret is still asked for.
-- **They reach the build too, all of them.** Many projects build the values into their pages, or refuse to build without them. A secret one is given to the build as a BuildKit secret, so it is not saved in the image or printed by moose. The project's own code can still do either. Other settings are build arguments.
+- **They reach the build too, all of them.** Many projects build the values into their pages, or refuse to build without them. A secret one is given to the build as a BuildKit secret, so it is not saved in the image or printed by moose. The project's own code can still do either. Other settings are build arguments. A project's own `Dockerfile` gets a secret one as a build argument too when it has an `ARG` line with that name, because it asked for it that way. The value is then in the image's history, and the image never leaves the box.
 - **The one exception is the address of a database moose made.** The builder cannot reach it, so the build gets a fake address of the same kind, and only the running app gets the real one.
 - They are stored and shown as a store app's settings are (`APP_MANIFEST.md` # D4): a secret can be replaced and not read.
 
@@ -261,6 +261,7 @@ Only the app's data folder and the folders below are kept from one version to th
 - **moose remembers the paths** (`built_apps.volumes`). A later image with no `VOLUME` line still gets the folder. A path is added only when its version is good. Going back by hand forgets the paths that the undone version added, together with their files.
 - **The copy of the data has them,** so a version that fails and going back both restore them. A version with another `USER` gets these folders with the data folder. Uninstall removes the folders and the volumes.
 - **Not every path counts.** `/`, `/moose/data`, and `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/var/run` and `/var/tmp` are left out. A publish fails with a plain message when a path holds `:`, `$` or a control character, or when the app has more than 10.
+- **A `VOLUME` that holds the app's code keeps the first version's code,** as in plain Docker. moose cannot tell code from data there: some apps have their data in their `WORKDIR`.
 - **moose looks at what the running app changed outside them** (`docker diff`), and returns the folders that look like data: `GET /api/v1/apps/{id}/at-risk`, at most 5. It leaves out system places (except inside the image's `WORKDIR`), caches, logs and other temporary files. It is a guess. It misses data in those places, and it can name a folder that an app only fills for itself.
 
 **Not built yet:**
