@@ -51,7 +51,7 @@ The hosted image has `libapparmor1` but not the `apparmor` package (`dev/cloud/e
 
 `dev/cloud/build-sandbox/` boots the hosted boot-proof image in CI, with the size of a real box and with internet, and builds apps from their git URLs (`.github/workflows/ci-build-sandbox.yml`). The smallest box has 2 CPUs and 4 GB of RAM. The control plane runs next to the builder.
 
-**The sandbox holds.** The builder does not start under Docker's default AppArmor profile, and does under `moose-builder.apparmor`. A hostile build step was refused every risky system call it tried, writes to `/proc/sys/kernel/core_pattern` and `/proc/sysrq-trigger`, private addresses, the metadata address and port 25. It can send signals to the builder's own processes, so it can stop its own build. A tar with its names taken out left the Caddy tag alone.
+**The sandbox holds.** The builder does not start under Docker's default AppArmor profile, and does under `moose-builder.apparmor`. A hostile build step was refused every risky system call it tried, writes to `/proc/sys/kernel/core_pattern` and `/proc/sysrq-trigger`, private addresses, the metadata address and port 25 (in the local VM, without the firewall rules, the private addresses and port 25 were open). It can send signals to the builder's own processes, so it can stop its own build. A tar with its names taken out left the Caddy tag alone.
 
 **Real apps**, built on the smallest box:
 

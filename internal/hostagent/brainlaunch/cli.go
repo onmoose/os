@@ -2,6 +2,7 @@ package brainlaunch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -28,12 +29,19 @@ func (c CLIDocker) ImagePresent(ctx context.Context, ref string) (bool, error) {
 // ImageID inspects the image. Docker exits non-zero both for an image it does
 // not have and for a real error (daemon down), so the message tells them apart.
 func (CLIDocker) ImageID(ctx context.Context, ref string) (string, error) {
-	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).CombinedOutput()
+	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).Output()
 	if err != nil {
-		if strings.Contains(strings.ToLower(string(out)), "no such image") {
+		// Output, not CombinedOutput: a warning the CLI prints on success must
+		// not end up in the ID, which is saved and started from.
+		var stderr []byte
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			stderr = exit.Stderr
+		}
+		if strings.Contains(strings.ToLower(string(stderr)), "no such image") {
 			return "", nil
 		}
-		return "", fmt.Errorf("docker image inspect %s: %w\n%s", ref, err, out)
+		return "", fmt.Errorf("docker image inspect %s: %w\n%s", ref, err, stderr)
 	}
 	return strings.TrimSpace(string(out)), nil
 }

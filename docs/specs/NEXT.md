@@ -49,6 +49,7 @@ The app domain, the way private repos are reached and the build sandbox's securi
   - where build folders and the cache live on disk;
   - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
   - whether managed databases start by digest too. They start by tag today (`internal/lifecycle/services.go`), and the only thing that keeps a build away from those tags is that the brain takes the names out of the tar;
+  - the release that ships app hosting must require a host-agent that pins the control-plane images (`minimum_host_agent`), or an older box could build apps while Caddy still starts by tag. The move of an older box must be tested;
   - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
   - how the tier rule of a built app (`APP_HOSTING.md` # The pipeline) fits the code: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
   - whether the health wait probes the port of an app with no `HEALTHCHECK`;

@@ -132,10 +132,11 @@ The brain runs *next to* these and orchestrates them — not inside them.
 
 ### Locked: control-plane images start by ID or digest
 
-- **No control-plane container starts from a local tag** (#688). `docker load` moves a tag to whatever image the tar names, and a box that builds a user's app loads a tar it does not trust. A moved `moose-caddy-acmedns:dev` would run that image as Caddy at the next recreate.
+- **On a hosted box, no control-plane container starts from a local tag** (#688). `docker load` moves a tag to whatever image the tar names, and a box that builds a user's app loads a tar it does not trust. A moved `moose-caddy-acmedns:dev` would run that image as Caddy at the next recreate.
 - **host-agent pins the images at every start, before it launches anything** (`internal/hostagent/brainlaunch/pins.go`). It looks up the image ID behind each local tag once, keeps it in `image-pins.json` beside the ledger, and from then on uses the ID: for the brain and the socket proxy it runs, for Caddy through `MOOSE_CADDY_IMAGE`, and for `moose-ui` in the staged compose. An image that a control-plane update brought is named by digest already and is left alone.
 - **The IDs are not baked into the OS image.** A box loads its bundled images once, at first boot. An OS update that named newer IDs would name images the box does not have.
 - **A pin wins over its tag,** also when Docker does not answer. When a pinned image is gone, the brain and the proxy are loaded from the box's own tarball again. An image that cannot be pinned keeps its tag and is logged, so a pin never stops a boot.
+- **Where it does not hold yet.** The appliance starts Caddy from `caddy:2-alpine`, so builds must not be allowed there before that is pinned too. On a hosted box made before this, the brain container keeps the Caddy tag in its environment until a control-plane update makes a new one.
 - **Every cloud boot checks it** (`cloud-assertions.sh` step 5f).
 
 ### Locked: host-agent runs under systemd as `Type=notify`
