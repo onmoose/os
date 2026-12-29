@@ -32,6 +32,7 @@ type fakeBuilds struct {
 	started  chan string // gets each build's id when set
 	release  chan struct{}
 	built    []string
+	specs    []builder.Spec
 	empties  int
 	finish   []string
 	copyErr  error
@@ -51,11 +52,14 @@ func (f *fakeBuilds) BuildCopy(_ context.Context, req protocol.BuildCopyRequest)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return protocol.BuildCopyResponse{}, err
 	}
-	b, err := os.ReadFile(filepath.Join(f.home, req.Username, req.Path, "Dockerfile"))
-	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "Dockerfile"), b, 0o644)
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil
+	if err := os.RemoveAll(dir); err != nil {
+		return protocol.BuildCopyResponse{}, err
+	}
+	// As host-agent does: everything, with links as links.
+	from := filepath.Join(f.home, req.Username, req.Path)
+	err := os.CopyFS(dir, os.DirFS(from))
+	if errors.Is(err, os.ErrNotExist) {
+		err = os.MkdirAll(dir, 0o755)
 	}
 	return protocol.BuildCopyResponse{Dir: dir}, err
 }
@@ -81,7 +85,7 @@ func (f *fakeBuilds) BuildFinish(_ context.Context, req protocol.BuildFinishRequ
 }
 
 func (f *fakeBuilds) Build(ctx context.Context, spec builder.Spec, log io.Writer) (builder.Result, error) {
-	script, err := os.ReadFile(filepath.Join(spec.Source, "Dockerfile"))
+	script, err := os.ReadFile(filepath.Join(spec.Source, spec.Dockerfile))
 	if err != nil {
 		return builder.Result{}, err
 	}
@@ -89,6 +93,7 @@ func (f *fakeBuilds) Build(ctx context.Context, spec builder.Spec, log io.Writer
 	f.n++
 	id := fmt.Sprintf("sha256:%064d", f.n)
 	f.built = append(f.built, spec.ID)
+	f.specs = append(f.specs, spec)
 	empties := f.empties
 	f.mu.Unlock()
 	fmt.Fprintln(log, "building", spec.ID)

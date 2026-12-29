@@ -63,6 +63,7 @@ type AnswerFunc func(ctx context.Context, instanceID, host, upstream string) (bo
 const (
 	DeployFailedNoDockerfile = "no_dockerfile"
 	DeployFailedFolder       = "folder"    // the folder is gone
+	DeployFailedProject      = "project"   // the project's moose.yml
 	DeployFailedTooBig       = "too_big"   // the folder or the image
 	DeployFailedNoSpace      = "no_space"  // the drive
 	DeployFailedBuild        = "build"     // a step of the Dockerfile
@@ -380,10 +381,8 @@ func (m *Manager) copyFolder(ctx context.Context, d store.Deploy) error {
 		return mooseFault(err)
 	}
 	// Checked here, so the answer comes at once and not after a wait.
-	if fi, err := os.Stat(filepath.Join(out.Dir, "Dockerfile")); err != nil || !fi.Mode().IsRegular() {
-		return &deployFailure{kind: DeployFailedNoDockerfile, msg: "There is no Dockerfile in " + app.Folder + ". A Dockerfile tells moose how to build and run the app"}
-	}
-	return nil
+	_, err = readSource(out.Dir, app.Folder)
+	return err
 }
 
 // removeSource removes a deploy's copy of the folder.
@@ -655,14 +654,22 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 	if inst.Unpublished() {
 		m.setBuiltState(inst, "building")
 	}
-	res, err := m.build(ctx, inst, *d, log)
+	dir, err := m.store.GetDeploySource(id, d.Number)
+	if err != nil {
+		return mooseFault(err)
+	}
+	src, err := readSource(dir, app.Folder)
+	if err != nil {
+		return err
+	}
+	res, err := m.build(ctx, inst, dir, src, *d, log)
 	if err != nil {
 		return err
 	}
 	d.ImageID, d.Bases = res.ImageID, res.Bases
 	image := []store.InstanceImage{{Service: "app", Image: builtTagPrefix + id + ":" + strconv.Itoa(d.Number), Digest: res.ImageID, Ref: res.ImageID}}
 
-	gen, err := m.builtGeneration(ctx, inst, app, *d, image[0])
+	gen, err := m.builtGeneration(ctx, inst, app, src, *d, image[0])
 	if err != nil {
 		m.reclaimImages(context.WithoutCancel(ctx), id, image)
 		return err
@@ -707,11 +714,7 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 
 // build makes the image. A build disk that is full gets one more try with an
 // empty cache, because the cache is most of what is on it.
-func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy, log *buildLog) (builder.Result, error) {
-	source, err := m.store.GetDeploySource(inst.ID, d.Number)
-	if err != nil {
-		return builder.Result{}, mooseFault(err)
-	}
+func (m *Manager) build(ctx context.Context, inst store.Instance, dir string, src source, d store.Deploy, log *buildLog) (builder.Result, error) {
 	var oom bool
 	try := func(empty bool) (builder.Result, error) {
 		bid := buildID(inst.ID, d.Number)
@@ -733,7 +736,7 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy
 			bctx, stop := context.WithCancelCause(tctx)
 			defer stop(nil)
 			go m.watchDisk(bctx, stop)
-			res, err = m.builder.Build(bctx, builder.Spec{ID: bid, Source: source, StateDir: host.StateDir, CgroupParent: host.CgroupParent, AppArmorProfile: host.AppArmorProfile}, log)
+			res, err = m.builder.Build(bctx, builder.Spec{ID: bid, Source: dir, Context: src.Context, Dockerfile: src.Dockerfile, StateDir: host.StateDir, CgroupParent: host.CgroupParent, AppArmorProfile: host.AppArmorProfile}, log)
 			if err != nil && errors.Is(context.Cause(bctx), errDiskLow) {
 				err = &deployFailure{kind: DeployFailedNoSpace, msg: "moose stopped the build, because the drive is almost full. Free up some space and publish it again", cause: errDiskLow}
 			}
@@ -796,13 +799,15 @@ func (m *Manager) watchDisk(ctx context.Context, stop context.CancelCauseFunc) {
 
 // builtGeneration turns a built image into a version of the app: its port, its
 // tier, its manifest and its compose file.
-func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app store.BuiltApp, d store.Deploy, image store.InstanceImage) (generation, error) {
+func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app store.BuiltApp, src source, d store.Deploy, image store.InstanceImage) (generation, error) {
 	cfg, err := m.builder.Inspect(ctx, image.Digest)
 	if err != nil {
 		return generation{}, mooseFault(err)
 	}
 	port := app.Port
 	switch {
+	case src.Port != 0:
+		port = src.Port
 	case len(cfg.Ports) == 1:
 		// The image says it, so an older answer of the owner is out of date.
 		if port != 0 {
@@ -832,7 +837,16 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	// An image that starts as root needs the capabilities its start script
 	// uses. The user is never asked (DECISIONS.md 2026-12-29).
 	root := ids[image.Service].uid == 0
-	man, compose, err := manifest.SynthesizeBuilt(manifest.Built{ID: inst.ID, Name: inst.Name, Version: strconv.Itoa(d.Number), Image: image.Image, Port: port, RootStart: root})
+	env, err := composeEnv(src.Env)
+	if err != nil {
+		return generation{}, mooseFault(err)
+	}
+	name := inst.Name
+	if src.Name != "" {
+		name = src.Name
+	}
+	man, compose, err := manifest.SynthesizeBuilt(manifest.Built{ID: inst.ID, Name: name, Version: strconv.Itoa(d.Number), Image: image.Image, Port: port, RootStart: root,
+		Env: env, Secrets: src.Secrets})
 	if err != nil {
 		return generation{}, mooseFault(err)
 	}
@@ -931,6 +945,9 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 		if serr := m.store.SetInstanceImages(id, nil); serr != nil {
 			slog.Warn("first publish: clear the image pins", "instance_id", id, "err", serr)
 		}
+		if serr := m.store.SetInstanceSecrets(id, nil); serr != nil {
+			slog.Warn("first publish: clear the secrets", "instance_id", id, "err", serr)
+		}
 		var no *notAnswering
 		if errors.As(err, &no) {
 			return no
@@ -945,6 +962,13 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 	}
 	if err := m.store.SetInstanceUsernsTier(id, gen.iso.tier); err != nil {
 		return fail(fmt.Errorf("persist the tier: %w", err))
+	}
+	secrets, err := generateSecrets(man.Secrets)
+	if err != nil {
+		return fail(fmt.Errorf("generate secrets: %w", err))
+	}
+	if err := m.store.SetInstanceSecrets(id, secrets); err != nil {
+		return fail(fmt.Errorf("persist secrets: %w", err))
 	}
 	if err := m.prepareBindDirs(id, gen.compose, gen.iso); err != nil {
 		return fail(err)

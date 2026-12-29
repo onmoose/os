@@ -8,6 +8,7 @@ package builder
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -76,6 +77,10 @@ func New(dir string) *Builder { return &Builder{dir: dir} }
 type Spec struct {
 	ID     string // names the container
 	Source string // the copy of the app's folder, on the host
+	// Context and Dockerfile are paths inside Source. "" is the root, and
+	// "Dockerfile".
+	Context    string
+	Dockerfile string
 	// From host-agent (protocol.BuildStartResponse).
 	StateDir        string
 	CgroupParent    string
@@ -213,7 +218,9 @@ func runArgs(spec Spec, seccomp, ids string) []string {
 		// and a long step can be. The empty lines are not kept in the log.
 		`while sleep 60; do echo >&2; done & exec buildctl-daemonless.sh "$@"`, "build",
 		"build", "--progress=plain", "--frontend", "dockerfile.v0",
-		"--local", "context=/src", "--local", "dockerfile=/src",
+		"--local", "context="+path.Join("/src", spec.Context),
+		"--local", "dockerfile="+path.Join("/src", path.Dir(spec.Dockerfile)),
+		"--opt", "filename="+path.Base(cmp.Or(spec.Dockerfile, "Dockerfile")),
 		"--output", "type=docker")
 }
 
