@@ -40,28 +40,26 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 ### App hosting from a repo (`APP_HOSTING.md`)
 
-The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17, and the order of the work on 2026-12-28 (`DECISIONS.md`, `APP_HOSTING.md` # The order of the work). What still blocks the first slice:
+The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `APP_HOSTING.md` # Publish a folder: the first slice proposes the design of the first slice. What is still open:
 
-- **The app domain.** It is bought with the product's new name, and the feature does not ship before then. It does not block building or testing.
-- **What the build must define before slice 1:**
-  - who clones a repo: BuildKit's own git context works for a public repo (`docs/dev/spikes/build-sandbox.md`). For a private repo it would need the token inside the builder, which the spec forbids, so that case is still open;
-  - how a folder source reaches the build, since the brain does not mount `/home` (a host-agent copy op, or a read-only bind with the #604 risk);
-  - where build folders and the cache live on disk;
-  - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
-  - whether managed databases start by digest too. They start by tag today (`internal/lifecycle/services.go`), and the only thing that keeps a build away from those tags is that the brain takes the names out of the tar;
-  - the release that ships app hosting must require a host-agent that pins the control-plane images (`minimum_host_agent`), or an older box could build apps while Caddy still starts by tag. The move of an older box must be tested;
-  - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
-  - how the tier rule of a built app (`APP_HOSTING.md` # The pipeline) fits the code: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
-  - whether the health wait probes the port of an app with no `HEALTHCHECK`;
-  - a built app's scope, `manifest_id` and slug when two repos share a name;
-  - the `moose.yml` schema: its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows;
-  - the deploys table, how many build logs are kept, where a waiting build is stored, a build that a brain restart cuts off, the endpoints, the job kind and the audit action names;
-  - the takedown channel: a new control-plane to box channel, or off the box.
+**Before launch:**
+
+- **The app domain.** It is bought with the product's new name. Its cert, its acme-dns record and the sign-in on it are a slice of their own.
+- **Managed databases start by tag** (`internal/lifecycle/services.go`). The brain takes the names out of a built image, and today that is the only thing that keeps a build away from those tags.
+- **The release that ships app hosting must require a host-agent that pins the control-plane images** (`minimum_host_agent`), or an older box could build apps while Caddy still starts by tag. The move of an older box must be tested.
+- **The limits that are decided but not in the first slice:** bandwidth and connection caps, a cap on builds per hour, and the record of where a build connected.
+- **The takedown channel** for public apps: a new control-plane to box channel, or off the box.
+
+**Before the slice that needs it:**
+
+- **Who clones a repo.** BuildKit's own git context works for a public repo (`docs/dev/spikes/build-sandbox.md`). For a private repo it would need the token inside the builder, which the spec forbids.
+- **The `moose.yml` schema:** its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows.
+- **`mount_source` and the tier.** It is a folder bind (host tier), and admission refuses `image_user` with folders.
 
 Private repos and deploy on push also need the moose GitHub App and the token and webhook calls on the control plane. The box's signed requests (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) already prove which box asks.
 
 **Context:** `APP_HOSTING.md` # The build sandbox, # Private repos, # Public URLs and the app domain, # Abuse, `APP_LIFECYCLE.md` # image digest pinning, `APP_ISOLATION.md` # User-namespace tiers.
-**Why Tier 1:** the open points above decide the shape of the first slice.
+**Why Tier 1:** the launch waits for the first group.
 
 ---
 

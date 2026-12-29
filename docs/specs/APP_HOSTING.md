@@ -34,7 +34,7 @@ The repo (or folder) holds a `Dockerfile` at its root, or in the folder `moose.y
 
 **What moose reads from the Dockerfile**, so that a simple app needs no `moose.yml`:
 
-- the port from `EXPOSE` (asked for when there is no `EXPOSE`, or more than one);
+- the port from `EXPOSE`, read from the built image, so an `EXPOSE` in the base image counts too (asked for when there is none, or more than one);
 - the health check from `HEALTHCHECK`, if there is one;
 - the name and slug from the repo name or the folder name.
 
@@ -73,6 +73,113 @@ Rules:
 
 `build:` in a compose file stays refused. The brain runs the build itself, in a place it controls, and the app never sees the builder.
 
+## Publish a folder: the first slice
+
+> **Proposed on 2026-12-29, waits for the maintainer's yes.** Not built.
+
+An admin on a hosted box picks a folder with a `Dockerfile`, watches the build, and gets a running app that only they can open. They change the files and press **Publish again**, and the new version takes over with the app's data kept. Publish again is in this slice, because an app nobody can change is not useful.
+
+**Not in this slice:** `moose.yml`, `mount_source`, managed databases, repos, Public, and the app domain itself (# The app domain setting).
+
+### Who does what
+
+The brain runs the build, through the socket proxy, as it runs everything else in Docker. host-agent does only what needs the host: reading a home folder, and the build's disk, swap and memory limits.
+
+| Part | Where it lives |
+|---|---|
+| The AppArmor profile, the firewall rules and `kernel.io_uring_disabled=2` | Files in the hosted OS image. One unit, `moose-build-sandbox.service`, loads the profile and the rules at boot, before Docker. (`apparmor.service` is masked on the image, so it cannot do this.) |
+| The memory slice, the swap file, the disk for the build | host-agent makes them for each build, because their sizes depend on the box |
+| The seccomp profile and the digest of the BuildKit image | In the brain. The Docker CLI reads the seccomp file on its own side, so it never has to be on the host |
+| The queue, the log, cleaning the tar, the deploys | The brain |
+
+host-agent refuses to start a build when the AppArmor profile or the firewall table is not loaded. A build never runs with a layer missing.
+
+### The host-agent calls
+
+Three narrow calls, hosted build only:
+
+- **Copy a folder** (`POST /v1/builds/copy`: build id, username, path in the home). host-agent walks the folder with the walk the folder pins use, which never follows a symlink out of it, and copies it to `/var/lib/moose/build/<build id>/`, owned by the builder's user. Symlinks are copied as symlinks. Sockets, pipes and devices are left out. It measures first and refuses a folder over 1 GB or 200,000 files. Hidden files are copied too, `.dockerignore` works as usual, and nothing in the folder is changed.
+- **Start** (`POST /v1/builds/start`: build id, user id). Checks the sandbox and the free space, mounts the build disk, turns the swap on and sets the slice's limits.
+- **Finish** (`POST /v1/builds/finish`: build id). Says if the kernel killed the build for memory, unmounts the disk, turns the swap off and deletes the swap file.
+
+host-agent runs the finish step at its own start too, so a crash never leaves the swap on. The brain deletes the copy when the build ends.
+
+### Disk
+
+- **The build disk** is one file, `/var/lib/moose/build/state.img`, with a 10 GB filesystem inside. It is sparse, so it takes only what it uses, and it is mounted only while a build runs. It is the cache too. BuildKit cleans it down to 5 GB. When a build fails because the build disk is full, the brain empties it and builds once more.
+- **The swap file** takes 4 GB, and only during a build.
+- **A build needs free space for all of it:** the 4 GB of swap, the part of the 10 GB not used yet, and 2 GB for the new image. That is 16 GB for the first build on a box, and less later. With less, the build does not start and the message says how much to free. This is checked first because a full disk stops every app on the box.
+- **An image over 4 GB is refused** while it is being read.
+
+### The build
+
+One container per build, with the settings in `docs/dev/spikes/build-sandbox.md`, plus these:
+
+- **The image comes out on stdout, never as a file.** The brain reads the tar as a stream and writes a new one straight into `docker load`. Tested on a laptop on 2026-12-29 (Docker 28, no remap; not on the hosted image yet): BuildKit puts the names last in the tar, and Docker loads a tar with only the blobs and our own manifest, under the same image ID. The brain checks that the ID it computed is the ID Docker loaded.
+- **`--log-driver none`.** Docker would otherwise write the whole image into the journal.
+- **A heartbeat.** The socket proxy closes a stream that is quiet for 10 minutes. The builder writes an empty line to its log every minute, so a long quiet step does not lose the build.
+- **The firewall also drops all IPv6** from the builder. The tested rules only named IPv4 ranges.
+- **Time limit and cancel.** The brain removes the builder after 20 minutes, or when the user presses **Cancel**.
+
+### Deploys
+
+One row per publish, in a new table `app_deploys`: the app id, a number that counts up per app, the source (user, folder), who pressed Publish, the state, the failure kind and message, the image ID, the digests of the base images, and the times. The app id is made at the first publish and becomes the instance id, so the image tag and the log have a home before the app exists.
+
+- **States:** `waiting`, `building`, `starting`, then `live`, `failed`, `cancelled` or `replaced` (a newer publish of the same app took its place in the queue).
+- **The copy is made when Publish is pressed,** also for a publish that has to wait. The user gets the files as they were at that moment.
+- **The queue is the table.** One worker in the brain takes the oldest waiting row. When a restart cuts a build off, the brain removes the old builder and builds that row once more from its copy. A second cut fails it with a plain message.
+- **Logs** are files, `/var/lib/moose/state/builds/<app id>/<number>.log`, at most 2 MB each (the start and the end are kept). The last 5 deploys of an app keep their row and their log. The live log uses the stream format the app logs have.
+- **Endpoints,** all admin-only and only for the admin's own apps: `POST /api/v1/deploys` (a first publish), `POST /api/v1/apps/{id}/deploys` (publish again), `GET /api/v1/deploys`, `GET /api/v1/deploys/{id}`, `GET /api/v1/deploys/{id}/log` (stream), `POST /api/v1/deploys/{id}/cancel`.
+- **Audit:** `app.publish` with the folder and the deploy number, on success and on failure, and `app.publish_cancel`.
+
+### The app it makes
+
+- **A generated manifest and compose,** as Door 2 has: one service, `app`, the port, `./data` bound at `/moose/data`, internet on, personal to the admin who published it. They pass the same admission rules.
+- **A new column, `instances.source`,** says `built`. The update check, the nightly updates and the catalog lookups skip a built app by it. The version of the app is its deploy number.
+- **Names.** The name is the folder's name, and the user can change it before the first publish. `manifest_id` is `built-<app id>`, so two folders with one name never mix. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
+- **The port** is the one the user typed, else the only TCP port in the built image. With none or several, the deploy fails and asks for the port. The next try is fast, because the build is cached.
+- **The tier** is picked from the built image (# The pipeline): the image tier for a normal `USER`, the caps tier for root or none.
+- **The pin.** The compose override names the image by its ID (`image: sha256:…`), which no tag can move. `instance_images` gets a `local` flag that says there is no registry behind it.
+- **A missing image** is not pulled and not rebuilt. The app does not start, and the app page says: "The files of this app's version are missing on this box. Publish it again." The data is not touched.
+
+### When is a new version good?
+
+An image with a `HEALTHCHECK` is waited for as today. Without one, "the container runs" is not enough, because an app that listens on the wrong port also runs. So the app must also answer on its port. The brain asks through Caddy's probe socket (`HEALTH.md`), which reaches the app without the login, while visitors still see the splash page. Any answer from the app counts, also a 404. The wait is 120 seconds.
+
+- **A first publish that does not start leaves no app behind.** The deploy page shows the build log and the last lines the app wrote. So an app in the list always has a version that worked once.
+- **A later publish that does not start** puts the old version and its data back, as for any app.
+
+### Publish again
+
+The build runs while the old version keeps serving. Then the update path that exists takes over from the point where a store app has pulled its images: keep the old version, stop, copy the data, swap, wait, and go back on failure. `Update` is split there, so both doors share the second half. The app is offline from the stop to the first good answer.
+
+Three things differ from a store app:
+
+- **It works on a stopped or failed app too.** A developer often publishes to fix a broken app. When the new version is good the app runs; when it is not, the app goes back to how it was.
+- **The image's user may change.** A store app refuses this. Here a developer adds a `USER` line one day, and "uninstall and lose your data" is no answer. The brain gives the data folder to the new user after it copied the data. A rollback restores the old owners with the copy.
+- **Only the newest data copy is kept.** Store apps keep each copy for 7 days, and an app published 20 times a day would fill the disk.
+
+### The dashboard
+
+- **Settings → Installed apps:** a **Publish a folder** link next to **Custom app**. It shows only for admins, and only when app hosting is on.
+- **The publish page:** the folder chooser, the name, and the port (optional). The button is **Publish**.
+- **The deploy page:** the step it is at, the live log, and **Cancel**. When it is done, **Open**. When it failed, the plain message, **Copy a prompt for your agent**, and **Try again**.
+- **The app page:** where the store app has Updates, a built app has the folder, the version and when it was published, **Publish again**, a link to the last build's log, and the rollback button that exists. There is no Public switch yet.
+
+The messages have a kind each: no `Dockerfile`, the folder is too big, not enough disk space, a build step failed, out of memory, out of time, moose does not know the port, the app does not answer on its port, the app stopped right after it started, and the build was cut off.
+
+### The app domain setting
+
+The app domain is one value for all boxes, `profile.AppDomain`, and it is empty until the domain is bought. **While it is empty, app hosting is off:** the endpoints answer 404 and the link is not shown. So a release cannot ship it by accident. host-agent can pass a value for tests (`MOOSE_APP_DOMAIN`), as it does for the catalog address.
+
+Tests set it to the box's own domain, where the cert and the login already work. A different domain needs the second cert, its acme-dns record on the control plane, and the sign-in step (# Public URLs and the app domain). That is a slice of its own, and app hosting cannot launch without it.
+
+### How it is tested
+
+- Go tests for the queue, the tar rewrite (hostile tars included), the pins, the restart cases and Publish again.
+- `CI / Build sandbox` moves from its own script to the real path: publish Gatus and Excalidraw from a folder through the API, open them, publish a change and check the data, publish a broken version and check that the old one is back, and restart the brain in the middle of a build.
+- The hostile step and the hostile tar stay in that run.
+
 ## The build sandbox
 
 A `Dockerfile`'s `RUN` lines are code the box did not write. Running the built app is already safe: it runs under the normal app sandbox. Building it is the new risk. The builder must make a small container for each `RUN` step, with its own namespaces and mounts, so it needs more power than an app and cannot run under the app sandbox as it is.
@@ -91,7 +198,7 @@ Rootless BuildKit makes the step containers without being root. A `RUN` step run
 - **No Docker socket, no host mounts** except the build folder and the build cache.
 - **No moose secrets in the build.** No env, no config values, no tokens reach a build step. `RUN --mount=type=ssh` and `--mount=type=secret` get nothing.
 - **Limits.** Build time, memory, CPU, build-context size and cache disk all have limits, and one build runs at a time. Starting values: 20 minutes, 10 GB of disk for the build cache, and for memory a **soft limit** of half the box's RAM (2 GB on the smallest box), a hard limit 1 GB above it, and 4 GB of swap. Above the soft limit the kernel slows the build down and moves its memory to swap. A hard limit of 2 GB alone does not work, with or without swap: a normal Next.js app was killed most of the time, with most of the swap still free (`docs/dev/spikes/build-sandbox.md` # On the hosted image). The swap is a file that is on only while a build runs. The builder runs at a lower CPU priority than the apps, so a build does not slow down the apps people are using. The memory limits are on a systemd slice that holds the builder, because Docker has no flag for a soft limit that slows a container down. CPU is a container flag, the time limit is the brain's, the disk limit is a volume with a fixed size that holds BuildKit's state (its garbage collection only cleans up, and cannot stop a running step from filling the disk), and the context size is checked before the build starts.
-- **A cache per app** when several admins build on one box. `RUN --mount=type=cache` folders are shared between the builds that use one cache, so one app's build could write into a cache another app's build reads.
+- **A cache belongs to one user at a time.** `RUN --mount=type=cache` folders are shared between the builds that use one cache, so one build could write into a cache another build reads. The apps of one user share the cache. When another admin builds, the cache is emptied first.
 - **What we record.** The commit SHA, the image ID and the digest of every base image the build pulled, kept with the deploy. `FROM` pulls whatever the user names, and the record is how a bad base image is traced.
 
 ### The kernel
@@ -119,7 +226,7 @@ An allowlist of package hosts was considered and turned down: builds that fetch 
 
 The builder exports the image as a tar, and the brain loads it with `docker load` through the socket proxy (the `IMAGES` family). A builder that was taken over can put any name in that tar, for example the Caddy image's name, and `docker load` would move that tag. Tagging the image by its ID afterwards does not undo that. So two things must hold before the first build ships:
 
-- **No name in the tar reaches Docker.** The brain takes the names out of the tar before it loads it, and then tags the image by its ID itself.
+- **No name in the tar reaches Docker.** The brain never loads the builder's tar as it is. It writes a new one that holds only the layers, the image config and a manifest of its own with no names (# Publish a folder # The build), and then tags the image by its ID itself.
 - **Nothing on the box starts an image by a tag a build could move.** The brain, the UI, Caddy and the socket proxy start by image ID or digest (`CONTROL_PLANE.md` # Locked: control-plane images start by ID or digest). Managed databases still start by tag (`postgres:16`), so for them the first rule is the only wall (`NEXT.md` # App hosting from a repo).
 
 ## Deploys
@@ -196,11 +303,13 @@ This settles part of `NEXT.md` # Documentation surface for app authors.
 Settled on 2026-12-28 (`DECISIONS.md`):
 
 1. **The spike on the build sandbox** (`NEXT.md` # App hosting from a repo).
-2. **Publish from a folder** with a `Dockerfile`, Only me. A static site is the same path: a `Dockerfile` of a few lines that an agent writes. There is no separate path for static files.
+2. **Publish from a folder** with a `Dockerfile`, Only me (# Publish a folder: the first slice). A static site is the same path: a `Dockerfile` of a few lines that an agent writes. There is no separate path for static files.
 3. **Install from a public repo URL.**
 4. **`moose.yml`:** the data folder, a managed database, public paths, a subfolder.
-5. **Redeploy, and deploy on push.** Deploy on push needs the moose GitHub App, so it lands with step 6 if the App is not ready.
+5. **Redeploy from a repo, and deploy on push.** Publishing a folder again is in step 2. Deploy on push needs the moose GitHub App, so it lands with step 6 if the App is not ready.
 6. **Private repos.**
+
+**The app domain** (its cert, its acme-dns record and the sign-in on it) is a slice of its own that was missing from this list. It can be built as soon as step 2 works, and the launch needs it.
 
 The author docs land with the steps they describe. Before launch we attack the builder ourselves on a test box, from a normal account, and try to break out.
 
@@ -213,4 +322,4 @@ The author docs land with the steps they describe. Before launch we attack the b
 
 ## Open questions
 
-Tracked in `NEXT.md` # App hosting from a repo: the spike on the build sandbox, the app domain, and what the build must define before the first slice.
+Tracked in `NEXT.md` # App hosting from a repo.
