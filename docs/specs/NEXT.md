@@ -48,6 +48,7 @@ The app domain, the way private repos are reached and the build sandbox's securi
   - how a folder source reaches the build, since the brain does not mount `/home` (a host-agent copy op, or a read-only bind with the #604 risk);
   - where build folders and the cache live on disk;
   - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
+  - whether managed databases start by digest too. They start by tag today (`internal/lifecycle/services.go`), and the only thing that keeps a build away from those tags is that the brain takes the names out of the tar;
   - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
   - the userns tier of a built app. On the hosted image, apps whose image sets no `USER`, or a `USER` of its own, ran in the strict sandbox, but nginx, which many static sites use, needs the caps tier. moose must choose the tier by itself. Also: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
   - whether the health wait probes the port of an app with no `HEALTHCHECK`;

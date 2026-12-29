@@ -118,7 +118,7 @@ An allowlist of package hosts was considered and turned down: builds that fetch 
 The builder exports the image as a tar, and the brain loads it with `docker load` through the socket proxy (the `IMAGES` family). A builder that was taken over can put any name in that tar, for example the Caddy image's name, and `docker load` would move that tag. Tagging the image by its ID afterwards does not undo that. So two things must hold before the first build ships:
 
 - **No name in the tar reaches Docker.** The brain takes the names out of the tar before it loads it, and then tags the image by its ID itself.
-- **Nothing on the box starts an image by a tag a build could move.** This is not true today: a hosted box starts Caddy as `moose-caddy-acmedns:dev`, and a new box starts the brain as `moose-brain:dev` and the UI as `moose-ui:dev`, until a control-plane update names them by digest. They must start by digest or image ID.
+- **Nothing on the box starts an image by a tag a build could move.** The brain, the UI, Caddy and the socket proxy start by image ID or digest (`CONTROL_PLANE.md` # Locked: control-plane images start by ID or digest). Managed databases still start by tag (`postgres:16`), so for them the first rule is the only wall (`NEXT.md` # App hosting from a repo).
 
 ## Deploys
 
