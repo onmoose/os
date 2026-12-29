@@ -491,3 +491,76 @@ func TestStoragePaths(t *testing.T) {
 		})
 	}
 }
+
+// Everything compose reads or mounts from the box must stay inside the app's
+// own folder.
+func TestCheckStructureHostPaths(t *testing.T) {
+	svc := func(body string) string { return "services:\n  web:\n    image: nginx\n" + body }
+	vol := func(v string) string { return svc("    volumes:\n      - " + v + "\n") }
+
+	pass := map[string]string{
+		"folder":                  vol(`./data:/d`),
+		"nested folder":           vol(`./data/config:/d:ro`),
+		"other folder":            vol(`./uploads:/d`),
+		"dots that stay inside":   vol(`./data/x/../y:/d`),
+		"name starting with dots": vol(`./data/..x:/d`),
+		"long bind":               vol(`{type: bind, source: ./data, target: /d}`),
+		"tmpfs":                   vol(`{type: tmpfs, target: /run}`),
+		"variable in the target":  vol(`./data:${MOOSE_FOLDER_PHOTOS}`),
+		"own env file":            svc("    env_file: .env\n"),
+		"own env file, long":      svc("    env_file: [{path: ./.env, required: false}]\n"),
+		"volumes_from a service":  svc("    volumes_from: [\"db:ro\"]\n"),
+		"config with content":     svc("") + "configs:\n  c:\n    content: hello\n",
+		"hook":                    svc("    post_start: [{command: id}]\n"),
+		"trailing marker":         svc("") + "---\n",
+		"leading marker":          "---\n" + svc(""),
+	}
+	for name, y := range pass {
+		if err := CheckStructure(context.Background(), []byte(y)); err != nil {
+			t.Errorf("%s: unexpected rejection: %v", name, err)
+		}
+	}
+
+	fail := map[string]struct{ yaml, want string }{
+		"parent":                 {vol(`..:/d`), "leaves the app's folder"},
+		"above the folder":       {vol(`../x:/d`), "leaves the app's folder"},
+		"above after cleaning":   {vol(`./data/../../x:/d`), "leaves the app's folder"},
+		"long form above":        {vol(`{type: bind, source: ../x, target: /d}`), "leaves the app's folder"},
+		"long form, no type":     {vol(`{source: ./../x, target: /d}`), "leaves the app's folder"},
+		"the folder itself":      {vol(`.:/d`), "whole app folder"},
+		"the folder with slash":  {vol(`./:/d`), "whole app folder"},
+		"cleans to the folder":   {vol(`./data/..:/d`), "whole app folder"},
+		"empty long source":      {vol(`{type: bind, source: "", target: /d}`), "is empty"},
+		"missing long source":    {vol(`{type: bind, target: /d}`), "is empty"},
+		"moose's override":       {vol(`./compose.override.yml:/d`), "keeps for itself"},
+		"moose's pins":           {vol(`./compose.pins.yml:/d`), "keeps for itself"},
+		"moose's env":            {vol(`./.env:/d`), "keeps for itself"},
+		"snapshots":              {vol(`./snapshots/x:/d`), "keeps for itself"},
+		"variable":               {vol(`${X}:/d`), "variable"},
+		"variable without brace": {vol(`$X:/d`), "variable"},
+		"variable in the path":   {vol(`./data/${X}:/d`), "variable"},
+		"variable long form":     {vol(`{type: bind, source: "./${X}", target: /d}`), "variable"},
+		"variable type":          {vol(`{type: "${T}", source: x, target: /d}`), "variable"},
+		"variable network mode":  {svc("    network_mode: ${X}\n"), "variable"},
+		"variable pid":           {svc("    pid: ${X}\n"), "variable"},
+		"env file outside":       {svc("    env_file: ../x.env\n"), "env_file"},
+		"env file absolute":      {svc("    env_file: [/etc/x]\n"), "env_file"},
+		"env file other":         {svc("    env_file: [.env, ./data/x.env]\n"), "env_file"},
+		"env file variable":      {svc("    env_file: ${X}\n"), "env_file"},
+		"env file long outside":  {svc("    env_file: [{path: ../x}]\n"), "env_file"},
+		"volumes_from container": {svc("    volumes_from: [\"container:x\"]\n"), "volumes_from"},
+		"devices":                {svc("    devices: [\"/dev/x:/dev/x\"]\n"), "permissions.devices"},
+		"docker socket":          {svc("    use_api_socket: true\n"), "use_api_socket"},
+		"privileged hook":        {svc("    pre_stop: [{command: id, privileged: true}]\n"), "privileged"},
+		"include":                {svc("") + "include: [../x.yml]\n", "include"},
+		"config file":            {svc("") + "configs:\n  c:\n    file: ./data/x\n", "file:"},
+		"secret file":            {svc("") + "secrets:\n  s:\n    file: /etc/x\n", "file:"},
+		"second document":        {svc("") + "---\n" + svc("    privileged: true\n"), "more than one YAML document"},
+	}
+	for name, tc := range fail {
+		err := CheckStructure(context.Background(), []byte(tc.yaml))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want a rejection containing %q", name, err, tc.want)
+		}
+	}
+}

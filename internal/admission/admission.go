@@ -5,10 +5,14 @@
 package admission
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -39,13 +43,32 @@ type rawService struct {
 	Volumes     []any  `yaml:"volumes"`
 	Extends     any    `yaml:"extends"`
 	User        any    `yaml:"user"` // string or bare YAML int
+	Devices     []any  `yaml:"devices"`
+	EnvFile     any    `yaml:"env_file"` // a path, or a list of paths or mappings
+	VolumesFrom []any  `yaml:"volumes_from"`
+	UseAPI      bool   `yaml:"use_api_socket"`
+	PostStart   []hook `yaml:"post_start"`
+	PreStop     []hook `yaml:"pre_stop"`
 	Deploy      struct {
 		Replicas *int `yaml:"replicas"`
 	} `yaml:"deploy"`
 }
 
+type hook struct {
+	Privileged bool `yaml:"privileged"`
+}
+
 type composeDoc struct {
 	Services map[string]rawService `yaml:"services"`
+	Include  any                   `yaml:"include"`
+	Configs  map[string]fileSource `yaml:"configs"`
+	Secrets  map[string]fileSource `yaml:"secrets"`
+}
+
+// fileSource is a top-level configs or secrets entry. file: names a file on the
+// box that compose mounts into the app.
+type fileSource struct {
+	File any `yaml:"file"`
 }
 
 // Check validates the compose syntax via `docker compose config` and then
@@ -236,8 +259,29 @@ func CheckStructure(_ context.Context, composeBytes []byte) error {
 	if err := yaml.Unmarshal(composeBytes, &doc); err != nil {
 		return reject("compose is not valid YAML: %v", err)
 	}
+	if err := checkOneDocument(composeBytes); err != nil {
+		return err
+	}
 	if len(doc.Services) == 0 {
 		return reject("compose declares no services")
+	}
+	if doc.Include != nil {
+		return reject("compose uses include: — apps must be self-contained in one compose file")
+	}
+	for _, top := range []struct {
+		field   string
+		entries map[string]fileSource
+	}{{"configs", doc.Configs}, {"secrets", doc.Secrets}} {
+		keys := make([]string, 0, len(top.entries))
+		for k := range top.entries {
+			keys = append(keys, k)
+		}
+		sortStrings(keys)
+		for _, k := range keys {
+			if top.entries[k].File != nil {
+				return reject("%s entry %q uses file: — apps cannot mount a file from the box this way; remove it", top.field, k)
+			}
+		}
 	}
 	// Iterate in sorted order so rejection messages are stable across runs;
 	// without this, table-driven tests would be flaky on the "first failing
@@ -253,6 +297,25 @@ func CheckStructure(_ context.Context, composeBytes []byte) error {
 		}
 	}
 	return nil
+}
+
+// checkOneDocument refuses a second YAML document. Compose merges every
+// document of a file, and the rules here read only the first one. An empty
+// document, as a trailing --- leaves, is fine.
+func checkOneDocument(composeBytes []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(composeBytes))
+	for i := 0; ; i++ {
+		var doc any
+		err := dec.Decode(&doc)
+		switch {
+		case errors.Is(err, io.EOF):
+			return nil
+		case err != nil:
+			return reject("compose is not valid YAML: %v", err)
+		case i > 0 && doc != nil:
+			return reject("compose holds more than one YAML document — keep it all in one, with no --- in the middle")
+		}
+	}
 }
 
 func sortStrings(s []string) {
@@ -275,6 +338,10 @@ func checkService(name string, svc rawService) error {
 		return reject("service %q declares build: — apps must ship a prebuilt image, not a Dockerfile", name)
 	case svc.Extends != nil:
 		return reject("service %q uses extends: — apps must be self-contained in one compose file", name)
+	case len(svc.Devices) > 0:
+		return reject("service %q declares devices: — remove it and list the device paths in the manifest's permissions.devices", name)
+	case svc.UseAPI:
+		return reject("service %q sets use_api_socket: true — apps get no access to Docker", name)
 	case svc.Deploy.Replicas != nil && *svc.Deploy.Replicas > 1:
 		// moose is a single-node appliance: a second replica buys no
 		// availability and Caddy routes to one upstream alias per instance.
@@ -283,6 +350,20 @@ func checkService(name string, svc rawService) error {
 		// which compose refuses to scale — so reject the unsupported config at
 		// admission, naming the field, instead of failing opaquely at `up`.
 		return reject("service %q sets deploy.replicas: %d — moose is a single-node appliance and runs one replica per service; remove deploy.replicas", name, *svc.Deploy.Replicas)
+	}
+	for _, h := range append(append([]hook{}, svc.PostStart...), svc.PreStop...) {
+		if h.Privileged {
+			return reject("service %q has a post_start or pre_stop hook with privileged: true — Tier-3 apps run unprivileged", name)
+		}
+	}
+	// Compose fills a variable in after these checks, so the value here would
+	// not be the value that runs.
+	for _, f := range []struct{ field, val string }{
+		{"network_mode", svc.NetworkMode}, {"pid", svc.Pid}, {"ipc", svc.Ipc}, {"userns_mode", svc.UsernsMode},
+	} {
+		if strings.Contains(f.val, "$") {
+			return reject("service %q uses a variable in %s: — write the value itself", name, f.field)
+		}
 	}
 	if m := svc.NetworkMode; m == "host" || m == "none" || strings.HasPrefix(m, "container:") {
 		return reject("service %q sets network_mode: %s — not allowed; moose manages app networking", name, m)
@@ -300,6 +381,33 @@ func checkService(name string, svc rawService) error {
 	for _, v := range svc.Volumes {
 		if err := checkVolume(name, v); err != nil {
 			return err
+		}
+	}
+	for _, v := range svc.VolumesFrom {
+		from, ok := v.(string)
+		if !ok || strings.HasPrefix(from, "container:") || strings.Contains(from, "$") {
+			return reject("service %q uses volumes_from: %v — name only a service of this compose file", name, v)
+		}
+	}
+	return checkEnvFile(name, svc.EnvFile)
+}
+
+// checkEnvFile allows only the app's own .env, which moose writes. A pasted
+// compose ships no other file, and compose reads env_file from the box.
+func checkEnvFile(svc string, v any) error {
+	entries, ok := v.([]any)
+	if !ok {
+		if v == nil {
+			return nil
+		}
+		entries = []any{v}
+	}
+	for _, e := range entries {
+		if m, ok := e.(map[string]any); ok {
+			e = m["path"]
+		}
+		if p, ok := e.(string); !ok || path.Clean(p) != ".env" {
+			return reject("service %q reads env_file %v — only the app's own .env is allowed; put the settings under environment:", svc, e)
 		}
 	}
 	return nil
@@ -334,9 +442,11 @@ func checkUser(name string, u any) error {
 	return nil
 }
 
-// checkVolume allows only relative bind mounts (./… under the instance dir).
-// Absolute host paths and named volumes are rejected (APP_MANIFEST.md: bind
-// mounts only, no Docker named volumes for app data).
+// checkVolume allows only bind mounts of a folder or file inside the app's own
+// folder (./data/…). Absolute host paths, paths that leave the folder, the
+// folder itself and named volumes are rejected (APP_MANIFEST.md: bind mounts
+// only, no Docker named volumes for app data). A variable in the type or the
+// source is rejected too: compose fills it in after this check.
 func checkVolume(svc string, v any) error {
 	switch t := v.(type) {
 	case string:
@@ -345,11 +455,14 @@ func checkVolume(svc string, v any) error {
 	case map[string]any:
 		typ, _ := t["type"].(string)
 		src, _ := t["source"].(string)
-		if typ == "volume" || (typ == "" && src != "" && !isPath(src)) {
-			return reject("service %q mounts named volume %q — use a relative bind mount like ./data/%s instead", svc, src, src)
+		if strings.Contains(typ, "$") {
+			return reject("service %q uses a variable in a volume type: — write the value itself", svc)
 		}
-		if typ == "bind" || isPath(src) {
+		if strings.Contains(src, "$") || typ == "bind" || isPath(src) {
 			return classifyBindSource(svc, src)
+		}
+		if typ == "volume" || (typ == "" && src != "") {
+			return reject("service %q mounts named volume %q — use a relative bind mount like ./data/%s instead", svc, src, src)
 		}
 		return nil
 	default:
@@ -359,11 +472,16 @@ func checkVolume(svc string, v any) error {
 
 func classifyBindSource(svc, src string) error {
 	switch {
+	case strings.Contains(src, "$"):
+		return reject("service %q binds %q, which uses a variable — write the path itself, like ./data/…", svc, src)
 	case strings.HasPrefix(src, "/"):
 		return reject("service %q binds absolute host path %q — only relative paths under the app's data dir (./data/…) are allowed", svc, src)
-	case isPath(src):
-		return nil // relative bind: ./foo or ../foo
-	case src == "":
+	case src == "" || isPath(src):
+		// The same rule as a storage path: inside the app's folder, not the
+		// folder itself, and not a file moose keeps there.
+		if _, err := manifest.CleanStoragePath(src); err != nil {
+			return reject("service %q binds %q, which %v", svc, src, err)
+		}
 		return nil
 	default:
 		return reject("service %q mounts named volume %q — use a relative bind mount like ./data/%s instead", svc, src, src)
@@ -374,7 +492,7 @@ func classifyBindSource(svc, src string) error {
 // than a named-volume reference. Compose treats sources starting with . or /
 // as paths; everything else is a named volume.
 func isPath(src string) bool {
-	return strings.HasPrefix(src, "/") || strings.HasPrefix(src, "./") || strings.HasPrefix(src, "../") || src == "."
+	return strings.HasPrefix(src, "/") || strings.HasPrefix(src, "./") || strings.HasPrefix(src, "../") || src == "." || src == ".."
 }
 
 // validateSyntax shells out to `docker compose config -q`, which parses and

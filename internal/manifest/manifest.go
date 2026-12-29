@@ -378,7 +378,9 @@ var reservedInstancePaths = []string{
 	"manifest.yml", "compose.yml", "compose.override.yml", ".env", "snapshots",
 	// The previous generation an app update keeps, and its progress record
 	// (APP_LIFECYCLE.md # update + rollback).
-	"manifest.yml.prev", "compose.yml.prev", "compose.override.yml.prev", ".env.prev", "update.json",
+	"manifest.yml.prev", "compose.yml.prev", "compose.override.yml.prev", ".env.prev", "update.json", "update.prev.json",
+	// The folder-source pins (APP_ISOLATION.md # Folder source pins).
+	"compose.pins.yml", "folder-pins.json", "folder-pins.failed",
 }
 
 // CleanStoragePath reads one data_volumes or cache_volumes entry and returns

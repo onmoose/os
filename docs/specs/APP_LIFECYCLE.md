@@ -149,12 +149,20 @@ Before install, brain runs `docker compose config` against the author's compose 
 - `cap_add` on any service.
 - `network_mode: host | container:* | none`.
 - `pid: host`, `ipc: host`, `userns_mode: host`.
-- `volumes:` with absolute host paths. Only bind mounts under the instance's `data/` dir are allowed.
+- `volumes:` that reach outside the app's own folder. A bind source is a relative path that stays inside the instance dir after it is cleaned, like `./data/…`. Refused: an absolute host path, a path that leaves the folder, the folder itself (`.`, `./`, an empty bind source: it holds moose's compose files, `.env` and snapshots), a file or folder moose keeps there (the same list as `APP_MANIFEST.md` # C), a named volume, and a variable (`${X}`, `$X`) in the source or the type. Compose fills a variable in after this check, so `${MOOSE_DATA_DIR}/…` is refused too: write `./data/…`.
+- A variable in `network_mode`, `pid`, `ipc` or `userns_mode`, for the same reason.
+- `devices:` on a service (device paths are declared in the manifest, `permissions.devices`), `use_api_socket: true`, and a `post_start` or `pre_stop` hook with `privileged: true`.
+- `env_file:` naming anything but the app's own `.env`.
+- `file:` on a top-level `configs` or `secrets` entry. Inline `content:` is fine.
+- `volumes_from:` naming another container (`container:…`).
+- `include:`, and a second YAML document in the file (compose merges both into what it runs).
 - `build:` — apps ship images, not Dockerfiles.
 - `extends:` referencing files outside the manifest package.
 - `deploy.replicas` greater than 1 on any service. moose is a single-node appliance — a second replica buys no availability, Caddy routes to one upstream alias per instance, and the main service's `container_name` is pinned for the per-app Logs tail (# Locked: override file contents), which compose refuses to scale. Rejecting at admission names the field instead of failing opaquely at `up`.
 
 Rejection messages name the exact field that failed. Catalog CI runs the same checks before publish.
+
+**The checks run at install and at update, not at start.** An app installed before a rule was added keeps its compose and keeps running, and its data is not touched. A new version of it must pass.
 
 **The policy is door-symmetric** — it runs identically for Door-1 (catalog) and Door-2 (custom paste). Door 2 differs only in its *manifest* (permissive defaults, synthesized, TOFU-pinned image), never in its *sandbox*; the host-rooting primitives above are refused for both, because on a multi-user box a container escape hits every member, not just the installer (`APP_ISOLATION.md` # Trust tiers, `DECISIONS.md` 2026-06-02). **Door 2 is admin-only**: `POST /api/v1/apps/custom` requires admin (members install store apps, personal scope only). A future door-asymmetric relaxation is parked in `NEXT.md`.
 
