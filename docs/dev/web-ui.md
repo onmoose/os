@@ -76,7 +76,7 @@ web-ui/
     ├── installSteps.ts     # the install flow as pages: plan -> pages, AI needs,
     │                       #   the key picked in advance, the session-storage
     │                       #   draft, and the page that owns a 422
-    ├── deploys.ts          # the words for a built app's deploys, and the prompt for an agent (#727)
+    ├── deploys.ts          # the words for a built app's deploys (#727)
     ├── useDeployLog.ts     # one deploy's log stream
     ├── updates.ts          # the words for app update outcomes (#634): the failed
     │                       #   step, the tile banner, which apps the toast counts

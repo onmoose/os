@@ -144,7 +144,7 @@ One row per publish, in a new table `app_deploys`: the app id, a number that cou
 
 - **A generated manifest and compose,** as Door 2 has: one service, `app`, the port, `./data` bound at `/moose/data`, the image's `VOLUME` folders (# Data that would be lost), internet on, personal to the admin who published it. They pass the same admission rules.
 - **A new column, `instances.source`,** says `built`, and a new table, `built_apps`, has the folder and the port. The update check, the nightly updates and the catalog lookups skip a built app by it. The version of the app is its deploy number.
-- **Names.** The name is the folder's name, and nobody is asked for it. `manifest_id` is `built-<app id>`, so two folders with one name never mix. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
+- **Names.** The name is the folder's name, and nobody is asked for it. The app id is a little of that name and a random part, and `manifest_id` is `built-<app id>`, so two folders with one name never mix, and no built app is taken for a store app. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
 - **The port** is the only TCP port in the built image. With none or several, the deploy fails and the app page asks for the port. The brain keeps the answer for later deploys, until an image says its port itself. When the app does not answer on the port the user gave, the page asks again, with that port filled in. The next try is fast, because the build is cached.
 - **The tier** is picked from the built image (# The pipeline): the image tier for a normal `USER`, the caps tier for root or none.
 - **The pin.** The compose override names the image by its ID (`image: sha256:…`), which no tag can move. The stored pin is the same ID, so there is no registry name to pull from.
@@ -171,7 +171,7 @@ Three things differ from a store app:
 
 - **One door.** The **Custom app** link at the bottom of Settings → Installed apps stays the only link. On a hosted box with app hosting on, it first asks what to add: a folder, or a compose file as today. A repo becomes a third choice later.
 - **Picking a folder is the whole form.** The folder chooser opens, and the choice makes the app, opens its page and starts the build.
-- **The app page has everything else,** at `/settings/apps/<id>` like any app. While a deploy runs it shows the step and **Cancel**. After that it shows the version, the folder, **Publish again**, the rollback button that exists, and Uninstall. The build log is technical, so it is a closed row at the bottom, next to the app's logs, and opens by itself only after a failure. After a failure it also shows the plain message and **Copy a prompt for your agent**. There is no Public switch yet.
+- **The app page has everything else,** at `/settings/apps/<id>` like any app. While a deploy runs it shows the step and **Cancel**. After that it shows the version, the folder, **Publish again**, the rollback button that exists, and Uninstall. The build log is technical, so it is a closed row at the bottom, next to the app's logs, and opens by itself only after a failure. After a failure it also shows the plain message. There is no Public switch yet.
 - **No automatic publish in this slice.** Changed files go live when the user presses **Publish again**. A switch for it can come later (# Later).
 
 The messages have a kind each: no `Dockerfile`, the folder is too big, not enough disk space, a build step failed, out of memory, out of time, moose does not know the port, the app does not answer on its port, the app stopped right after it started, and the build was cut off.
@@ -400,7 +400,7 @@ Public user apps on a domain moose owns need terms of use, a way to report abuse
 
 - **Install.** At the bottom of Settings → Installed apps, next to Door 2: **Install from a repo**. One screen: the URL, then the values moose read (name, slug, port, branch), then Only me or Public, then **Install**. A private repo the App cannot see shows **Connect GitHub**.
 - **Publish from a folder.** It is behind the **Custom app** link in the same place: the user picks a folder with a `Dockerfile`, and moose makes the app, opens its page and builds it at once (# Publish a folder # The dashboard). It is not in Files, because no control on screen links to that page (`DASHBOARD.md`).
-- **Build failures in plain words.** The common cases get a plain message: no `Dockerfile`, the port does not answer, the build ran out of memory or time. Each one has a **Copy a prompt for your agent** button. For example: "Add a Dockerfile and moose.yml to this repo for moose hosting. See <docs URL>."
+- **Build failures in plain words.** The common cases get a plain message: no `Dockerfile`, the port does not answer, the build ran out of memory or time.
 
 ## Docs for agents
 

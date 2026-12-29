@@ -5,8 +5,7 @@
 import { computed, ref, watch } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ApiError, api, type AtRisk, type BuiltApp, type Deploy, type Instance } from "@/api";
-import { agentPrompt, canPrompt, currentDeploy, deployStep } from "@/deploys";
-import { useDeployLog } from "@/useDeployLog";
+import { currentDeploy, deployStep } from "@/deploys";
 import RollbackButton from "@/components/RollbackButton.vue";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
@@ -64,21 +63,6 @@ const cancel = useMutation({
   onSettled: refresh,
 });
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "Something went wrong");
-
-// The end of the log goes into the prompt, so it is read only when there is one
-// to copy. The log itself is at the bottom of the page (BuildLog).
-const { text: log } = useDeployLog(
-  id,
-  computed(() => (latest.value && canPrompt(latest.value) ? latest.value.number : null)),
-);
-
-const copied = ref(false);
-async function copyPrompt() {
-  if (!built.value || !latest.value) return;
-  await navigator.clipboard.writeText(agentPrompt(built.value.folder, latest.value, log.value));
-  copied.value = true;
-  setTimeout(() => (copied.value = false), 2000);
-}
 </script>
 
 <template>
@@ -130,9 +114,6 @@ async function copyPrompt() {
               {{ publish.isPending.value ? "Publishing…" : "Publish again" }}
             </Button>
           </form>
-          <Button v-if="canPrompt(latest)" size="sm" variant="secondary" @click="copyPrompt">
-            {{ copied ? "Copied" : "Copy a prompt for your agent" }}
-          </Button>
         </div>
 
         <div v-if="app.update.updated_from && !current" class="flex flex-wrap items-center gap-3 px-5 py-4">

@@ -11,6 +11,7 @@ package lifecycle
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -172,6 +173,16 @@ func (m *Manager) BuildLog(id string, number int) string {
 	return filepath.Join(m.buildLogDir(id), strconv.Itoa(number)+".log")
 }
 
+// newBuiltID is the id of a new built app: a little of its name, for whoever
+// reads it, and a random part. Its container is reached as moose-<id>-app, and a
+// name on the network has at most 63 characters.
+func newBuiltID(base string) string {
+	if len(base) > 20 {
+		base = strings.TrimRight(base[:20], "-")
+	}
+	return base + "-" + strings.ToLower(rand.Text()[:16])
+}
+
 // AppFromFolder makes an app for a folder in its owner's home and starts its
 // first publish. folder is relative to the home; the caller checked that the
 // owner may give it to an app.
@@ -191,7 +202,7 @@ func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder string)
 	if err != nil {
 		return store.Instance{}, store.Deploy{}, err
 	}
-	id := newInstanceID(base)
+	id := newBuiltID(base)
 	inst := store.Instance{
 		ID: id, ManifestID: manifest.BuiltID(id), Name: name, Slug: slug, State: "building",
 		OwnerUserID: owner.UserID, Scope: store.ScopePersonal, Exposure: store.ExposureRestricted,

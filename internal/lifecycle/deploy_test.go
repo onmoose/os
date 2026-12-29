@@ -299,6 +299,20 @@ func TestFirstPublish(t *testing.T) {
 
 // A first publish that fails keeps the app with its reason and nothing else, and
 // the next publish starts clean.
+// Two apps of one name made at the same moment are two apps, and the name an app
+// is reached by fits in a DNS label.
+func TestBuiltIDs(t *testing.T) {
+	long := strings.Repeat("a-very-long-name-", 4)
+	seen := map[string]bool{}
+	for range 100 {
+		id := newBuiltID(long)
+		if name := "moose-" + id + "-app"; len(name) > 63 || seen[id] || strings.Contains(id, "--") || id != strings.ToLower(id) {
+			t.Fatalf("id %q", id)
+		}
+		seen[id] = true
+	}
+}
+
 func TestFirstPublishFails(t *testing.T) {
 	e := newBuildEnv(t)
 	ctx := context.Background()
