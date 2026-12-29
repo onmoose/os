@@ -1230,6 +1230,12 @@ components:
           type: string
         message:
           type: string
+        missing:
+          items:
+            $ref: "#/components/schemas/MissingSettingDTO"
+          type:
+            - array
+            - "null"
         number:
           format: int64
           type: integer
@@ -1246,6 +1252,7 @@ components:
             - failed
             - cancelled
             - replaced
+            - needs_input
           type: string
       required:
         - number
@@ -2680,6 +2687,21 @@ components:
         - created_at
         - used_by
       type: object
+    MissingSettingDTO:
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        name:
+          type: string
+        secret:
+          type: boolean
+        title:
+          type: string
+      required:
+        - name
+        - secret
+      type: object
     MooseAIDTO:
       additionalProperties: false
       properties:
@@ -3301,6 +3323,12 @@ components:
           format: uri
           readOnly: true
           type: string
+        missing:
+          items:
+            $ref: "#/components/schemas/MissingSettingDTO"
+          type:
+            - array
+            - "null"
         settings:
           items:
             $ref: "#/components/schemas/SettingDTO"
@@ -3309,6 +3337,7 @@ components:
             - "null"
       required:
         - settings
+        - missing
       type: object
     SetupRequest:
       additionalProperties: false

@@ -380,9 +380,17 @@ func (m *Manager) copyFolder(ctx context.Context, d store.Deploy) error {
 		}
 		return mooseFault(err)
 	}
-	// Checked here, so the answer comes at once and not after a wait.
-	_, err = readSource(out.Dir, app.Folder)
-	return err
+	// Checked here, so the answer comes at once and not after a wait. It is
+	// checked again when the build starts.
+	src, err := readSource(out.Dir, app.Folder)
+	if err != nil {
+		return err
+	}
+	typed, err := m.store.GetBuiltSettings(inst.ID)
+	if err != nil {
+		return mooseFault(err)
+	}
+	return checkInput(src, typed)
 }
 
 // removeSource removes a deploy's copy of the folder.
@@ -560,6 +568,7 @@ func (m *Manager) endDeploy(d store.Deploy, err error) {
 	m.removeSource(id, d.Number)
 	d.EndedAt = time.Now()
 	var f *deployFailure
+	var input *needsInput
 	switch {
 	case err == nil:
 		d.State = store.DeployLive
@@ -567,6 +576,9 @@ func (m *Manager) endDeploy(d store.Deploy, err error) {
 	case errors.Is(err, errCancelled):
 		d.State = store.DeployCancelled
 		slog.Info("deploy cancelled", "instance_id", id, "version", d.Number)
+	case errors.As(err, &input):
+		d.State, d.Missing = store.DeployNeedsInput, input.missing
+		slog.Info("deploy needs settings", "instance_id", id, "version", d.Number, "count", len(input.missing))
 	default:
 		if !errors.As(err, &f) {
 			f = &deployFailure{kind: DeployFailedStart, msg: err.Error(), cause: err}
@@ -681,6 +693,9 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 	typed, err := m.store.GetBuiltSettings(id)
 	if err != nil {
 		return mooseFault(err)
+	}
+	if err := checkInput(src, typed); err != nil {
+		return err
 	}
 	src.values = deployValues(src, typed)
 	if err := m.store.SetDeploySettings(id, d.Number, src.values); err != nil {

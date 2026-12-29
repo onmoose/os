@@ -1916,12 +1916,13 @@ export interface components {
             ended_at?: number;
             failed_kind?: string;
             message?: string;
+            missing?: components["schemas"]["MissingSettingDTO"][] | null;
             /** Format: int64 */
             number: number;
             /** Format: int64 */
             started_at?: number;
             /** @enum {string} */
-            state: "copying" | "waiting" | "building" | "starting" | "live" | "failed" | "cancelled" | "replaced";
+            state: "copying" | "waiting" | "building" | "starting" | "live" | "failed" | "cancelled" | "replaced" | "needs_input";
         };
         Detail: {
             /**
@@ -2541,6 +2542,12 @@ export interface components {
             used_by: components["schemas"]["AppUseDTO"][] | null;
             username: string;
         };
+        MissingSettingDTO: {
+            description?: string;
+            name: string;
+            secret: boolean;
+            title?: string;
+        };
         MooseAIDTO: {
             /**
              * Format: uri
@@ -2847,6 +2854,7 @@ export interface components {
              * @example https://example.com/schemas/SettingsDTO.json
              */
             readonly $schema?: string;
+            missing: components["schemas"]["MissingSettingDTO"][] | null;
             settings: components["schemas"]["SettingDTO"][] | null;
         };
         SetupRequest: {

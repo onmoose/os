@@ -139,7 +139,7 @@ One container per build, with the settings in `docs/dev/spikes/build-sandbox.md`
 
 One row per publish, in a new table `app_deploys`: the app id, a number that counts up per app, the source (user, folder), who pressed Publish, the state, the failure kind and message, the image ID, the digests of the base images, and the times. The app's row in `instances` is made when the folder is picked, before the first build, so the app page, the image tag and the log have a home from the start.
 
-- **States:** `copying`, `waiting`, `building`, `starting`, then `live`, `failed`, `cancelled` or `replaced` (a newer publish of the same app took its place in the queue).
+- **States:** `copying`, `waiting`, `building`, `starting`, then `live`, `failed`, `cancelled`, `needs_input` (# Import a project # The dashboard) or `replaced` (a newer publish of the same app took its place in the queue).
 - **The copy is made when Publish is pressed,** also for a publish that has to wait. The user gets the files as they were at that moment.
 - **The queue is the table.** One worker in the brain takes the oldest waiting row. When a restart cuts a build off, the brain removes the old builder and builds that row once more from its copy. A second cut fails it with a plain message.
 - **Logs** are files, `/var/lib/moose/state/builds/<app id>/<number>.log`, at most 2 MB each (the start and the end are kept). The last 5 deploys of an app keep their row and their log. The live log uses the stream format the app logs have.
@@ -283,7 +283,7 @@ Only the app's data folder and the folders below are kept from one version to th
 ### The dashboard
 
 - **Custom app** gets a third choice: a repo URL. One field, then moose makes the app and opens its page, as for a folder.
-- **When something is missing,** the deploy stops before the build in a new state, `needs_input`. The app page lists the missing settings with empty fields and one **Publish** button. A folder app gets the same.
+- **When something is missing,** the deploy stops before the build in the state `needs_input`, with the names it needs. That is each `config` entry that is required and has no value from the user or from `env`. It is looked at when **Publish** is pressed, so the answer comes at once, and again when the build starts. The app page lists the missing settings with empty fields and one **Publish** button. A folder app gets the same.
 - **A Settings row on the app page** shows the settings the user filled in, and lets them change, remove or add one. It does not show what moose sets itself, or a setting that has a value in the project. Adding one by that name overrides it. A change takes effect with the next publish, and the row says so.
 
 ### What it looked like on real projects

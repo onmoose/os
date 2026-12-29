@@ -198,6 +198,7 @@ func TestRecordDeploy(t *testing.T) {
 	for _, d := range []store.Deploy{
 		{Number: 1, State: store.DeployLive, UserID: u.ID}, {Number: 2, State: store.DeployFailed, FailedKind: "build", UserID: u.ID},
 		{Number: 3, State: store.DeployReplaced, UserID: u.ID}, {Number: 4, State: store.DeployCancelled, UserID: u.ID},
+		{Number: 5, State: store.DeployNeedsInput, UserID: u.ID},
 	} {
 		s.RecordDeploy(d, inst)
 	}
@@ -211,7 +212,7 @@ func TestRecordDeploy(t *testing.T) {
 			t.Errorf("actor = %q", a.ActorUserID)
 		}
 	}
-	if len(got) != 2 || ok != 1 {
+	if len(got) != 3 || ok != 1 {
 		t.Errorf("audits = %+v", got)
 	}
 }
@@ -343,5 +344,29 @@ func TestBuiltAppSettings(t *testing.T) {
 		Body AppConfigUpdateBody
 	}{ID: dto.ID}); statusOf(err) != 409 {
 		t.Errorf("config put = %v", err)
+	}
+}
+
+// Both ways of asking: the deploy says what is missing, and so do the settings.
+func TestMissingSettings(t *testing.T) {
+	s, admin, u := builtServer(t, true)
+	dto, _ := makeApp(s, admin, "Projects/site")
+	d, err := s.store.AddDeploy(dto.ID, u.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.State, d.Missing = store.DeployNeedsInput, []store.MissingSetting{{Name: "A", Title: "The A", Secret: true}, {Name: "B"}}
+	if err := s.store.UpdateDeploy(d); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.getBuiltApp(admin, &idIn{ID: dto.ID})
+	if err != nil || len(b.Body.Deploys[0].Missing) != 2 || b.Body.Deploys[0].State != store.DeployNeedsInput {
+		t.Fatalf("deploys = %+v, %v", b, err)
+	}
+	in := &settingsIn{ID: dto.ID}
+	in.Body.Set = []SettingInput{{Name: "A", Value: "v", Secret: true}}
+	out, err := s.updateSettings(admin, in)
+	if err != nil || !slices.Equal(out.Body.Missing, []MissingSettingDTO{{Name: "B"}}) {
+		t.Errorf("settings = %+v, %v", out, err)
 	}
 }

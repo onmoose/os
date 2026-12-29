@@ -1739,6 +1739,15 @@
           "message": {
             "type": "string"
           },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingSettingDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "number": {
             "format": "int64",
             "type": "integer"
@@ -1756,7 +1765,8 @@
               "live",
               "failed",
               "cancelled",
-              "replaced"
+              "replaced",
+              "needs_input"
             ],
             "type": "string"
           }
@@ -3779,6 +3789,28 @@
         ],
         "type": "object"
       },
+      "MissingSettingDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "secret"
+        ],
+        "type": "object"
+      },
       "MooseAIDTO": {
         "additionalProperties": false,
         "properties": {
@@ -4649,6 +4681,15 @@
             "readOnly": true,
             "type": "string"
           },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingSettingDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "settings": {
             "items": {
               "$ref": "#/components/schemas/SettingDTO"
@@ -4660,7 +4701,8 @@
           }
         },
         "required": [
-          "settings"
+          "settings",
+          "missing"
         ],
         "type": "object"
       },

@@ -408,11 +408,11 @@ Available to **every** signed-in user — host-level state isn't per-user data (
 An app moose builds from its owner's folder (`APP_HOSTING.md` # Publish a folder). Every route answers 404 when app hosting is off, and for an app that is not the caller's own. `GET /me` has `app_hosting: true` when the caller can use it.
 
 - `POST /api/v1/apps/from-folder` with `{"folder": "Projects/site"}` makes the app and starts its first publish. It answers with the app.
-- `GET /api/v1/apps/{id}/deploys` has the folder, the port the owner gave, and the last deploys, the newest first.
+- `GET /api/v1/apps/{id}/deploys` has the folder, the port the owner gave, and the last deploys, the newest first. A deploy in the state `needs_input` stopped before the build, and its `missing` lists the settings it needs: `{"name", "title", "description", "secret"}`.
 - `POST /api/v1/apps/{id}/deploys` publishes again, with an optional `port`.
 - `POST /api/v1/apps/{id}/deploys/{number}/cancel` stops one that is copied, waits or builds, and answers 409 later than that.
 - `GET /api/v1/apps/{id}/deploys/{number}/log` is a stream. Each frame is `data: {"text": "..."}` with one or more whole lines, and its `id` is a place in the log, so a reconnect goes on from there. An `event: end` comes when the deploy is over.
-- `GET /api/v1/apps/{id}/settings` answers `{"settings": [{"name": "REGION", "secret": false, "value": "eu"}]}`: what the owner typed. A secret one has no `value`.
+- `GET /api/v1/apps/{id}/settings` answers `{"settings": [{"name": "REGION", "secret": false, "value": "eu"}]}`: what the owner typed. A secret one has no `value`. `missing` is what the newest publish asked for and still has no value, so a page can ask before or after the first publish.
 - `PUT /api/v1/apps/{id}/settings` with `{"set": [{"name", "value", "secret"}], "remove": ["NAME"]}` changes some of them and answers the new list. A name is in capital letters, and not one that moose or the system sets (422). A secret stays secret until it is removed. The app gets the change with its next publish. It is audited as `app.config.update`, with the names only. `GET /api/v1/apps/{id}/config` of a built app has no fields, and its `PUT` answers 409.
 - `GET /api/v1/apps/{id}/at-risk` answers `{"folders": ["/app/uploads"]}`: folders inside the app's container that hold what looks like data and that the next publish would lose (`APP_HOSTING.md` # Data that would be lost). The list is empty when there is nothing, when the app was never published, and when moose could not look. Asking can take up to 10 seconds, so the app page must not wait for it.
 

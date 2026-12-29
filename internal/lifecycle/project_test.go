@@ -485,3 +485,36 @@ func (e *buildEnv) publish(id string) (store.Instance, store.Deploy) {
 	d = e.wait(id, d.Number)
 	return e.app(id), d
 }
+
+func TestNeedsInput(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("moose.yml", `moose: 1
+services: {db: postgres}
+env: {REGION: eu}
+config:
+  - {app_env: API_KEY, title: Maps key, description: From the maps site, secret: true}
+  - {app_env: REGION}
+  - {app_env: DATABASE_URL}
+  - {app_env: MODE, default: fast}
+  - {app_env: EXTRA, required: false}
+`)
+	inst, d := e.first("ok")
+	id := inst.ID
+	want := []store.MissingSetting{{Name: "API_KEY", Title: "Maps key", Description: "From the maps site", Secret: true}}
+	if d.State != store.DeployNeedsInput || !slices.Equal(d.Missing, want) || d.FailedKind != "" {
+		t.Fatalf("deploy = %+v", d)
+	}
+	// Before the build, and with nothing made.
+	if len(e.b.built) != 0 || len(e.grants(id)) != 0 || inst.State != "failed" {
+		t.Errorf("builds = %v, state = %s", e.b.built, inst.State)
+	}
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "k-123456", Secret: true}})
+	if _, d := e.publish(id); d.State != store.DeployLive || len(d.Missing) != 0 {
+		t.Fatalf("with the value = %+v", d)
+	}
+	// Removed again: the version that runs stays.
+	e.set(id, nil, "API_KEY")
+	if inst, d := e.publish(id); d.State != store.DeployNeedsInput || inst.State != "running" || inst.Version != "2" {
+		t.Errorf("removed = %+v, %+v", d, inst)
+	}
+}

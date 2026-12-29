@@ -244,3 +244,28 @@ func (m *Manager) valuesBack(id, version string) error {
 	}
 	return m.store.SetInstanceConfig(id, values)
 }
+
+// needsInput ends a publish before its build: the app needs values that only
+// the owner has.
+type needsInput struct{ missing []store.MissingSetting }
+
+func (e *needsInput) Error() string { return "some settings have no value" }
+
+// checkInput says which required entries of `config` have no value, from the
+// owner or from `env`.
+func checkInput(src source, typed []store.InstanceConfig) error {
+	have := appEnv(src.Env, src.Services)
+	for _, v := range typed {
+		have[v.AppEnv] = v.Value
+	}
+	var missing []store.MissingSetting
+	for _, f := range src.Config {
+		if _, ok := have[f.AppEnv]; f.Required && !ok {
+			missing = append(missing, store.MissingSetting{Name: f.AppEnv, Title: f.Title, Description: f.Description, Secret: f.Secret})
+		}
+	}
+	if missing != nil {
+		return &needsInput{missing}
+	}
+	return nil
+}

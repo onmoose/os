@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,16 +32,35 @@ import (
 type DeployDTO struct {
 	Number int `json:"number"`
 	// State: copying, waiting, building, starting, live, failed, cancelled,
-	// replaced. "live" stays on a deploy that a newer one took over from: the
+	// replaced, needs_input. "needs_input" stopped before the build, because
+	// the settings in Missing have no value. "live" stays on a deploy that a newer one took over from: the
 	// app's version says which one runs.
-	State string `json:"state" enum:"copying,waiting,building,starting,live,failed,cancelled,replaced"`
+	State string `json:"state" enum:"copying,waiting,building,starting,live,failed,cancelled,replaced,needs_input"`
 	// FailedKind and Message say why a failed one failed, Message in plain
 	// words.
 	FailedKind string `json:"failed_kind,omitempty"`
 	Message    string `json:"message,omitempty"`
-	CreatedAt  int64  `json:"created_at"`
-	StartedAt  int64  `json:"started_at,omitempty"`
-	EndedAt    int64  `json:"ended_at,omitempty"`
+	// Missing is what a needs_input one asks for.
+	Missing   []MissingSettingDTO `json:"missing,omitempty"`
+	CreatedAt int64               `json:"created_at"`
+	StartedAt int64               `json:"started_at,omitempty"`
+	EndedAt   int64               `json:"ended_at,omitempty"`
+}
+
+// MissingSettingDTO is a value an app needs before it can be published.
+type MissingSettingDTO struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Secret      bool   `json:"secret"`
+}
+
+func missingDTO(missing []store.MissingSetting) []MissingSettingDTO {
+	var out []MissingSettingDTO
+	for _, m := range missing {
+		out = append(out, MissingSettingDTO(m))
+	}
+	return out
 }
 
 // BuiltAppDTO is what the app page shows for a built app.
@@ -60,7 +80,7 @@ func deployDTO(d store.Deploy) DeployDTO {
 		}
 		return t.Unix()
 	}
-	return DeployDTO{Number: d.Number, State: d.State, FailedKind: d.FailedKind, Message: d.Message,
+	return DeployDTO{Number: d.Number, State: d.State, FailedKind: d.FailedKind, Message: d.Message, Missing: missingDTO(d.Missing),
 		CreatedAt: unix(d.CreatedAt), StartedAt: unix(d.StartedAt), EndedAt: unix(d.EndedAt)}
 }
 
@@ -270,7 +290,7 @@ func (s *Server) cancelDeploy(ctx context.Context, in *struct {
 // long after its request. A cancel and a replaced one have their own record or
 // none.
 func (s *Server) RecordDeploy(d store.Deploy, inst store.Instance) {
-	if d.State != store.DeployLive && d.State != store.DeployFailed {
+	if d.State != store.DeployLive && d.State != store.DeployFailed && d.State != store.DeployNeedsInput {
 		return
 	}
 	ctx := context.Background()
@@ -281,7 +301,10 @@ func (s *Server) RecordDeploy(d store.Deploy, inst store.Instance) {
 	if app, err := s.store.GetBuiltApp(inst.ID); err == nil {
 		meta["folder"] = app.Folder
 	}
-	if d.FailedKind != "" {
+	switch {
+	case d.State == store.DeployNeedsInput:
+		meta["reason"] = d.State
+	case d.FailedKind != "":
 		meta["reason"] = d.FailedKind
 	}
 	s.auditor.Record(ctx, audit.ActionAppPublish, audit.Target{Kind: "app", ID: inst.ID}, meta, d.State == store.DeployLive)
@@ -299,6 +322,8 @@ type SettingDTO struct {
 // what the project's moose.yml sets are not in it.
 type SettingsDTO struct {
 	Settings []SettingDTO `json:"settings"`
+	// Missing is what the newest publish asked for and still has no value.
+	Missing []MissingSettingDTO `json:"missing"`
 }
 
 const (
@@ -312,13 +337,25 @@ func (s *Server) settingsOf(id string) (SettingsDTO, error) {
 		slog.Error("built app: read its settings", "instance_id", id, "err", err)
 		return SettingsDTO{}, huma.Error500InternalServerError("Could not read the settings. Try again.")
 	}
-	out := SettingsDTO{Settings: []SettingDTO{}}
+	out := SettingsDTO{Settings: []SettingDTO{}, Missing: []MissingSettingDTO{}}
 	for _, c := range stored {
 		dto := SettingDTO{Name: c.AppEnv, Secret: c.Secret}
 		if !c.Secret {
 			dto.Value = c.Value
 		}
 		out.Settings = append(out.Settings, dto)
+	}
+	deploys, err := s.store.ListDeploys(id)
+	if err != nil {
+		slog.Error("built app: read its deploys", "instance_id", id, "err", err)
+		return SettingsDTO{}, huma.Error500InternalServerError("Could not read the settings. Try again.")
+	}
+	if len(deploys) > 0 && deploys[0].State == store.DeployNeedsInput {
+		for _, m := range deploys[0].Missing {
+			if !slices.ContainsFunc(stored, func(c store.InstanceConfig) bool { return c.AppEnv == m.Name }) {
+				out.Missing = append(out.Missing, MissingSettingDTO(m))
+			}
+		}
 	}
 	return out, nil
 }

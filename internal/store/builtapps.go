@@ -30,6 +30,9 @@ const (
 	DeployCancelled = "cancelled"
 	// DeployReplaced: a newer publish of the same app came while it waited.
 	DeployReplaced = "replaced"
+	// DeployNeedsInput: it stopped before the build, because settings the app
+	// needs have no value.
+	DeployNeedsInput = "needs_input"
 )
 
 // builtAppsDDL is what the box knows about a built app next to its instance
@@ -79,6 +82,14 @@ type BuiltApp struct {
 	SecretsMark string
 }
 
+// MissingSetting is a value the app needs that the owner has not typed.
+type MissingSetting struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Secret      bool   `json:"secret,omitempty"`
+}
+
 // Deploy is one publish of a built app.
 type Deploy struct {
 	InstanceID string
@@ -89,7 +100,8 @@ type Deploy struct {
 	Bases      []string // the images the build started from, with digests
 	FailedKind string
 	Message    string // plain words for the user, when it failed
-	Restarts   int    // how often a brain restart cut the build off
+	Missing    []MissingSetting
+	Restarts   int // how often a brain restart cut the build off
 	CreatedAt  time.Time
 	StartedAt  time.Time
 	EndedAt    time.Time
@@ -152,13 +164,13 @@ func (s *Store) SetInstanceUsernsTier(id, tier string) error {
 	return s.updateOne(`UPDATE instances SET userns_tier=? WHERE id=?`, tier, id)
 }
 
-const deployColumns = `instance_id, number, state, user_id, image_id, bases, failed_kind, failed_message, restarts, created_at, started_at, ended_at`
+const deployColumns = `instance_id, number, state, user_id, image_id, bases, missing, failed_kind, failed_message, restarts, created_at, started_at, ended_at`
 
 func scanDeploy(row scanner) (Deploy, error) {
 	var d Deploy
-	var bases string
+	var bases, missing string
 	var created, started, ended int64
-	err := row.Scan(&d.InstanceID, &d.Number, &d.State, &d.UserID, &d.ImageID, &bases, &d.FailedKind, &d.Message, &d.Restarts, &created, &started, &ended)
+	err := row.Scan(&d.InstanceID, &d.Number, &d.State, &d.UserID, &d.ImageID, &bases, &missing, &d.FailedKind, &d.Message, &d.Restarts, &created, &started, &ended)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Deploy{}, ErrNotFound
 	}
@@ -167,6 +179,9 @@ func scanDeploy(row scanner) (Deploy, error) {
 	}
 	if err := json.Unmarshal([]byte(bases), &d.Bases); err != nil {
 		return Deploy{}, fmt.Errorf("read the deploy's base images: %w", err)
+	}
+	if err := json.Unmarshal([]byte(missing), &d.Missing); err != nil {
+		return Deploy{}, fmt.Errorf("read what the deploy missed: %w", err)
 	}
 	d.CreatedAt = time.Unix(created, 0)
 	if started != 0 {
@@ -254,9 +269,13 @@ func (s *Store) UpdateDeploy(d Deploy) error {
 	if err != nil {
 		return err
 	}
-	return s.updateOne(`UPDATE app_deploys SET state=?, image_id=?, bases=?, failed_kind=?, failed_message=?, restarts=?, started_at=?, ended_at=?
+	missing, err := json.Marshal(append([]MissingSetting{}, d.Missing...))
+	if err != nil {
+		return err
+	}
+	return s.updateOne(`UPDATE app_deploys SET state=?, image_id=?, bases=?, missing=?, failed_kind=?, failed_message=?, restarts=?, started_at=?, ended_at=?
 		WHERE instance_id=? AND number=?`,
-		d.State, d.ImageID, string(bases), d.FailedKind, d.Message, d.Restarts, unixOrZero(d.StartedAt), unixOrZero(d.EndedAt), d.InstanceID, d.Number)
+		d.State, d.ImageID, string(bases), string(missing), d.FailedKind, d.Message, d.Restarts, unixOrZero(d.StartedAt), unixOrZero(d.EndedAt), d.InstanceID, d.Number)
 }
 
 // EndWaitingDeploy moves a deploy that is copied or still waits to state, and reports
