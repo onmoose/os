@@ -586,9 +586,13 @@ func (m *Manager) endDeploy(d store.Deploy, err error) {
 	}
 	inst, gerr := m.store.Get(id)
 	if gerr == nil {
+		// The version that runs, and the one the button goes back to, whose
+		// values are read on the way back.
 		var live []int
-		if n, err := strconv.Atoi(inst.Version); err == nil {
-			live = append(live, n)
+		for _, v := range []string{inst.Version, inst.LastUpdate.From} {
+			if n, err := strconv.Atoi(v); err == nil {
+				live = append(live, n)
+			}
 		}
 		gone, err := m.store.PruneDeploys(id, keepDeploys, live...)
 		if err != nil {
@@ -672,6 +676,16 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 		return err
 	}
 	src.Services = services
+	// One publish has one set of values: the ones there are when its build
+	// starts.
+	typed, err := m.store.GetBuiltSettings(id)
+	if err != nil {
+		return mooseFault(err)
+	}
+	src.values = deployValues(src, typed)
+	if err := m.store.SetDeploySettings(id, d.Number, src.values); err != nil {
+		return mooseFault(err)
+	}
 	res, err := m.build(ctx, inst, dir, src, *d, log)
 	if err != nil {
 		return err
@@ -860,7 +874,7 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 		name = src.Name
 	}
 	man, compose, err := manifest.SynthesizeBuilt(manifest.Built{ID: inst.ID, Name: name, Version: strconv.Itoa(d.Number), Image: image.Image, Port: port, RootStart: root,
-		Env: env, Secrets: src.Secrets, Services: src.Services})
+		Env: env, Secrets: src.Secrets, Services: src.Services, Config: configFields(src.values)})
 	if err != nil {
 		return generation{}, mooseFault(err)
 	}
@@ -883,7 +897,7 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	if tier == store.UsernsTierImage {
 		iso.imageIDs = ids
 	}
-	return generation{man: man, compose: compose, pins: pins, iso: iso, base: base}, nil
+	return generation{man: man, compose: compose, pins: pins, iso: iso, base: base, config: src.values}, nil
 }
 
 // publish puts a built version in place of the one that runs, or of nothing.
@@ -980,6 +994,9 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 			slog.Warn("first publish: clear the secrets", "instance_id", id, "err", serr)
 		}
 		dropDatabases()
+		if serr := m.store.SetInstanceConfig(id, nil); serr != nil {
+			slog.Warn("first publish: clear the values", "instance_id", id, "err", serr)
+		}
 		var no *notAnswering
 		if errors.As(err, &no) {
 			return no
@@ -1001,6 +1018,9 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 	}
 	if err := m.store.SetInstanceSecrets(id, secrets); err != nil {
 		return fail(fmt.Errorf("persist secrets: %w", err))
+	}
+	if err := m.store.SetInstanceConfig(id, gen.config); err != nil {
+		return fail(fmt.Errorf("persist config: %w", err))
 	}
 	dropDatabases()
 	grants, err := m.provisionServices(ctx, id, man.ID, man.Services, gen.base)

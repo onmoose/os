@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS app_deploys (
 	started_at  INTEGER NOT NULL DEFAULT 0,
 	ended_at    INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (instance_id, number)
+);
+-- What the owner typed for an app. It reaches the app with its next publish:
+-- instance_config holds what the version that runs has.
+CREATE TABLE IF NOT EXISTS built_settings (
+	instance_id TEXT    NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+	name        TEXT    NOT NULL,
+	value       TEXT    NOT NULL,
+	secret      INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (instance_id, name)
 );`
 
 // BuiltApp is where a built app comes from. Folder is relative to its owner's
@@ -333,4 +342,72 @@ next:
 		gone = append(gone, d.Number)
 	}
 	return gone, nil
+}
+
+// GetBuiltSettings returns what the owner typed for an app, ordered by name.
+func (s *Store) GetBuiltSettings(id string) ([]InstanceConfig, error) {
+	rows, err := s.db.Query(`SELECT name, value, secret FROM built_settings WHERE instance_id=? ORDER BY name`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []InstanceConfig
+	for rows.Next() {
+		var c InstanceConfig
+		if err := rows.Scan(&c.AppEnv, &c.Value, &c.Secret); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ChangeBuiltSettings sets and removes some of an app's settings in one write.
+// A setting that is secret stays secret until it is removed, so a new value
+// cannot turn it into one that can be read.
+func (s *Store) ChangeBuiltSettings(id string, set []InstanceConfig, remove []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, name := range remove {
+		if _, err := tx.Exec(`DELETE FROM built_settings WHERE instance_id=? AND name=?`, id, name); err != nil {
+			return err
+		}
+	}
+	for _, c := range set {
+		if _, err := tx.Exec(`INSERT INTO built_settings (instance_id, name, value, secret) VALUES (?,?,?,?)
+			ON CONFLICT (instance_id, name) DO UPDATE SET value=excluded.value, secret=max(secret, excluded.secret)`,
+			id, c.AppEnv, c.Value, c.Secret); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// SetDeploySettings records the values a deploy was built with.
+func (s *Store) SetDeploySettings(id string, number int, values []InstanceConfig) error {
+	b, err := json.Marshal(append([]InstanceConfig{}, values...))
+	if err != nil {
+		return err
+	}
+	return s.updateOne(`UPDATE app_deploys SET settings=? WHERE instance_id=? AND number=?`, string(b), id, number)
+}
+
+// GetDeploySettings returns the values a deploy was built with.
+func (s *Store) GetDeploySettings(id string, number int) ([]InstanceConfig, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT settings FROM app_deploys WHERE instance_id=? AND number=?`, id, number).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []InstanceConfig
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("read the deploy's values: %w", err)
+	}
+	return out, nil
 }

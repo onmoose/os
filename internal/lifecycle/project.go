@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/onmoose/os/internal/manifest"
@@ -24,6 +26,8 @@ import (
 type source struct {
 	*manifest.Project
 	dockerfile []byte
+	// values is set when the build starts (deployValues).
+	values []store.InstanceConfig
 }
 
 var errNotPlain = errors.New("must be a plain file inside the project, not a link")
@@ -189,4 +193,54 @@ func appEnv(env map[string]string, services map[string]manifest.ServiceDep) map[
 		}
 	}
 	return out
+}
+
+// deployValues is the values a publish is made with: what the owner typed, and
+// the defaults of moose.yml for what they did not. Each goes to the app under
+// its own name, where it wins over `env`.
+func deployValues(src source, typed []store.InstanceConfig) []store.InstanceConfig {
+	declared := map[string]manifest.ConfigField{}
+	for _, f := range src.Config {
+		declared[f.AppEnv] = f
+	}
+	var out []store.InstanceConfig
+	have := map[string]bool{}
+	for _, v := range typed {
+		v.Secret = v.Secret || declared[v.AppEnv].Secret
+		out, have[v.AppEnv] = append(out, v), true
+	}
+	for _, f := range src.Config {
+		if f.Default != "" && !have[f.AppEnv] {
+			out = append(out, store.InstanceConfig{AppEnv: f.AppEnv, Value: f.Default})
+		}
+	}
+	slices.SortFunc(out, func(a, b store.InstanceConfig) int { return strings.Compare(a.AppEnv, b.AppEnv) })
+	return out
+}
+
+// configFields is how the manifest of a built app names its values.
+func configFields(values []store.InstanceConfig) []manifest.ConfigField {
+	var out []manifest.ConfigField
+	for _, v := range values {
+		out = append(out, manifest.ConfigField{AppEnv: v.AppEnv, Title: v.AppEnv, Description: v.AppEnv, Secret: v.Secret, Type: "text"})
+	}
+	return out
+}
+
+// valuesBack makes instance_config the values of the earlier version again, on
+// the way back to it.
+func (m *Manager) valuesBack(id, version string) error {
+	n, err := strconv.Atoi(version)
+	if err != nil {
+		return fmt.Errorf("read the earlier version %q: %w", version, err)
+	}
+	values, err := m.store.GetDeploySettings(id, n)
+	if errors.Is(err, store.ErrNotFound) {
+		slog.Warn("the values of the earlier version are gone", "instance_id", id, "version", version)
+		values, err = nil, nil
+	}
+	if err != nil {
+		return err
+	}
+	return m.store.SetInstanceConfig(id, values)
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/onmoose/os/internal/audit"
 	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/lifecycle"
+	"github.com/onmoose/os/internal/manifest"
 	"github.com/onmoose/os/internal/store"
 )
 
@@ -80,6 +81,14 @@ func (s *Server) registerBuiltApps(api huma.API) {
 		OperationID: "cancel-deploy", Method: "POST", Path: "/api/v1/apps/{id}/deploys/{number}/cancel",
 		Summary: "Stop a deploy that waits or builds",
 	}, s.cancelDeploy)
+	huma.Register(api, huma.Operation{
+		OperationID: "get-app-settings", Method: "GET", Path: "/api/v1/apps/{id}/settings",
+		Summary: "The values the owner gave a built app",
+	}, s.getSettings)
+	huma.Register(api, huma.Operation{
+		OperationID: "update-app-settings", Method: "PUT", Path: "/api/v1/apps/{id}/settings",
+		Summary: "Change the values of a built app. They reach it with its next publish",
+	}, s.updateSettings)
 	huma.Register(api, huma.Operation{
 		OperationID: "get-at-risk", Method: "GET", Path: "/api/v1/apps/{id}/at-risk",
 		Summary: "The folders a built app wrote to that the next publish would lose",
@@ -276,6 +285,129 @@ func (s *Server) RecordDeploy(d store.Deploy, inst store.Instance) {
 		meta["reason"] = d.FailedKind
 	}
 	s.auditor.Record(ctx, audit.ActionAppPublish, audit.Target{Kind: "app", ID: inst.ID}, meta, d.State == store.DeployLive)
+}
+
+// SettingDTO is one value the owner gave their app. A secret one is never
+// sent back: it is only there.
+type SettingDTO struct {
+	Name   string `json:"name"`
+	Secret bool   `json:"secret"`
+	Value  string `json:"value,omitempty"`
+}
+
+// SettingsDTO is what the owner set for a built app. What moose sets itself and
+// what the project's moose.yml sets are not in it.
+type SettingsDTO struct {
+	Settings []SettingDTO `json:"settings"`
+}
+
+const (
+	maxSettings     = 100
+	maxSettingValue = 32 << 10
+)
+
+func (s *Server) settingsOf(id string) (SettingsDTO, error) {
+	stored, err := s.store.GetBuiltSettings(id)
+	if err != nil {
+		slog.Error("built app: read its settings", "instance_id", id, "err", err)
+		return SettingsDTO{}, huma.Error500InternalServerError("Could not read the settings. Try again.")
+	}
+	out := SettingsDTO{Settings: []SettingDTO{}}
+	for _, c := range stored {
+		dto := SettingDTO{Name: c.AppEnv, Secret: c.Secret}
+		if !c.Secret {
+			dto.Value = c.Value
+		}
+		out.Settings = append(out.Settings, dto)
+	}
+	return out, nil
+}
+
+func (s *Server) getSettings(ctx context.Context, in *struct {
+	ID string `path:"id"`
+}) (*struct{ Body SettingsDTO }, error) {
+	_, inst, err := s.ownBuiltApp(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.settingsOf(inst.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &struct{ Body SettingsDTO }{Body: out}, nil
+}
+
+// SettingInput is one value to set.
+type SettingInput struct {
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret,omitempty"`
+}
+
+func (s *Server) updateSettings(ctx context.Context, in *struct {
+	ID   string `path:"id"`
+	Body struct {
+		Set    []SettingInput `json:"set,omitempty"`
+		Remove []string       `json:"remove,omitempty"`
+	}
+}) (*struct{ Body SettingsDTO }, error) {
+	_, inst, err := s.ownBuiltApp(ctx, in.ID)
+	if err != nil {
+		s.refusedBuiltApp(ctx, audit.ActionAppConfigUpdate, in.ID)
+		return nil, err
+	}
+	// Names only: a value never goes to the audit log, a log line or an error.
+	names := []string{}
+	for _, v := range in.Body.Set {
+		names = append(names, v.Name)
+	}
+	meta := map[string]any{"name": inst.Name, "set": names, "removed": in.Body.Remove}
+	refuse := func(err error) (*struct{ Body SettingsDTO }, error) {
+		s.auditor.Record(ctx, audit.ActionAppConfigUpdate, audit.Target{Kind: "app", ID: inst.ID}, meta, false)
+		return nil, err
+	}
+	stored, err := s.store.GetBuiltSettings(inst.ID)
+	if err != nil {
+		slog.Error("built app: read its settings", "instance_id", inst.ID, "err", err)
+		return refuse(huma.Error500InternalServerError("Could not read the settings. Try again."))
+	}
+	after := map[string]bool{}
+	for _, c := range stored {
+		after[c.AppEnv] = true
+	}
+	for _, name := range in.Body.Remove {
+		delete(after, name)
+	}
+	set := make([]store.InstanceConfig, 0, len(in.Body.Set))
+	for _, v := range in.Body.Set {
+		if err := manifest.CheckSettingName(v.Name); err != nil {
+			// The name was typed by the owner, and it may be a value typed in
+			// the wrong field. So it is not quoted back.
+			meta["set"] = []string{}
+			return refuse(configError("set", "A name has capital letters, digits and _, such as API_KEY, and is not one that moose or the system sets"))
+		}
+		switch {
+		case v.Value == "":
+			return refuse(configError("set", v.Name+" has no value. Remove it instead"))
+		case len(v.Value) > maxSettingValue || strings.ContainsRune(v.Value, 0):
+			return refuse(configError("set", "The value of "+v.Name+" is too long, or is not text"))
+		}
+		after[v.Name] = true
+		set = append(set, store.InstanceConfig{AppEnv: v.Name, Value: v.Value, Secret: v.Secret})
+	}
+	if len(after) > maxSettings {
+		return refuse(configError("set", "An app can have at most 100 settings"))
+	}
+	if err := s.store.ChangeBuiltSettings(inst.ID, set, in.Body.Remove); err != nil {
+		slog.Error("built app: change its settings", "instance_id", inst.ID, "err", err)
+		return refuse(huma.Error500InternalServerError("Could not save the settings. Try again."))
+	}
+	s.auditor.Record(ctx, audit.ActionAppConfigUpdate, audit.Target{Kind: "app", ID: inst.ID}, meta, true)
+	out, err := s.settingsOf(inst.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &struct{ Body SettingsDTO }{Body: out}, nil
 }
 
 // deployLogPoll is how often a live log looks for new lines.

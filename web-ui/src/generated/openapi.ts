@@ -385,6 +385,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The values the owner gave a built app */
+        get: operations["get-app-settings"];
+        /** Change the values of a built app. They reach it with its next publish */
+        put: operations["update-app-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/{id}/start": {
         parameters: {
             query?: never;
@@ -2812,6 +2830,25 @@ export interface components {
             readonly $schema?: string;
             timezone: string;
         };
+        SettingDTO: {
+            name: string;
+            secret: boolean;
+            value?: string;
+        };
+        SettingInput: {
+            name: string;
+            secret?: boolean;
+            value: string;
+        };
+        SettingsDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SettingsDTO.json
+             */
+            readonly $schema?: string;
+            settings: components["schemas"]["SettingDTO"][] | null;
+        };
         SetupRequest: {
             /**
              * Format: uri
@@ -2921,6 +2958,16 @@ export interface components {
             readonly $schema?: string;
             /** Format: int64 */
             count: number;
+        };
+        "Update-app-settingsRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Update-app-settingsRequest.json
+             */
+            readonly $schema?: string;
+            remove?: string[] | null;
+            set?: components["schemas"]["SettingInput"][] | null;
         };
         "Update-user-roleRequest": {
             /**
@@ -3980,6 +4027,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppSecretsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-app-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-app-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-app-settingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDTO"];
                 };
             };
             /** @description Error */

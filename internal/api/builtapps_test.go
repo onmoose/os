@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,5 +262,86 @@ func TestDeployLog(t *testing.T) {
 	s.life.SetEnvironment(profile.Appliance, "")
 	if code, _ = read(""); code != 404 {
 		t.Errorf("off = %d", code)
+	}
+}
+
+type settingsIn = struct {
+	ID   string `path:"id"`
+	Body struct {
+		Set    []SettingInput `json:"set,omitempty"`
+		Remove []string       `json:"remove,omitempty"`
+	}
+}
+
+func TestBuiltAppSettings(t *testing.T) {
+	s, admin, _ := builtServer(t, true)
+	dto, _ := makeApp(s, admin, "Projects/site")
+	put := func(ctx context.Context, remove []string, set ...SettingInput) (SettingsDTO, int) {
+		in := &settingsIn{ID: dto.ID}
+		in.Body.Set, in.Body.Remove = set, remove
+		out, err := s.updateSettings(ctx, in)
+		if err != nil {
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("an error holds a value: %v", err)
+			}
+			return SettingsDTO{}, statusOf(err)
+		}
+		return out.Body, 200
+	}
+	got, code := put(admin, nil, SettingInput{Name: "API_KEY", Value: "hunter2", Secret: true}, SettingInput{Name: "REGION", Value: "eu"})
+	want := []SettingDTO{{Name: "API_KEY", Secret: true}, {Name: "REGION", Value: "eu"}}
+	if code != 200 || !slices.Equal(got.Settings, want) {
+		t.Fatalf("put = %d %+v", code, got)
+	}
+	// A new value does not turn a secret into one that can be read.
+	if got, _ = put(admin, []string{"REGION"}, SettingInput{Name: "API_KEY", Value: "hunter2-new"}); !slices.Equal(got.Settings, want[:1]) {
+		t.Errorf("replace = %+v", got)
+	}
+	for _, bad := range []SettingInput{
+		{Name: "MOOSE_APP_URL", Value: "hunter2"}, {Name: "PATH", Value: "hunter2"}, {Name: "lower", Value: "hunter2"},
+		{Name: "HUNTER2=x", Value: "v"}, {Name: "A"}, {Name: "A", Value: "hunter2" + strings.Repeat("x", maxSettingValue)},
+	} {
+		if _, code := put(admin, nil, bad); code != 422 {
+			t.Errorf("%q = %d", bad.Name, code)
+		}
+	}
+	other := auth.WithIdentity(context.Background(), auth.Identity{User: store.User{ID: "admin-2", Role: store.RoleAdmin}})
+	if err := s.store.CreateUser(store.User{ID: "admin-2", Username: "bob", DisplayName: "Bob", Role: store.RoleAdmin, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, code := put(other, nil, SettingInput{Name: "A", Value: "v"}); code != 404 {
+		t.Errorf("another admin put = %d", code)
+	}
+	if _, err := s.getSettings(other, &struct {
+		ID string `path:"id"`
+	}{ID: dto.ID}); statusOf(err) != 404 {
+		t.Errorf("another admin get = %v", err)
+	}
+	var ok, refused int
+	for _, row := range auditsOf(t, s, audit.ActionAppConfigUpdate) {
+		if strings.Contains(fmt.Sprint(row), "hunter2") {
+			t.Errorf("an audit row holds a value: %+v", row)
+		}
+		if row.Success {
+			ok++
+		} else {
+			refused++
+		}
+	}
+	if ok != 2 || refused != 7 { // six bad ones and the other admin's
+		t.Errorf("audits: %d good, %d refused", ok, refused)
+	}
+	// The store apps' route changes values at once, so it refuses a built app.
+	cfg, err := s.getAppConfig(admin, &struct {
+		ID string `path:"id"`
+	}{ID: dto.ID})
+	if err != nil || len(cfg.Body.Fields) != 0 {
+		t.Errorf("config = %+v, %v", cfg, err)
+	}
+	if _, err := s.updateAppConfig(admin, &struct {
+		ID   string `path:"id"`
+		Body AppConfigUpdateBody
+	}{ID: dto.ID}); statusOf(err) != 409 {
+		t.Errorf("config put = %v", err)
 	}
 }

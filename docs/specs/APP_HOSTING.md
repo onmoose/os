@@ -255,7 +255,7 @@ moose looks for a database in this order: a compose file, `.env.example`, the Pr
 - **What it does not ask for:** a name with a real value, which is passed on as it is; the database's address; a few well-known names for the app's own address, which get `MOOSE_APP_URL`; and a few well-known names for a login secret (`AUTH_SECRET`, `NEXTAUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`), which moose generates once. These are exact names, so a Stripe or Google secret is still asked for.
 - **They reach the build too, all of them.** Many projects build the values into their pages, or refuse to build without them. A secret one is given to the build as a BuildKit secret, so it is not saved in the image or printed by moose. The project's own code can still do either. Other settings are build arguments. A project's own `Dockerfile` gets a secret one as a build argument too when it has an `ARG` line with that name, because it asked for it that way. The value is then in the image's history, and the image never leaves the box.
 - **The one exception is the address of a database moose made.** The builder cannot reach it, so the build gets a fake address of the same kind, and only the running app gets the real one.
-- They are stored and shown as a store app's settings are (`APP_MANIFEST.md` # D4): a secret can be replaced and not read.
+- They reach the running app as a store app's settings do (`APP_MANIFEST.md` # D4), and a secret can be replaced and not read. What the user typed is kept apart from what runs, so it takes effect with the next publish. One publish has one set of values, the ones there are when its build starts, and going back by hand brings the earlier version's values with it.
 
 ### Data that would be lost
 

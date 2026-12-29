@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -274,5 +275,93 @@ func TestFirstPublishDropsItsDatabase(t *testing.T) {
 	}
 	if g := e.grants(inst.ID); len(g) != 0 || e.dropped() != 1 {
 		t.Errorf("grants = %+v, drops = %d", g, e.dropped())
+	}
+}
+
+func (e *buildEnv) set(id string, set []store.InstanceConfig, remove ...string) {
+	e.t.Helper()
+	if err := e.store.ChangeBuiltSettings(id, set, remove); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestBuiltSettingsReachTheAppWithAPublish(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("moose.yml", "moose: 1\nenv: {GREETING: hello, KEEP: from-env}\nconfig: [{app_env: REGION, default: eu}]\n")
+	inst, _ := e.first("ok")
+	id := inst.ID
+	has := func(want, not []string) {
+		t.Helper()
+		override := e.file(id, "compose.override.yml")
+		for _, w := range want {
+			if !strings.Contains(override, w) {
+				t.Errorf("override has no %q:\n%s", w, override)
+			}
+		}
+		for _, n := range not {
+			if strings.Contains(override, n) {
+				t.Errorf("override has %q:\n%s", n, override)
+			}
+		}
+	}
+	has([]string{"REGION: eu"}, []string{"GREETING"})
+
+	e.set(id, []store.InstanceConfig{{AppEnv: "GREETING", Value: "hi"}, {AppEnv: "API_KEY", Value: "k-one", Secret: true}})
+	// Not at once.
+	has(nil, []string{"k-one"})
+	if _, d := e.again(id, "ok", 0); d.State != store.DeployLive {
+		t.Fatalf("second = %+v", d)
+	}
+	has([]string{"GREETING: hi", "API_KEY: k-one", "REGION: eu"}, nil)
+
+	// A version that does not answer leaves the values of the one that runs.
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "k-two", Secret: true}}, "GREETING")
+	e.quiet(true)
+	if _, d := e.again(id, "ok", 0); d.State != store.DeployFailed {
+		t.Fatal("the broken publish went live")
+	}
+	e.quiet(false)
+	has([]string{"GREETING: hi", "API_KEY: k-one"}, []string{"k-two"})
+	check := func(want map[string]string) {
+		t.Helper()
+		cfg, err := e.store.GetInstanceConfig(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, c := range cfg {
+			got[c.AppEnv] = c.Value
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("values = %v, want %v", got, want)
+		}
+	}
+	check(map[string]string{"GREETING": "hi", "API_KEY": "k-one", "REGION": "eu"})
+
+	// And going back by hand brings the earlier values with it.
+	if _, d := e.again(id, "ok", 0); d.State != store.DeployLive {
+		t.Fatal("publish")
+	}
+	has([]string{"API_KEY: k-two"}, []string{"GREETING: hi"})
+	if err := e.m.Rollback(context.Background(), id, nil); err != nil {
+		t.Fatalf("go back: %v", err)
+	}
+	check(map[string]string{"GREETING": "hi", "API_KEY": "k-one", "REGION": "eu"})
+	has([]string{"GREETING: hi", "API_KEY: k-one"}, []string{"k-two"})
+}
+
+func TestGoingBackKeepsTheEarlierValuesAfterManyFailures(t *testing.T) {
+	e := newBuildEnv(t)
+	inst, _ := e.first("ok")
+	id := inst.ID
+	e.set(id, []store.InstanceConfig{{AppEnv: "A", Value: "one"}})
+	e.again(id, "ok", 0) // 2
+	e.set(id, []store.InstanceConfig{{AppEnv: "A", Value: "two"}})
+	e.again(id, "ok", 0) // 3
+	for range keepDeploys + 1 {
+		e.again(id, "fail", 0)
+	}
+	if v, err := e.store.GetDeploySettings(id, 2); err != nil || len(v) != 1 || v[0].Value != "one" {
+		t.Fatalf("the earlier version's values: %v, %v", v, err)
 	}
 }

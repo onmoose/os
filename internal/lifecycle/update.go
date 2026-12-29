@@ -329,6 +329,9 @@ type generation struct {
 	// reown gives the app's data to the new version's user. Only a built app
 	// may change it (deploy.go).
 	reown bool
+	// config is the values a built app's new version is made with. A store
+	// app's values stay as they are.
+	config []store.InstanceConfig
 	// unready is called when the new version does not start or does not get
 	// ready, while its containers are still there. nil for a store app.
 	unready func(error)
@@ -419,6 +422,11 @@ func (m *Manager) applyGeneration(ctx context.Context, inst store.Instance, oldM
 
 	// 5. Write the new generation and start it.
 	step("writing_instance_dir")
+	if inst.Built() {
+		if err := m.store.SetInstanceConfig(id, gen.config); err != nil {
+			return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedStart, "moose could not give the new version its values", err)
+		}
+	}
 	if gen.reown {
 		if err := m.reownData(ctx, inst, iso); err != nil {
 			return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedStart, "moose could not give the app's data to the new version", err)
@@ -1251,9 +1259,15 @@ func (m *Manager) undoUpdate(ctx context.Context, id string, rec updateRecord) e
 			return err
 		}
 	}
+	// Only a built app's record has them.
 	if rec.PrevVolumes != nil {
 		if err := m.store.SetBuiltAppVolumes(id, *rec.PrevVolumes); err != nil {
 			return fmt.Errorf("put the kept paths back: %w", err)
+		}
+		if rec.Writing {
+			if err := m.valuesBack(id, rec.From); err != nil {
+				return fmt.Errorf("put the values back: %w", err)
+			}
 		}
 	}
 	// A moved database goes back first: the snapshot's dump is of the old

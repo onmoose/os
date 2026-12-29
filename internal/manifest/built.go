@@ -23,6 +23,9 @@ type Built struct {
 	Env      map[string]string
 	Secrets  []Secret
 	Services map[string]ServiceDep
+	// Config is the values this version is made with, by name. The values
+	// themselves are not in the manifest.
+	Config []ConfigField
 }
 
 // builtService is the one service of a built app.
@@ -48,6 +51,7 @@ func SynthesizeBuilt(b Built) (*Manifest, []byte, error) {
 	}
 	man.ID, man.Version = BuiltID(b.ID), b.Version
 	man.Secrets, man.Services = slices.Clone(b.Secrets), maps.Clone(b.Services)
+	man.Config = slices.Clone(b.Config)
 	man.RootSetup, man.ImageUser = b.RootStart, !b.RootStart
 	// Public stays off until the app domain is on the Public Suffix List and
 	// moose can take an app down (APP_HOSTING.md # Public URLs and the app
