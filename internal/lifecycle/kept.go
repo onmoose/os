@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -23,6 +24,10 @@ import (
 // data/: the app can write there, so it could put a link where a folder was,
 // and Docker follows that link at the next start of the container.
 const keptDir = "kept"
+
+// atRiskTimeout bounds the whole look at an app, so its page gets an answer also
+// when Docker is stuck.
+const atRiskTimeout = 10 * time.Second
 
 // maxKept is the most VOLUME paths one app can have.
 const maxKept = 10
@@ -96,6 +101,8 @@ func (m *Manager) addKeptVolumes(id string, override, service map[string]any, pa
 // AtRisk is the folders in which a built app has written what looks like data
 // and is not kept: the next publish loses it.
 func (m *Manager) AtRisk(ctx context.Context, id string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, atRiskTimeout)
+	defer cancel()
 	inst, err := m.store.Get(id)
 	if err != nil || inst.Unpublished() {
 		return nil, err
