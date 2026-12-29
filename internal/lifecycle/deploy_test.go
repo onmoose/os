@@ -359,6 +359,9 @@ func TestPortQuestion(t *testing.T) {
 	if inst, d = e.again(inst.ID, "root", 0); d.State != store.DeployLive || !strings.Contains(e.file(inst.ID, "manifest.yml"), "main_port: 8080") {
 		t.Errorf("with an EXPOSE line: %+v", d)
 	}
+	if a, err := e.store.GetBuiltApp(inst.ID); err != nil || a.Port != 0 {
+		t.Errorf("the old answer is still there: %+v, %v", a, err)
+	}
 }
 
 // host-agent does the whole setup of a build, also when it is cancelled

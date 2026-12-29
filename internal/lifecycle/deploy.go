@@ -750,6 +750,11 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	switch {
 	case len(cfg.Ports) == 1:
 		// The image says it, so an older answer of the owner is out of date.
+		if port != 0 {
+			if err := m.store.SetBuiltAppPort(inst.ID, 0); err != nil {
+				return generation{}, mooseFault(err)
+			}
+		}
 		port = cfg.Ports[0]
 	case port != 0:
 	case len(cfg.Ports) > 1:

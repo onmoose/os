@@ -2,7 +2,7 @@
 // The part of an app's settings page for an app moose builds from the owner's
 // folder (#727, APP_HOSTING.md # The dashboard). It takes the place of Updates:
 // the version, Publish again, the deploy that runs now with Cancel, why the last one failed, and the way back to the earlier version.
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { ApiError, api, type BuiltApp, type Deploy, type Instance } from "@/api";
 import { agentPrompt, canPrompt, currentDeploy, deployStep } from "@/deploys";
@@ -31,7 +31,16 @@ const latest = computed<Deploy | null>(() => deploys.value[0] ?? null);
 const current = computed(() => currentDeploy(deploys.value));
 
 const port = ref<string | number>("");
-const askPort = computed(() => latest.value?.state === "failed" && latest.value.failed_kind === "port");
+// Also when the app is silent on the port the owner gave: that one can be wrong.
+const askPort = computed(() => {
+  if (latest.value?.state !== "failed") return false;
+  return latest.value.failed_kind === "port" || (latest.value.failed_kind === "no_answer" && !!built.value?.port);
+});
+watch(
+  () => (askPort.value ? latest.value?.number : null),
+  () => (port.value = askPort.value ? built.value?.port || "" : ""),
+  { immediate: true },
+);
 
 const refresh = () => qc.invalidateQueries({ queryKey: ["apps"] });
 const publish = useMutation({
