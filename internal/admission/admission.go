@@ -242,8 +242,12 @@ var (
 	volumeBindKeys  = keySet("create_host_path")
 	volumeTmpfsKeys = keySet("size", "mode")
 
-	deployKeys      = keySet("replicas", "resources")
-	resourceKeys    = keySet("limits", "reservations")
+	deployKeys   = keySet("replicas", "resources")
+	resourceKeys = keySet("limits", "reservations")
+	// Not rtprio, nice or rttime: with them an app can take the CPU from the
+	// rest of the box.
+	ulimitKeys = keySet("nofile", "nproc", "core", "stack", "memlock", "fsize", "data", "as", "cpu", "rss", "locks", "msgqueue", "sigpending")
+
 	limitKeys       = keySet("cpus", "memory", "pids")
 	reservationKeys = keySet("cpus", "memory")
 
@@ -552,6 +556,11 @@ func checkNames(svc string, s map[string]any) error {
 		if strings.Contains(val, "$") {
 			return reject("service %q uses a variable in its %s — write the value itself", svc, n.field)
 		}
+		// A name with a dot can be a real address on the internet, and moose's
+		// own containers would then find the app there.
+		if strings.Contains(val, ".") && !reservedName(val) {
+			return reject("service %q uses the %s %q — a name must not have a dot", svc, n.field, val)
+		}
 		if reservedName(val) {
 			return reject("service %q uses the %s %q, which moose keeps for itself — choose another name", svc, n.field, val)
 		}
@@ -625,6 +634,13 @@ func checkService(name string, svc map[string]any) ([]bind, error) {
 		return nil, err
 	}
 	if err := checkDeploy(name, svc["deploy"]); err != nil {
+		return nil, err
+	}
+	ulimits, err := block(where+" ulimits", svc["ulimits"])
+	if err != nil {
+		return nil, err
+	}
+	if err := checkKeys(where+", ulimits,", ulimits, ulimitKeys, nil); err != nil {
 		return nil, err
 	}
 	opts, err := list(where+" security_opt", svc["security_opt"])
@@ -726,6 +742,9 @@ func checkVolume(svc string, v any) (string, error) {
 	switch t := v.(type) {
 	case string:
 		src, _, _ := strings.Cut(t, ":")
+		if strings.Contains(src, "$") {
+			src = t // a default such as ${X:-./data} has a ":" of its own
+		}
 		return classifyBindSource(svc, src)
 	case map[string]any:
 		where := fmt.Sprintf("service %q, volume,", svc)

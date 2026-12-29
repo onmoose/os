@@ -148,7 +148,7 @@ Admission is an **allowlist** (`DECISIONS.md` 2026-12-29). A compose may use the
 
 - Top level: `services`, `networks`, `configs`, `name`, `version`.
 - A service, what runs and when: `image`, `command`, `entrypoint`, `environment`, `working_dir`, `labels`, `healthcheck`, `depends_on`, `restart`, `init`, `tty`, `stdin_open`, `stop_signal`, `stop_grace_period`, `profiles`, `platform`, `pull_policy`, `expose`, `configs`.
-- A service, its own memory, files and limits, or less than the default: `read_only`, `tmpfs`, `shm_size`, `ulimits`, `cap_drop`, `mem_limit`, `mem_reservation`, `cpus`, `pids_limit`.
+- A service, its own memory, files and limits, or less than the default: `read_only`, `tmpfs`, `shm_size`, `ulimits` (not `rtprio`, `nice` or `rttime`), `cap_drop`, `mem_limit`, `mem_reservation`, `cpus`, `pids_limit`.
 - A service, checked by a rule below: `volumes`, `volumes_from`, `env_file`, `networks`, `container_name`, `hostname`, `domainname`, `user`, `security_opt`, `deploy`.
 - A `configs` entry: `content` only.
 - A long volume entry: `type` (`bind` or `tmpfs`), `source`, `target`, `read_only`, `consistency`, `bind` (`create_host_path`), `tmpfs` (`size`, `mode`).
@@ -163,7 +163,7 @@ So, among others, `ports`, `privileged`, `cap_add`, `build`, `extends`, `include
 - `volumes:` must stay in the app's own folder. A bind source is a relative path that stays inside the instance dir after it is cleaned, like `./data/…`. Refused: an absolute host path, a path that leaves the folder, the folder itself (`.`, `./`, an empty bind source: it holds moose's compose files, `.env` and snapshots), a file or folder moose keeps there (the same list as `APP_MANIFEST.md` # C), a named volume, and a variable (`${X}`, `$X`) in the source or the type. Compose fills a variable in after this check, so `${MOOSE_DATA_DIR}/…` is refused too: write `./data/…`.
 - A bind source inside another bind source of the same compose, in one service or across services (`./data` with `./data/sub`), is refused. The same source in several places is fine.
 - A top-level network is the app's own: `driver` is `bridge` or left out, `external` is `false` or left out, and no value holds a variable.
-- A service name, `container_name`, `hostname`, `domainname` or network alias must not start with `moose-`, or be or end in `moose.internal`, or hold a variable.
+- A service name, `container_name`, `hostname`, `domainname` or network alias must not start with `moose-`, or have a dot, or hold a variable.
 - With `permissions.internet: false`, a service may list only networks marked `internal: true`.
 - `user:` must not be numeric (`APP_ISOLATION.md` # Runtime identity & data ownership).
 - `security_opt` may hold `no-new-privileges` (also `:true`) and nothing else.
