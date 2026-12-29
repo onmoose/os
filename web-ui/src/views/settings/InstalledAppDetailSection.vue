@@ -34,6 +34,7 @@ import AISlotPicker from "@/components/AISlotPicker.vue";
 import { useAuth, isHosted, isBoxOwner } from "@/auth";
 import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import AppFolders from "@/components/AppFolders.vue";
+import BuildLog from "@/components/BuildLog.vue";
 import BuiltApp from "@/components/BuiltApp.vue";
 import AppLogs from "@/components/AppLogs.vue";
 import Button from "@/components/ui/Button.vue";
@@ -1160,6 +1161,8 @@ const saveConfig = useMutation({
       <!-- Folders (#659): where each folder points, changed with the install's
            own folder step. Hidden for an app that uses no folders. -->
       <AppFolders v-if="canControl && !app.built" :key="app.id" :id="app.id" :app-name="app.name" />
+
+      <BuildLog v-if="app.built && app.owner_user_id === currentUser?.id" :key="`log-${app.id}`" :id="app.id" />
 
       <!-- Logs: collapsed by default; a full-width accordion row (styled like
            the Installed apps list rows) that expands the log panel on click. The

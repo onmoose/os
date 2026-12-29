@@ -163,7 +163,7 @@ Three things differ from a store app:
 
 - **One door.** The **Custom app** link at the bottom of Settings → Installed apps stays the only link. On a hosted box with app hosting on, it first asks what to add: a folder, or a compose file as today. A repo becomes a third choice later.
 - **Picking a folder is the whole form.** The folder chooser opens, and the choice makes the app, opens its page and starts the build.
-- **The app page has everything else,** at `/settings/apps/<id>` like any app. While a deploy runs it shows the step, the live log and **Cancel**. After that it shows the folder, the version and when it was published, **Publish again**, the last build's log, the rollback button that exists, and Uninstall. After a failure it also shows the plain message and **Copy a prompt for your agent**. There is no Public switch yet.
+- **The app page has everything else,** at `/settings/apps/<id>` like any app. While a deploy runs it shows the step and **Cancel**. After that it shows the version, the folder, **Publish again**, the rollback button that exists, and Uninstall. The build log is technical, so it is a closed row at the bottom, next to the app's logs, and opens by itself only after a failure. After a failure it also shows the plain message and **Copy a prompt for your agent**. There is no Public switch yet.
 - **No automatic publish in this slice.** Changed files go live when the user presses **Publish again**. A switch for it can come later (# Later).
 
 The messages have a kind each: no `Dockerfile`, the folder is too big, not enough disk space, a build step failed, out of memory, out of time, moose does not know the port, the app does not answer on its port, the app stopped right after it started, and the build was cut off.
