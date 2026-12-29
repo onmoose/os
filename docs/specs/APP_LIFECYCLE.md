@@ -150,7 +150,13 @@ Before install, brain runs `docker compose config` against the author's compose 
 - `network_mode: host | container:* | none`.
 - `pid: host`, `ipc: host`, `userns_mode: host`.
 - `volumes:` that reach outside the app's own folder. A bind source is a relative path that stays inside the instance dir after it is cleaned, like `./data/…`. Refused: an absolute host path, a path that leaves the folder, the folder itself (`.`, `./`, an empty bind source: it holds moose's compose files, `.env` and snapshots), a file or folder moose keeps there (the same list as `APP_MANIFEST.md` # C), a named volume, and a variable (`${X}`, `$X`) in the source or the type. Compose fills a variable in after this check, so `${MOOSE_DATA_DIR}/…` is refused too: write `./data/…`.
-- A variable in `network_mode`, `pid`, `ipc` or `userns_mode`, for the same reason.
+- A bind source inside another bind source of the same compose, in one service or across services (`./data` with `./data/sub`). The same source in several places is fine.
+- A variable in `network_mode`, `pid`, `ipc`, `userns_mode`, `cgroup` or `uts`, for the same reason.
+- A top-level network that is not the app's own with ordinary settings. Allowed keys: `driver` (`bridge` only), `internal`, `labels`, `attachable`, `enable_ipv6`, `external: false` and `x-…`. So `external:`, `name:`, `driver_opts` and `ipam` are refused, on `default` too, and so is a variable in any value.
+- On a service's `networks:` entry, anything but `aliases`, `priority` and `gw_priority` (no fixed addresses).
+- A service name, `container_name`, `hostname`, `domainname` or network alias that starts with `moose-`, or is or ends in `moose.internal`, and a variable in any of them.
+- With `permissions.internet: false`, a service that lists a network without `internal: true`.
+- `security_opt` other than `no-new-privileges` (also `:true`), `cgroup: host`, `cgroup_parent`, `uts: host`, `sysctls`, `gpus`, `deploy.resources.reservations.devices`, `label_file` and `provider`. A GPU or a device is asked for in the manifest.
 - `devices:` on a service (device paths are declared in the manifest, `permissions.devices`), `use_api_socket: true`, and a `post_start` or `pre_stop` hook with `privileged: true`.
 - `env_file:` naming anything but the app's own `.env`.
 - `file:` on a top-level `configs` or `secrets` entry. Inline `content:` is fine.

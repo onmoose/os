@@ -3,6 +3,7 @@ package admission
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -514,6 +515,14 @@ func TestCheckStructureHostPaths(t *testing.T) {
 		"hook":                    svc("    post_start: [{command: id}]\n"),
 		"trailing marker":         svc("") + "---\n",
 		"leading marker":          "---\n" + svc(""),
+		"same source twice":       vol(`./data:/a`) + "  db:\n    image: pg\n    volumes: [\"./data/:/b\"]\n",
+		"sibling sources":         vol(`./data/a:/a`) + "      - ./data/ab:/b\n",
+		"own networks":            svc("    networks: [front, default]\n") + "networks:\n  front: {driver: bridge, internal: true, labels: {a: b}}\n  default:\n",
+		"own alias":               svc("    networks: {front: {aliases: [api], priority: 1}}\n") + "networks: {front: {external: false}}\n",
+		"own names":               svc("    container_name: web\n    hostname: web\n"),
+		"no-new-privileges":       svc("    security_opt: [no-new-privileges, \"no-new-privileges:true\"]\n"),
+		"private cgroup":          svc("    cgroup: private\n"),
+		"resource limits":         svc("    deploy: {resources: {limits: {memory: 1g}, reservations: {memory: 1m}}}\n"),
 	}
 	for name, y := range pass {
 		if err := CheckStructure(context.Background(), []byte(y)); err != nil {
@@ -555,6 +564,36 @@ func TestCheckStructureHostPaths(t *testing.T) {
 		"include":                {svc("") + "include: [../x.yml]\n", "include"},
 		"config file":            {svc("") + "configs:\n  c:\n    file: ./data/x\n", "file:"},
 		"secret file":            {svc("") + "secrets:\n  s:\n    file: /etc/x\n", "file:"},
+		"nested source":          {vol(`./data:/a`) + "      - ./data/sub:/b\n", "inside ./data"},
+		"nested across services": {vol(`./data/x/y:/a`) + "  db:\n    image: pg\n    volumes: [\"./data/x/:/b\"]\n", "inside ./data/x"},
+		"nested long form":       {vol(`{type: bind, source: ./data/./sub, target: /b}`) + "      - ./data:/a\n", "inside ./data"},
+		"external network":       {svc("") + "networks: {n: {external: true}}\n", "external"},
+		"external default":       {svc("") + "networks: {default: {external: true}}\n", "external"},
+		"named network":          {svc("") + "networks: {default: {name: x}}\n", "name:"},
+		"network driver":         {svc("") + "networks: {n: {driver: host}}\n", "driver"},
+		"network driver_opts":    {svc("") + "networks: {n: {driver_opts: {a: b}}}\n", "driver_opts"},
+		"network ipam":           {svc("") + "networks: {n: {ipam: {}}}\n", "ipam"},
+		"network variable":       {svc("") + "networks: {n: {internal: \"${X}\"}}\n", "variable"},
+		"network list variable":  {svc("    networks: [\"${X}\"]\n"), "variable"},
+		"fixed address":          {svc("    networks: {n: {ipv4_address: 10.0.0.2}}\n"), "ipv4_address"},
+		"alias reserved":         {svc("    networks: {n: {aliases: [moose-x]}}\n"), "network alias"},
+		"alias internal":         {svc("    networks: {n: {aliases: [a.Moose.Internal.]}}\n"), "network alias"},
+		"alias variable":         {svc("    networks: {n: {aliases: [\"${X}\"]}}\n"), "variable"},
+		"container name":         {svc("    container_name: moose-x\n"), "container_name"},
+		"hostname":               {svc("    hostname: MOOSE-x\n"), "hostname"},
+		"domainname":             {svc("    domainname: moose.internal\n"), "domainname"},
+		"service name":           {"services:\n  moose-x:\n    image: nginx\n", "service name"},
+		"seccomp":                {svc("    security_opt: [\"seccomp:unconfined\"]\n"), "security_opt"},
+		"new privileges on":      {svc("    security_opt: [\"no-new-privileges:false\"]\n"), "security_opt"},
+		"host cgroup":            {svc("    cgroup: host\n"), "cgroup: host"},
+		"host uts":               {svc("    uts: host\n"), "uts: host"},
+		"variable cgroup":        {svc("    cgroup: ${X}\n"), "variable"},
+		"cgroup parent":          {svc("    cgroup_parent: x\n"), "cgroup_parent"},
+		"sysctls":                {svc("    sysctls: {a.b: 1}\n"), "sysctls"},
+		"gpus":                   {svc("    gpus: all\n"), "gpus"},
+		"device reservation":     {svc("    deploy: {resources: {reservations: {devices: [{capabilities: [gpu]}]}}}\n"), "reservations.devices"},
+		"label file":             {svc("    label_file: ./x\n"), "label_file"},
+		"provider":               {svc("    provider: {type: x}\n"), "provider"},
 		"second document":        {svc("") + "---\n" + svc("    privileged: true\n"), "more than one YAML document"},
 	}
 	for name, tc := range fail {
@@ -562,5 +601,23 @@ func TestCheckStructureHostPaths(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want a rejection containing %q", name, err, tc.want)
 		}
+	}
+}
+
+func TestCheckManifestComposeInternet(t *testing.T) {
+	const own = "services:\n  web:\n    image: nginx\n    networks: [n]\nnetworks: {n: {internal: %s}}\n"
+	man := &manifest.Manifest{}
+	if err := CheckManifestCompose(man, fmt.Appendf(nil, own, "true")); err != nil {
+		t.Errorf("internal network: %v", err)
+	}
+	if err := CheckManifestCompose(man, fmt.Appendf(nil, own, "false")); err == nil {
+		t.Error("no internet permission: a network that is not internal must be refused")
+	}
+	if err := CheckManifestCompose(man, []byte("services:\n  web:\n    image: nginx\n    networks: [default]\n")); err == nil {
+		t.Error("no internet permission: the default network must be refused")
+	}
+	man.Permissions.Internet = true
+	if err := CheckManifestCompose(man, fmt.Appendf(nil, own, "false")); err != nil {
+		t.Errorf("with internet: %v", err)
 	}
 }

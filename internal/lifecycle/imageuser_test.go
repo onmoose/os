@@ -211,7 +211,7 @@ services:
   whoami:
     image: traefik/whoami:v1.10.3
     volumes:
-      - ./data:/data
+      - ./data/files:/data
       - ./data/cache:/cache
 `
 
@@ -253,7 +253,7 @@ func TestInstallRemappedImageUserTier(t *testing.T) {
 			if svc.UsernsMode != "" || len(svc.CapAdd) > 0 || svc.User != "" || len(svc.CapDrop) != 1 || svc.CapDrop[0] != "ALL" {
 				t.Fatalf("image tier service = %+v, want remapped, cap_drop ALL, no cap_add, no user", svc)
 			}
-			for _, rel := range []string{"data", "data/cache"} {
+			for _, rel := range []string{"data/files", "data/cache"} {
 				p := filepath.Join(e.m.instanceDir(inst.ID), filepath.FromSlash(rel))
 				if got := chowns.owner(p); got != tc.want {
 					t.Errorf("%s owner = %q, want %s", rel, got, tc.want)

@@ -285,7 +285,7 @@ services:
   app:
     image: traefik/whoami:v1.10.3
     volumes:
-      - ./data:/data
+      - ./data/app:/data
       - ./data/media:/media
       - ./data/export:/export
       - ./config:/config
@@ -330,7 +330,7 @@ func TestInstallPreparesAllRelativeBindDirs(t *testing.T) {
 	}
 
 	base := filepath.Join(e.stateDir, "instances", inst.ID)
-	for _, rel := range []string{"data", "data/media", "data/export", "config", "data/redis"} {
+	for _, rel := range []string{"data/app", "data/media", "data/export", "config", "data/redis"} {
 		fi, err := os.Stat(filepath.Join(base, filepath.FromSlash(rel)))
 		if err != nil {
 			t.Errorf("bind dir %q must exist: %v", rel, err)
