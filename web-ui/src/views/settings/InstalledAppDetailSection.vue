@@ -34,6 +34,7 @@ import AISlotPicker from "@/components/AISlotPicker.vue";
 import { useAuth, isHosted, isBoxOwner } from "@/auth";
 import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import AppFolders from "@/components/AppFolders.vue";
+import BuiltApp from "@/components/BuiltApp.vue";
 import AppLogs from "@/components/AppLogs.vue";
 import Button from "@/components/ui/Button.vue";
 import PermissionList from "@/components/PermissionList.vue";
@@ -65,7 +66,7 @@ const app = computed(() => appQuery.data.value ?? null);
 const catalogQuery = useQuery({
   queryKey: computed(() => ["catalog", app.value?.manifest_id]),
   queryFn: () => api.get<CatalogDetail>(`/catalog/${app.value!.manifest_id}`),
-  enabled: computed(() => !!app.value?.manifest_id),
+  enabled: computed(() => !!app.value?.manifest_id && !app.value.built),
   retry: false,
 });
 const detail = computed(() => catalogQuery.data.value ?? null);
@@ -78,6 +79,9 @@ const canControl = computed(
   () => currentUser.value?.role === "admin" || app.value?.scope === "personal",
 );
 
+// An app moose builds (#727) that never had a working version: it has its
+// Publishing section and Uninstall, and nothing else yet.
+const unpublished = computed(() => app.value?.unpublished ?? false);
 const running = computed(() => app.value?.state === "running");
 const stopped = computed(() => app.value?.state === "stopped");
 // `failed` shares the Start control as a click-to-retry (#154): the brain runs
@@ -300,7 +304,7 @@ const mailLabel = computed(() => {
 const secretsQuery = useQuery({
   queryKey: computed(() => ["app-secrets", id.value]),
   queryFn: () => api.get<AppSecrets>(`/apps/${id.value}/secrets`),
-  enabled: computed(() => canControl.value),
+  enabled: computed(() => canControl.value && !app.value?.built),
 });
 const secrets = computed(() => secretsQuery.data.value?.secrets ?? []);
 
@@ -339,7 +343,7 @@ async function copySecret(s: AppSecret) {
 const configQuery = useQuery({
   queryKey: computed(() => ["app-config", id.value]),
   queryFn: () => api.get<AppConfig>(`/apps/${id.value}/config`),
-  enabled: computed(() => canControl.value),
+  enabled: computed(() => canControl.value && !app.value?.built),
 });
 const configFields = computed<AppConfigField[]>(() => configQuery.data.value?.fields ?? []);
 
@@ -635,7 +639,7 @@ const saveConfig = useMutation({
                offered: navigator.clipboard is unavailable on the HTTP-only .local
                origin, so right-click copy is the reliable path. -->
           <a
-            v-if="app.url"
+            v-if="app.url && !unpublished"
             :href="app.url"
             target="_blank"
             rel="noopener"
@@ -660,7 +664,7 @@ const saveConfig = useMutation({
           {{ stop.isPending.value ? "Stopping…" : "Stop service" }}
         </Button>
         <Button
-          v-else-if="canControl && (stopped || failed)"
+          v-else-if="canControl && (stopped || failed) && !unpublished"
           variant="secondary"
          
           :disabled="busy"
@@ -715,10 +719,14 @@ const saveConfig = useMutation({
         Couldn't uninstall: {{ (uninstall.error.value as Error)?.message }}
       </p>
 
+      <!-- An app built from the owner's folder: publishing, in the place of
+           Updates (#727). -->
+      <BuiltApp v-if="app.built && app.owner_user_id === currentUser?.id" :key="app.id" :app="app" />
+
       <!-- Access mode: hosted-only Only-me / Public toggle. Hidden on the
            appliance (no public app subdomains) and for viewers who can't control
            the app. Switching re-writes the app's Caddy route via the brain. -->
-      <section v-if="isHosted() && canControl" class="space-y-2">
+      <section v-if="isHosted() && canControl && !unpublished" class="space-y-2">
         <Heading :level="3" as="h2">Access</Heading>
         <Card class="flex flex-wrap items-center gap-3 px-5 py-4">
           <div class="min-w-0 flex-1">
@@ -768,7 +776,7 @@ const saveConfig = useMutation({
       </section>
 
       <!-- Automatic restart (#598): on by default; off while debugging by hand. -->
-      <section v-if="canControl" class="space-y-2">
+      <section v-if="canControl && !unpublished" class="space-y-2">
         <Heading :level="3" as="h2">Automatic restart</Heading>
         <Card class="flex items-center justify-between gap-4 px-5 py-4">
           <div class="min-w-0">
@@ -794,7 +802,7 @@ const saveConfig = useMutation({
            not go through (and, #632, whether the nightly window paused it),
            and the automatic update switch. An update that asks for more
            access (#633) shows what it wants and Allow & update. -->
-      <section v-if="canControl" class="space-y-2">
+      <section v-if="canControl && !app.built" class="space-y-2">
         <Heading :level="3" as="h2">Updates</Heading>
         <Card class="divide-y divide-border">
         <div class="flex flex-wrap items-center gap-3 px-5 py-4">
@@ -1151,12 +1159,12 @@ const saveConfig = useMutation({
 
       <!-- Folders (#659): where each folder points, changed with the install's
            own folder step. Hidden for an app that uses no folders. -->
-      <AppFolders v-if="canControl" :key="app.id" :id="app.id" :app-name="app.name" />
+      <AppFolders v-if="canControl && !app.built" :key="app.id" :id="app.id" :app-name="app.name" />
 
       <!-- Logs: collapsed by default; a full-width accordion row (styled like
            the Installed apps list rows) that expands the log panel on click. The
            chevron at the end rotates to signal expansion. -->
-      <section v-if="canControl" id="logs" class="flex flex-col gap-2">
+      <section v-if="canControl && !unpublished" id="logs" class="flex flex-col gap-2">
         <button
           type="button"
           class="flex w-full shrink-0 cursor-pointer items-center justify-between gap-3 rounded-xl bg-card px-5 py-4 text-sm hover:bg-panel focus-visible:outline-2 focus-visible:outline-selection"

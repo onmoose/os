@@ -75,7 +75,7 @@ Rules:
 
 ## Publish a folder: the first slice
 
-> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29). Not built yet.
+> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29), and built (#727). It is off on every box until the app domain is set.
 
 An admin on a hosted box picks a folder with a `Dockerfile`. moose makes the app at once, opens its page, and builds and publishes it with no other step. Only the admin can open the app. They change the files and press **Publish again** on the same page, and the new version takes over with the app's data kept. Publish again is in this slice, because an app nobody can change is not useful.
 
@@ -98,11 +98,11 @@ host-agent refuses to start a build when the AppArmor profile or the firewall ta
 
 Three narrow calls, hosted build only:
 
-- **Copy a folder** (`POST /v1/builds/copy`: build id, username, path in the home). host-agent walks the folder with the walk the folder pins use, which never follows a symlink out of it, and copies it to `/var/lib/moose/build/<build id>/`, owned by the builder's user. Symlinks are copied as symlinks. Sockets, pipes and devices are left out. It measures first and refuses a folder over 1 GB or 200,000 files. Hidden files are copied too, `.dockerignore` works as usual, and nothing in the folder is changed.
+- **Copy a folder** (`POST /v1/builds/copy`: build id, username, path in the home). host-agent walks the folder with the walk the folder pins use, which never follows a symlink out of it, and copies it to `/var/lib/moose/build/src/<build id>/`, owned by the builder's user. Symlinks are copied as symlinks. Sockets, pipes and devices are left out. It counts while it copies, and stops and removes the copy when the folder is over 1 GB or 200,000 files. Hidden files are copied too, `.dockerignore` works as usual, and nothing in the folder is changed.
 - **Start** (`POST /v1/builds/start`: build id, user id). Checks the sandbox and the free space, mounts the build disk, turns the swap on and sets the slice's limits.
 - **Finish** (`POST /v1/builds/finish`: build id). Says if the kernel killed the build for memory, unmounts the disk, turns the swap off and deletes the swap file.
 
-host-agent runs the finish step at its own start too, so a crash never leaves the swap on. The brain deletes the copy when the build ends.
+The brain calls finish after every build, and at its own start for a build a restart cut off. Start cleans up first too. A host-agent that restarts lets a running build go on. The brain deletes the copy when the build ends.
 
 ### Disk
 
@@ -125,7 +125,7 @@ One container per build, with the settings in `docs/dev/spikes/build-sandbox.md`
 
 One row per publish, in a new table `app_deploys`: the app id, a number that counts up per app, the source (user, folder), who pressed Publish, the state, the failure kind and message, the image ID, the digests of the base images, and the times. The app's row in `instances` is made when the folder is picked, before the first build, so the app page, the image tag and the log have a home from the start.
 
-- **States:** `waiting`, `building`, `starting`, then `live`, `failed`, `cancelled` or `replaced` (a newer publish of the same app took its place in the queue).
+- **States:** `copying`, `waiting`, `building`, `starting`, then `live`, `failed`, `cancelled` or `replaced` (a newer publish of the same app took its place in the queue).
 - **The copy is made when Publish is pressed,** also for a publish that has to wait. The user gets the files as they were at that moment.
 - **The queue is the table.** One worker in the brain takes the oldest waiting row. When a restart cuts a build off, the brain removes the old builder and builds that row once more from its copy. A second cut fails it with a plain message.
 - **Logs** are files, `/var/lib/moose/state/builds/<app id>/<number>.log`, at most 2 MB each (the start and the end are kept). The last 5 deploys of an app keep their row and their log. The live log uses the stream format the app logs have.
@@ -135,11 +135,11 @@ One row per publish, in a new table `app_deploys`: the app id, a number that cou
 ### The app it makes
 
 - **A generated manifest and compose,** as Door 2 has: one service, `app`, the port, `./data` bound at `/moose/data`, internet on, personal to the admin who published it. They pass the same admission rules.
-- **A new column, `instances.source`,** says `built`. The update check, the nightly updates and the catalog lookups skip a built app by it. The version of the app is its deploy number.
+- **A new column, `instances.source`,** says `built`, and a new table, `built_apps`, has the folder and the port. The update check, the nightly updates and the catalog lookups skip a built app by it. The version of the app is its deploy number.
 - **Names.** The name is the folder's name, and nobody is asked for it. `manifest_id` is `built-<app id>`, so two folders with one name never mix. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
 - **The port** is the only TCP port in the built image. With none or several, the deploy fails and the app page asks for the port. The brain keeps the answer for later deploys. The next try is fast, because the build is cached.
 - **The tier** is picked from the built image (# The pipeline): the image tier for a normal `USER`, the caps tier for root or none.
-- **The pin.** The compose override names the image by its ID (`image: sha256:…`), which no tag can move. `instance_images` gets a `local` flag that says there is no registry behind it.
+- **The pin.** The compose override names the image by its ID (`image: sha256:…`), which no tag can move. The stored pin is the same ID, so there is no registry name to pull from.
 - **A missing image** is not pulled and not rebuilt. The app does not start, and the app page says: "The files of this app's version are missing on this box. Publish it again." The data is not touched.
 
 ### When is a new version good?
@@ -205,7 +205,7 @@ Rootless BuildKit makes the step containers without being root. A `RUN` step run
 
 BuildKit must call `unshare` and `mount`, so Docker's default seccomp and AppArmor profiles cannot stay as they are. That gives the build a bigger part of the kernel to attack, and a user-namespace kernel bug is the main way out. On hosted every box is its own VM, so such an escape gets root on that user's own box, not on other boxes or the host. The likely attacker is a bad dependency in the user's own repo, reaching the box's other apps and data. Three layers for the builder, and a fourth for later:
 
-1. **A tight seccomp profile, never `unconfined`.** It starts from Docker's default profile and adds only the seven calls BuildKit needs (`unshare`, `mount`, `umount2`, `clone`, `setns`, `pivot_root`, `sethostname`). Everything else stays blocked, including `bpf`, `keyctl`, `userfaultfd` and `perf_event_open`. The builder drops every capability except `SETUID` and `SETGID`, and cannot use `no-new-privileges`. The builder has an AppArmor profile of its own, because Docker's default one refuses `mount`. The profile, the seccomp file and the firewall rules, as tested on the hosted image, are in `dev/cloud/build-sandbox/`, and the results in `docs/dev/spikes/build-sandbox.md`.
+1. **A tight seccomp profile, never `unconfined`.** It starts from Docker's default profile and adds only the seven calls BuildKit needs (`unshare`, `mount`, `umount2`, `clone`, `setns`, `pivot_root`, `sethostname`). Everything else stays blocked, including `bpf`, `keyctl`, `userfaultfd` and `perf_event_open`. The builder drops every capability except `SETUID` and `SETGID`, and cannot use `no-new-privileges`. The builder has an AppArmor profile of its own, because Docker's default one refuses `mount`. The profile, the seccomp file and the firewall rules, as tested on the hosted image, are in `dev/cloud/mkosi.extra/etc/moose/build-sandbox/` and `internal/builder/seccomp.json`, and the results in `docs/dev/spikes/build-sandbox.md`.
 2. **Risky kernel features off on the host.** `io_uring` is turned off (`kernel.io_uring_disabled=2` where the kernel has it). Neither apps nor builds need it, and it is a common exploit path. This is a sysctl in the OS image.
 3. **Fast kernel updates.** Kernel security fixes ship on the A/B OS update (`UPDATES.md` # 1) without waiting for a feature release.
 4. **gVisor (`runsc`) as the builder's runtime: not in the first version.** Rootless BuildKit did not start under it in the spike. Its user-space kernel takes the build's system calls, so they almost never reach the host kernel. It needs no virtual machine of its own. It is a new package and a Docker runtime in the OS image, and builds are slower under it (package installs are heavy on file I/O). It is used for the builder only: store apps run under Docker's default profile and are curated, and gVisor would slow them down and break some of them (GPU, heavy disk I/O). It can be looked at again later.

@@ -9,7 +9,7 @@ name: CI / Build sandbox
 on:
   push:
     branches: [feat/688-app-hosting]
-    paths: ["dev/cloud/build-sandbox/**", "dev/cloud/mkosi.extra/etc/moose/build-sandbox/**", "internal/builder/seccomp.json", ".github/workflows/ci-build-sandbox.yml"]
+    paths: ["dev/cloud/build-sandbox/**", "dev/cloud/mkosi.extra/etc/moose/build-sandbox/**", "internal/builder/**", ".github/workflows/ci-build-sandbox.yml"]
   workflow_dispatch:
     inputs:
       image_run:
@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [probe, gatus-soft, changedetection-soft, umami-soft, excalidraw-soft]
+        case: [publish, probe, gatus-soft, changedetection-soft, umami-soft, excalidraw-soft]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,6 +44,9 @@ jobs:
           path: image
           run-id: ${{ env.IMAGE_RUN }}
           github-token: ${{ github.token }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - name: Install QEMU
         run: |
           sudo apt-get update -qq
@@ -52,4 +55,8 @@ jobs:
       - name: Build ${{ matrix.case }} in the sandbox
         env:
           CASE: ${{ matrix.case }}
-        run: sudo dev/cloud/build-sandbox/run.sh image/moose-cloud-boot.qcow2 "$CASE"
+          PORTAL: ${{ runner.temp }}/portal
+        run: |
+          # The publish case signs in as the box's owner: a throwaway portal key.
+          go run ./dev/cloud/mkassertion -box sandbox > "$PORTAL"
+          sudo --preserve-env=PORTAL dev/cloud/build-sandbox/run.sh image/moose-cloud-boot.qcow2 "$CASE"

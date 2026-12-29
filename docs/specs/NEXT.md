@@ -46,6 +46,7 @@ The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `AP
 
 - **The app domain.** It is bought with the product's new name. Its cert, its acme-dns record and the sign-in on it are a slice of their own.
 - **Managed databases start by tag** (`internal/lifecycle/services.go`). The brain takes the names out of a built image, and today that is the only thing that keeps a build away from those tags.
+- **A lost pin is made again from the tag.** When the pinned Caddy or UI image is gone from a box, host-agent looks its ID up from the local tag again (`internal/hostagent/brainlaunch/pins.go`), and a ledger from before the pins can still name a tag. Nothing on a box removes those images today.
 - **The release that ships app hosting must require a host-agent that pins the control-plane images** (`minimum_host_agent`), or an older box could build apps while Caddy still starts by tag. The move of an older box must be tested.
 - **The limits that are decided but not in the first slice:** bandwidth and connection caps, a cap on builds per hour, and the record of where a build connected.
 - **The takedown channel** for public apps: a new control-plane to box channel, or off the box.

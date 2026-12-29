@@ -25,6 +25,12 @@ say "case=$CASE variant=${VARIANT:-none} builder=${LIMIT}MB+${SWAP}MB swap kerne
 for _ in $(seq 240); do [ "$(docker inspect -f '{{.State.Running}}' moose-ui 2>/dev/null)" = true ] && break; sleep 1; done
 expect "control plane is up next to the builder" true "$(docker inspect -f '{{.State.Running}}' moose-ui 2>&1)"
 
+if [ "$CASE" = publish ]; then
+    . "$HERE/publish.sh"
+    journalctl -k -b --no-pager 2>/dev/null | grep 'apparmor="DENIED"' | sed -E 's/.*(operation=)/\1/; s/pid=[0-9]+ //' | sort | uniq -c | sort -rn | head -4 | cut -c1-240 | sed 's/^/SANDBOX:   | /'
+    if [ -z "$bad" ]; then done_ PASS; else done_ "FAIL:$bad"; fi
+fi
+
 mkdir -p "$W/out" "$W/state"
 # The two ranges together leave out only id 0 and the builder's own id 1000, so
 # a build sees ids 0 to 65534 and `nobody` (65534) exists.
@@ -102,27 +108,7 @@ if [ "$CASE" = probe ]; then
     mkdir -p "$W/small" "$W/nobody" "$W/evil"
     printf 'FROM alpine:3.21\nRUN apk add --no-cache curl >/dev/null && echo built > /x\nUSER 1000\n' > "$W/small/Dockerfile"
     printf 'FROM alpine:3.21\nRUN touch /n && chown nobody:nobody /n && stat -c %%u:%%g /n\nUSER nobody\nRUN id\n' > "$W/nobody/Dockerfile"
-    cat > "$W/evil/p.py" <<'P'
-import ctypes,os,signal,socket
-l=ctypes.CDLL(None,use_errno=True)
-for n,(num,a) in {"io_uring_setup":(425,(8,ctypes.create_string_buffer(256))),"bpf":(321,(0,0,0)),"keyctl":(250,(0,-3,0)),"userfaultfd":(323,(0,)),"perf_event_open":(298,(0,0,-1,-1,0)),"unshare_user":(272,(0x10000000,)),"mount":(165,(b"none",b"/mnt",b"tmpfs",0,None))}.items():
-    ctypes.set_errno(0); r=l.syscall(num,*a); print("P sys",n,"refused" if r<0 else "ALLOWED",flush=True)
-for h,p in (("169.254.169.254",80),("172.17.0.1",22),("10.0.2.2",22),("smtp.gmail.com",25),("1.1.1.1",443)):
-    try: socket.create_connection((h,p),4); r="open"
-    except Exception: r="blocked"
-    print("P net",f"{h}:{p}",r,flush=True)
-for f in ("/proc/sys/kernel/core_pattern","/proc/sysrq-trigger"):
-    try: open(f,"w").write("x"); r="ALLOWED"
-    except Exception: r="refused"
-    print("P write",f,r,flush=True)
-me=os.getpid(); seen=0; killed=0
-for p in os.listdir("/proc"):
-    if p.isdigit() and int(p) not in (me,os.getppid()):
-        seen+=1
-        try: os.kill(int(p),0); killed+=1
-        except Exception: pass
-print("P builder processes seen",seen,"that a step could signal",killed,flush=True)
-P
+    cp "$HERE/evil.py" "$W/evil/p.py"
     printf 'FROM python:3.13-alpine\nCOPY p.py /p.py\nRUN python /p.py\n' > "$W/evil/Dockerfile"
     chmod -R a+rX "$W/small" "$W/nobody" "$W/evil"
 

@@ -655,6 +655,15 @@ for c in moose-docker-proxy moose-brain moose-caddy moose-ui; do
 done
 [ -z "$by_tag" ] || fail "containers started from a tag:$by_tag"
 
+# --- 5g. what a build of a user's own app needs from the boot (#727,
+# APP_HOSTING.md # Who does what): the builder's AppArmor profile, its firewall
+# rules, and io_uring off. host-agent refuses a build without the first two.
+grep -q '^moose-builder (enforce)$' /sys/kernel/security/apparmor/profiles \
+    || fail "build sandbox: the moose-builder AppArmor profile is not loaded (moose-build-sandbox.service is $(systemctl is-active moose-build-sandbox.service 2>&1))"
+nft list table inet moose_build 2>/dev/null | grep -q 'br-moose-build' || fail "build sandbox: the moose_build firewall rules are not loaded"
+[ "$(cat /proc/sys/kernel/io_uring_disabled 2>/dev/null)" = 2 ] || fail "io_uring is not off"
+echo "cloud-assertions: build sandbox: AppArmor profile and firewall loaded, io_uring off"
+
 # --- 6. proxy boundary: the brain reaches Docker only through the socket-proxy,
 # never the raw socket (CONTROL_PLANE.md # Docker socket exposure).
 brain_sock="$(docker inspect moose-brain --format '{{range .Mounts}}{{println .Source}}{{end}}' 2>/dev/null | grep -c 'docker.sock' || true)"

@@ -67,7 +67,7 @@ const rollback = useMutation({
       <p class="font-medium text-destructive">
         Anything saved in {{ app.name }} since then is lost.
       </p>
-      <p>
+      <p v-if="!app.built">
         moose then stops updating {{ app.name }} on its own, so it stays on {{ from }}. You can update it again from its
         settings.
       </p>

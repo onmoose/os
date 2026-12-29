@@ -403,6 +403,18 @@ Available to **every** signed-in user — host-level state isn't per-user data (
 
 **No reconnect replay.** This channel is exempt from the `Last-Event-ID` buffer below — replaying stale samples is wrong for a live gauge. A reconnecting client resumes at the next live `sample`; the first event after any connect reports `cpu_pct`/`*_bps` rate fields as `null` (no prior sample to diff against), with real rates from the second sample on. It still counts against the ≤16-stream cap.
 
+#### Deploys of a built app (#727)
+
+An app moose builds from its owner's folder (`APP_HOSTING.md` # Publish a folder). Every route answers 404 when app hosting is off, and for an app that is not the caller's own. `GET /me` has `app_hosting: true` when the caller can use it.
+
+- `POST /api/v1/apps/from-folder` with `{"folder": "Projects/site"}` makes the app and starts its first publish. It answers with the app.
+- `GET /api/v1/apps/{id}/deploys` has the folder, the port the owner gave, and the last deploys, the newest first.
+- `POST /api/v1/apps/{id}/deploys` publishes again, with an optional `port`.
+- `POST /api/v1/apps/{id}/deploys/{number}/cancel` stops one that is copied, waits or builds, and answers 409 later than that.
+- `GET /api/v1/apps/{id}/deploys/{number}/log` is a stream. Each frame is `data: {"text": "..."}` with one or more whole lines, and its `id` is a place in the log, so a reconnect goes on from there. An `event: end` comes when the deploy is over.
+
+The event `app.deploy_changed` (`instance_id`, `number`, `state`) says a deploy moved on. In the app list, `built` marks such an app, and `unpublished` one that never had a working version.
+
 ### Pattern D — WebSocket (future, reserved)
 
 Reserved for the web terminal (`NEXT.md` Tier 3). HTTP upgrade on the same server. No v1 pre-design. The terminal has its own security implications (root PTY = root on host) that need separate design — `AUTH.md` already locks the gating gesture (re-type dashboard password for a root shell).
