@@ -42,6 +42,8 @@ type AppBuilder interface {
 	RemoveLeftovers(ctx context.Context) error
 	// Logs is the last lines a container wrote.
 	Logs(ctx context.Context, container string, lines int) (string, error)
+	// Diff is `docker diff` of a container.
+	Diff(ctx context.Context, container string) (string, error)
 }
 
 // BuildHost is the slice of hostclient.Client that a deploy uses.
@@ -807,6 +809,10 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	if err := m.builder.Tag(ctx, image.Digest, image.Image); err != nil {
 		return generation{}, mooseFault(err)
 	}
+	kept, err := keptPaths(app.Volumes, cfg.Volumes)
+	if err != nil {
+		return generation{}, err
+	}
 	pins := []servicePin{{Service: image.Service, Image: image.Image, Digest: image.Digest, ref: image.Digest}}
 	ids, err := m.resolveImageUsers(ctx, inst.ID, pins)
 	if err != nil {
@@ -834,7 +840,7 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	if err != nil {
 		return generation{}, mooseFault(err)
 	}
-	iso := isolation{uid: os.Geteuid(), gid: os.Getegid(), sharedBase: m.sharedRoot, tier: tier, remapBase: base}
+	iso := isolation{uid: os.Geteuid(), gid: os.Getegid(), sharedBase: m.sharedRoot, tier: tier, remapBase: base, kept: kept}
 	if tier == store.UsernsTierImage {
 		iso.imageIDs = ids
 	}
@@ -870,7 +876,11 @@ func (m *Manager) publish(ctx context.Context, id string, d store.Deploy, gen ge
 	if gen.reown, err = m.ownerChanges(inst, gen.iso); err != nil {
 		return mooseFault(err)
 	}
-	rec := updateRecord{From: inst.Version, To: gen.man.Version, NewImages: toInstanceImages(gen.pins)}
+	app, err := m.store.GetBuiltApp(id)
+	if err != nil {
+		return mooseFault(err)
+	}
+	rec := updateRecord{From: inst.Version, To: gen.man.Version, NewImages: toInstanceImages(gen.pins), PrevVolumes: &app.Volumes}
 	prev := inst.State
 	if prev != "running" {
 		rec.Was = prev
@@ -953,6 +963,9 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 	upstream := fmt.Sprintf("moose-%s-%s:%d", id, man.MainService, man.MainPort)
 	if err := m.caddy.AddRoute(ctx, m.buildRouteConfig(inst, man, host, upstream)); err != nil {
 		slog.Warn("first publish: caddy upstream flip failed (continuing)", "instance_id", id, "host", host, "err", err)
+	}
+	if err := m.store.SetBuiltAppVolumes(id, gen.iso.kept); err != nil {
+		return fail(fmt.Errorf("record the kept paths: %w", err))
 	}
 	if err := m.store.FinishInstanceUpdate(id, man.Version, man.Name, store.LastUpdate{}); err != nil {
 		return fail(fmt.Errorf("record the app: %w", err))
@@ -1040,7 +1053,7 @@ func (it *isolation) builtOwner() (hostOwner, error) {
 	return owners["data"], err
 }
 
-// reownData gives everything in a built app's data dir to the user of its new
+// reownData gives everything in a built app's data dir and kept folders to the user of its new
 // version, and moves the app to the new version's tier. The app is stopped and
 // the snapshot is taken, so a rollback puts the old owners back.
 func (m *Manager) reownData(ctx context.Context, inst store.Instance, iso isolation) error {
@@ -1048,15 +1061,16 @@ func (m *Manager) reownData(ctx context.Context, inst store.Instance, iso isolat
 	if err != nil {
 		return err
 	}
-	root := filepath.Join(m.instanceDir(inst.ID), "data")
-	err = filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	for _, dir := range []string{"data", keptDir} {
+		err = filepath.WalkDir(filepath.Join(m.instanceDir(inst.ID), dir), func(p string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return m.chown(p, own.uid, own.gid) // Lchown: a link is not followed
+		})
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("give the data to its new user: %w", err)
 		}
-		return m.chown(p, own.uid, own.gid) // Lchown: a link is not followed
-	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("give the data to its new user: %w", err)
 	}
 	slog.Info("built app: the data has a new owner", "instance_id", inst.ID, "tier", iso.tier, "uid", own.uid, "gid", own.gid)
 	return m.store.SetInstanceUsernsTier(inst.ID, iso.tier)

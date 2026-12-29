@@ -412,6 +412,7 @@ An app moose builds from its owner's folder (`APP_HOSTING.md` # Publish a folder
 - `POST /api/v1/apps/{id}/deploys` publishes again, with an optional `port`.
 - `POST /api/v1/apps/{id}/deploys/{number}/cancel` stops one that is copied, waits or builds, and answers 409 later than that.
 - `GET /api/v1/apps/{id}/deploys/{number}/log` is a stream. Each frame is `data: {"text": "..."}` with one or more whole lines, and its `id` is a place in the log, so a reconnect goes on from there. An `event: end` comes when the deploy is over.
+- `GET /api/v1/apps/{id}/at-risk` answers `{"folders": ["/app/uploads"]}`: folders inside the app's container that hold what looks like data and that the next publish would lose (`APP_HOSTING.md` # Data that would be lost). The list is empty when there is nothing, when the app was never published, and when moose could not look. Asking can take up to 10 seconds, so the app page must not wait for it.
 
 The event `app.deploy_changed` (`instance_id`, `number`, `state`) says a deploy moved on. In the app list, `built` marks such an app, and `unpublished` one that never had a working version.
 

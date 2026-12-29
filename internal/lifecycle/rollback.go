@@ -152,6 +152,7 @@ func (m *Manager) rollback(ctx context.Context, id string, step func(string)) er
 		PrevKept: true, SnapshotTaken: true, Writing: true,
 		AddedServices: prev.AddedServices, AddedSecrets: prev.AddedSecrets, AddedConfig: prev.AddedConfig,
 		MovedServices: prev.MovedServices, NetworkRemade: prev.NetworkRemade, NewImages: curPins, PrevTier: prev.PrevTier,
+		PrevVolumes: prev.PrevVolumes,
 	}
 	prevState := inst.State
 	if err := m.store.SetState(id, "updating"); err != nil {

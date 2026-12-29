@@ -160,6 +160,8 @@ type isolation struct {
 	// the pulled images for the image tier only (imageuser.go). The owner of
 	// a service's bind dirs follows it.
 	imageIDs map[string]imageIDs
+	// kept are the image's VOLUME paths a built app keeps (kept.go).
+	kept []string
 }
 
 // hostSource resolves the host path bound for one mount: <home>/<Path> for a
@@ -1866,6 +1868,13 @@ func (m *Manager) teardown(ctx context.Context, inst store.Instance, removeDir b
 				"instance_id", inst.ID, "err", err, "output", out)
 		}
 	}
+	// `down -v` removes only the volumes the current files name. A version that
+	// was taken back can have left more.
+	if inst.Built() {
+		if err := m.docker.RemoveVolumes(ctx, inst.ID); err != nil {
+			slog.Warn("teardown: remove the app's volumes", "instance_id", inst.ID, "err", err)
+		}
+	}
 	if err := m.caddy.RemoveRoute(ctx, inst.ID); err != nil {
 		slog.Warn("teardown: caddy remove route", "instance_id", inst.ID, "err", err)
 	}
@@ -2771,6 +2780,11 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 	override := map[string]any{
 		"services": services,
 		"networks": networks,
+	}
+	if len(iso.kept) > 0 {
+		if err := m.addKeptVolumes(id, override, services[man.MainService].(map[string]any), iso.kept); err != nil {
+			return err
+		}
 	}
 	out, err := yaml.Marshal(override)
 	if err != nil {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -28,8 +29,14 @@ func TestBuiltApp(t *testing.T) {
 	if err := s.SetBuiltAppPort("site", 3000); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := s.GetBuiltApp("site"); err != nil || a != (BuiltApp{"site", "Projects/site", 3000}) {
+	if a, err := s.GetBuiltApp("site"); err != nil || !reflect.DeepEqual(a, BuiltApp{"site", "Projects/site", 3000, []string{}}) {
 		t.Errorf("built app = %+v, %v", a, err)
+	}
+	if err := s.SetBuiltAppVolumes("site", []string{"/a", "/b c"}); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.GetBuiltApp("site"); err != nil || !slices.Equal(a.Volumes, []string{"/a", "/b c"}) {
+		t.Errorf("kept paths = %+v, %v", a, err)
 	}
 	if _, err := s.GetBuiltApp("other"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another app = %v", err)

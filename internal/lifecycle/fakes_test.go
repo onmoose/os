@@ -325,6 +325,11 @@ func (f *fakeDocker) ComposeDown(_ context.Context, dir, project string) (string
 	return "", f.composeDownErr
 }
 
+func (f *fakeDocker) RemoveVolumes(_ context.Context, id string) error {
+	f.record("RemoveVolumes", id)
+	return nil
+}
+
 func (f *fakeDocker) ComposeStop(_ context.Context, dir, project string) (string, error) {
 	f.record("ComposeStop", dir, project)
 	return "", f.composeStopErr

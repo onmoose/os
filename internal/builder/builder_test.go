@@ -164,4 +164,11 @@ func TestParseConfig(t *testing.T) {
 	if err != nil || c.User != "" || c.Ports != nil || c.HasHealthcheck {
 		t.Errorf("config = %+v, %v", c, err)
 	}
+	c, err = parseConfig([]byte(`{"WorkingDir":"/var/opt/memos/","Volumes":{
+		"/var/opt/memos":{},"/b":{},"/b/c":{},"/b/":{},"/tmpdata":{},"/x/../run/y":{},
+		"/":{},"rel":{},"/moose/data":{},"/moose/data/x":{},"/proc":{},"/sys/x":{},"/dev":{},
+		"/run":{},"/tmp/a":{},"/var/run/b":{},"/var/tmp":{}}}`))
+	if err != nil || c.WorkDir != "/var/opt/memos" || !slices.Equal(c.Volumes, []string{"/b", "/b/c", "/tmpdata", "/var/opt/memos"}) {
+		t.Errorf("config = %+v, %v", c, err)
+	}
 }

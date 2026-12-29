@@ -38,6 +38,7 @@ func (noBuilds) Inspect(context.Context, string) (c builder.Config, e error)    
 func (noBuilds) Tag(context.Context, string, string) error                                  { return nil }
 func (noBuilds) RemoveLeftovers(context.Context) error                                      { return nil }
 func (noBuilds) Logs(context.Context, string, int) (string, error)                          { return "", nil }
+func (noBuilds) Diff(context.Context, string) (string, error)                               { return "", nil }
 
 func builtServer(t *testing.T, on bool) (*Server, context.Context, store.User) {
 	t.Helper()
@@ -140,6 +141,21 @@ func TestBuiltAppsHidden(t *testing.T) {
 				t.Errorf("a store app = %v", err)
 			}
 		}
+	}
+}
+
+// An app that was never published has nothing to lose, and another person's is
+// not there.
+func TestGetAtRisk(t *testing.T) {
+	s, admin, _ := builtServer(t, true)
+	dto, _ := makeApp(s, admin, "Projects/site")
+	out, err := s.getAtRisk(admin, &idIn{ID: dto.ID})
+	if err != nil || out.Body.Folders == nil || len(out.Body.Folders) != 0 {
+		t.Errorf("at risk = %+v, %v", out, err)
+	}
+	other := auth.WithIdentity(context.Background(), auth.Identity{User: store.User{ID: "admin-2", Role: store.RoleAdmin}})
+	if _, err := s.getAtRisk(other, &idIn{ID: dto.ID}); statusOf(err) != 404 {
+		t.Errorf("another admin = %v", err)
 	}
 }
 

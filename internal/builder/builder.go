@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -283,6 +284,10 @@ type Config struct {
 	User           string
 	Ports          []int // the TCP ports it exposes
 	HasHealthcheck bool
+	// Volumes are the VOLUME paths moose can keep, cleaned and sorted. They
+	// come from the image, so they are not trusted.
+	Volumes []string
+	WorkDir string // "" when the image sets none
 }
 
 // Inspect reads a built image's config.
@@ -299,6 +304,8 @@ func parseConfig(raw []byte) (Config, error) {
 		User         string
 		ExposedPorts map[string]struct{}
 		Healthcheck  *struct{ Test []string }
+		Volumes      map[string]struct{}
+		WorkingDir   string
 	}
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return Config{}, fmt.Errorf("read the built image's config: %w", err)
@@ -311,8 +318,59 @@ func parseConfig(raw []byte) (Config, error) {
 		}
 	}
 	slices.Sort(cfg.Ports)
+	for v := range c.Volumes {
+		if p := path.Clean(v); keepable(p) {
+			cfg.Volumes = append(cfg.Volumes, p)
+		}
+	}
+	slices.Sort(cfg.Volumes)
+	cfg.Volumes = slices.Compact(cfg.Volumes)
+	if path.IsAbs(c.WorkingDir) {
+		cfg.WorkDir = path.Clean(c.WorkingDir)
+	}
 	cfg.HasHealthcheck = c.Healthcheck != nil && len(c.Healthcheck.Test) > 0 && c.Healthcheck.Test[0] != "NONE"
 	return cfg, nil
+}
+
+// notKept are the places a VOLUME line cannot take over: moose's own data
+// folder, and what the system fills again at each start.
+var notKept = []string{"/moose/data", "/proc", "/sys", "/dev", "/run", "/tmp", "/var/run", "/var/tmp"}
+
+func keepable(p string) bool {
+	return path.IsAbs(p) && p != "/" &&
+		!slices.ContainsFunc(notKept, func(d string) bool { return p == d || strings.HasPrefix(p, d+"/") })
+}
+
+const (
+	diffTimeout = 10 * time.Second
+	maxDiff     = 4 << 20
+)
+
+// Diff is what `docker diff` says a container changed outside its volumes: one
+// "A|C|D /path" per line. A very long answer is cut after its last whole line.
+func (b *Builder) Diff(ctx context.Context, name string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, diffTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "diff", name)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	out, readErr := io.ReadAll(io.LimitReader(pipe, maxDiff+1))
+	if len(out) > maxDiff {
+		cancel()
+		_ = cmd.Wait()
+		return string(out[:bytes.LastIndexByte(out[:maxDiff], '\n')+1]), nil
+	}
+	if err := errors.Join(readErr, cmd.Wait()); err != nil {
+		return "", fmt.Errorf("docker diff: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return string(out), nil
 }
 
 // Tag gives an image the brain's own name, so `docker images` says what it is

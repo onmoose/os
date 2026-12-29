@@ -104,6 +104,9 @@ type updateRecord struct {
 	PrevKept bool `json:"prev_kept,omitempty"`
 	// SnapshotTaken: the snapshot of From is complete; a rollback restores it.
 	SnapshotTaken bool `json:"snapshot_taken,omitempty"`
+	// PrevVolumes is a built app's kept paths before this publish. Going back
+	// forgets the paths the version added, as it restores what was in them.
+	PrevVolumes *[]string `json:"prev_volumes,omitempty"`
 	// Writing: the new files may be on disk; a rollback puts the .prev copies
 	// and the previous pins back.
 	Writing bool `json:"writing,omitempty"`
@@ -479,6 +482,11 @@ func (m *Manager) applyGeneration(ctx context.Context, inst store.Instance, oldM
 	// The 7 days of the rollback by hand start when the copy of the data was
 	// taken, so the button and the snapshot go at the same time (#634).
 	last := store.LastUpdate{From: rec.From, At: snap.CreatedAt}
+	if inst.Built() {
+		if err := m.store.SetBuiltAppVolumes(id, iso.kept); err != nil {
+			return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedStart, "moose could not record the update", err)
+		}
+	}
 	if err := m.store.FinishInstanceUpdate(id, newMan.Version, newMan.Name, last); err != nil {
 		// The row cannot say the new version runs, so the brain would not
 		// know what it runs. Put the old version back, as on any failure.
@@ -1241,6 +1249,11 @@ func (m *Manager) undoUpdate(ctx context.Context, id string, rec updateRecord) e
 	if rec.SnapshotTaken || rec.Writing {
 		if err := m.stopForUndo(ctx, id); err != nil {
 			return err
+		}
+	}
+	if rec.PrevVolumes != nil {
+		if err := m.store.SetBuiltAppVolumes(id, *rec.PrevVolumes); err != nil {
+			return fmt.Errorf("put the kept paths back: %w", err)
 		}
 	}
 	// A moved database goes back first: the snapshot's dump is of the old

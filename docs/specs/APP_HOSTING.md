@@ -142,7 +142,7 @@ One row per publish, in a new table `app_deploys`: the app id, a number that cou
 
 ### The app it makes
 
-- **A generated manifest and compose,** as Door 2 has: one service, `app`, the port, `./data` bound at `/moose/data`, internet on, personal to the admin who published it. They pass the same admission rules.
+- **A generated manifest and compose,** as Door 2 has: one service, `app`, the port, `./data` bound at `/moose/data`, the image's `VOLUME` folders (# Data that would be lost), internet on, personal to the admin who published it. They pass the same admission rules.
 - **A new column, `instances.source`,** says `built`, and a new table, `built_apps`, has the folder and the port. The update check, the nightly updates and the catalog lookups skip a built app by it. The version of the app is its deploy number.
 - **Names.** The name is the folder's name, and nobody is asked for it. `manifest_id` is `built-<app id>`, so two folders with one name never mix. The slug follows the rule every app has (`DASHBOARD.md` # instance naming).
 - **The port** is the only TCP port in the built image. With none or several, the deploy fails and the app page asks for the port. The brain keeps the answer for later deploys, until an image says its port itself. When the app does not answer on the port the user gave, the page asks again, with that port filled in. The next try is fast, because the build is cached.
@@ -252,12 +252,22 @@ moose looks for a database in this order: a compose file, `.env.example`, the Pr
 
 ### Data that would be lost
 
-Only the app's data folder is kept from one version to the next. An app that writes anywhere else looks fine and loses that data at the next publish. This can happen in the first slice too, so it is fixed first.
+Only the app's data folder and the folders below are kept from one version to the next. An app that writes anywhere else looks fine and loses that data at the next publish. The first slice as built on 2026-12-29 kept only the data folder, so it lost this data. That is why this part is fixed first.
 
-1. **Each `VOLUME` of the built image** and each path in `data:` is a folder inside the app's data folder. It is in the data copy, so going back restores it.
-2. **A compose file's folders** count the same, when moose reads one.
-3. **SQLite with no path of its own** is put in the data folder, when the project reads its path from `DATABASE_URL`.
-4. **For the rest, moose looks at what the running app changed outside its data folder** (`docker diff`), without the usual places for temporary files. When it finds something that looks like data, the app page says so before the next publish. How well this works must be tested first.
+**Built:**
+
+- **Each `VOLUME` of the built image is kept.** Each path has its own folder, `<instance dir>/kept/<name>`, where `<name>` is made from the path and a hash of it. It is not inside `data/`: the app can write there, so it could put a link where the folder was, and Docker follows that link each time the container starts. That link could point anywhere on the box.
+- **The folder is mounted as a named volume bound to it,** written in the brain's override. A plain bind would hide the image's files and leave the folder with the wrong owner. With the volume, Docker copies the image's files and owners into the folder while it is empty.
+- **moose remembers the paths** (`built_apps.volumes`). A later image with no `VOLUME` line still gets the folder. A path is added only when its version is good. Going back by hand forgets the paths that the undone version added, together with their files.
+- **The copy of the data has them,** so a version that fails and going back both restore them. A version with another `USER` gets these folders with the data folder. Uninstall removes the folders and the volumes.
+- **Not every path counts.** `/`, `/moose/data`, and `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/var/run` and `/var/tmp` are left out. A publish fails with a plain message when a path holds `:`, `$` or a control character, or when the app has more than 10.
+- **moose looks at what the running app changed outside them** (`docker diff`), and returns the folders that look like data: `GET /api/v1/apps/{id}/at-risk`, at most 5. It leaves out system places (except inside the image's `WORKDIR`), caches, logs and other temporary files. It is a guess. It misses data in those places, and it can name a folder that an app only fills for itself.
+
+**Not built yet:**
+
+- The app page does not show the warning yet.
+- A compose file's folders count the same, when moose reads one. This waits for `moose.yml` and the rules that read a project.
+- So does each path in `data:`, and SQLite with no path of its own, which is put in the data folder when the project reads its path from `DATABASE_URL`.
 
 ### The dashboard
 

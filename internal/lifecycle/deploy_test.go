@@ -21,7 +21,7 @@ import (
 
 // fakeBuilds is the builder and host-agent's half of a build. Each build takes
 // the content of the copied Dockerfile as its script: "fail", "user <name>",
-// "ports <n>", "slow", "disk full once".
+// "ports <n>", "slow", "disk full once". "vol=<path>" words are its VOLUME lines.
 type fakeBuilds struct {
 	mu       sync.Mutex
 	home     string
@@ -39,6 +39,8 @@ type fakeBuilds struct {
 	oom      bool
 	starting chan struct{} // when set, BuildStart says it began and waits for setUp
 	setUp    chan struct{}
+	diff     string
+	diffErr  error
 }
 
 func (f *fakeBuilds) BuildCopy(_ context.Context, req protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
@@ -113,6 +115,11 @@ func (f *fakeBuilds) Build(ctx context.Context, spec builder.Spec, log io.Writer
 		cfg.Ports = nil
 	}
 	cfg.User = user
+	for _, w := range strings.Fields(string(script)) {
+		if p, ok := strings.CutPrefix(w, "vol="); ok {
+			cfg.Volumes = append(cfg.Volumes, p)
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.configs[id] = cfg
@@ -131,6 +138,7 @@ func (f *fakeBuilds) Inspect(_ context.Context, id string) (builder.Config, erro
 func (f *fakeBuilds) Tag(context.Context, string, string) error         { return nil }
 func (f *fakeBuilds) RemoveLeftovers(context.Context) error             { return nil }
 func (f *fakeBuilds) Logs(context.Context, string, int) (string, error) { return "app says hi", nil }
+func (f *fakeBuilds) Diff(context.Context, string) (string, error)      { return f.diff, f.diffErr }
 
 type buildEnv struct {
 	*testEnv

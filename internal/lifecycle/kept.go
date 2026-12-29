@@ -1,0 +1,190 @@
+package lifecycle
+
+// What a built app keeps outside /moose/data: the folders its image names in
+// VOLUME lines, and what moose can see it wrote elsewhere (APP_HOSTING.md #
+// Data that would be lost).
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// keptDir holds one folder per VOLUME path, in the instance dir. Not under
+// data/: the app can write there, so it could put a link where a folder was,
+// and Docker follows that link at the next start of the container.
+const keptDir = "kept"
+
+// maxKept is the most VOLUME paths one app can have.
+const maxKept = 10
+
+// keptPaths is the paths the app kept before and the ones the new image names.
+// They come from the image, which is not trusted.
+func keptPaths(before, image []string) ([]string, error) {
+	all := append(slices.Clone(before), image...)
+	slices.Sort(all)
+	all = slices.Compact(all)
+	for _, p := range all {
+		// ":" splits a compose volume, and compose fills in "$".
+		if strings.ContainsFunc(p, func(r rune) bool { return r == ':' || r == '$' || unicode.IsControl(r) }) {
+			return nil, &deployFailure{kind: DeployFailedBuild, msg: "moose cannot use the VOLUME line of the Dockerfile: the path " + strconv.Quote(p) + " has a character that is not allowed"}
+		}
+	}
+	if len(all) > maxKept {
+		return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose keeps at most %d folders from VOLUME lines, and this app has %d, counting the ones from earlier versions", maxKept, len(all))}
+	}
+	return all, nil
+}
+
+// keptName is the folder of a path. The hash keeps two paths apart, and the
+// words before it are for a person who looks.
+func keptName(p string) string {
+	words := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, strings.ToLower(p))
+	words = strings.Trim(words[:min(len(words), 40)], "-")
+	sum := sha256.Sum256([]byte(p))
+	return words + "-" + hex.EncodeToString(sum[:16])
+}
+
+// addKeptVolumes mounts a folder of the instance at each path, on service. It
+// is a named volume bound to that folder and not a plain bind, so that Docker
+// copies the image's files and their owners into it while it is empty. moose
+// makes the folder and leaves its owner to Docker.
+func (m *Manager) addKeptVolumes(id string, override, service map[string]any, paths []string) error {
+	root, err := filepath.Abs(filepath.Join(m.instanceDir(id), keptDir))
+	if err != nil {
+		return err
+	}
+	var mounts []string
+	if have, ok := service["volumes"].([]string); ok {
+		mounts = have
+	}
+	volumes := map[string]any{}
+	for _, p := range paths {
+		name := keptName(p)
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create a kept folder: %w", err)
+		}
+		key := "kept-" + name
+		mounts = append(mounts, key+":"+p)
+		volumes[key] = map[string]any{
+			"name":        "moose-" + id + "-" + key,
+			"driver":      "local",
+			"driver_opts": map[string]string{"type": "none", "o": "bind", "device": dir},
+			"labels":      map[string]string{"moose.instance_id": id},
+		}
+	}
+	service["volumes"] = mounts
+	override["volumes"] = volumes
+	return nil
+}
+
+// AtRisk is the folders in which a built app has written what looks like data
+// and is not kept: the next publish loses it.
+func (m *Manager) AtRisk(ctx context.Context, id string) ([]string, error) {
+	inst, err := m.store.Get(id)
+	if err != nil || inst.Unpublished() {
+		return nil, err
+	}
+	app, err := m.store.GetBuiltApp(id)
+	if err != nil {
+		return nil, err
+	}
+	images, err := m.store.GetInstanceImages(id)
+	if err != nil || len(images) == 0 {
+		return nil, err
+	}
+	cfg, err := m.builder.Inspect(ctx, images[0].Digest)
+	if err != nil {
+		return nil, err
+	}
+	name, err := m.MainContainerName(id)
+	if err != nil {
+		return nil, err
+	}
+	diff, err := m.builder.Diff(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return atRisk(diff, app.Volumes, cfg.WorkDir), nil
+}
+
+var (
+	// System places. What an app writes there is not its users' data, except
+	// inside its own WORKDIR (/usr/src/app is a common one).
+	scratchRoots = []string{"/tmp", "/var/tmp", "/run", "/var/run", "/dev", "/proc", "/sys", "/var/cache", "/var/log", "/etc", "/usr"}
+	scratchParts = []string{"__pycache__", ".cache", "cache", "node_modules", ".npm", "tmp"}
+	scratchEnds  = []string{".pyc", ".log", ".pid", ".sock", ".lock", ".tmp"}
+)
+
+const maxAtRisk = 5
+
+// atRisk reads the output of `docker diff` and returns the folders with what
+// looks like data, the ones with the most entries first.
+func atRisk(diff string, kept []string, workDir string) []string {
+	within := func(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
+	if workDir == "/" {
+		workDir = "" // else nothing would count as a system place
+	}
+	type change struct{ kind, path string }
+	var changes []change
+	parents := map[string]bool{}
+	for line := range strings.Lines(diff) {
+		kind, p, ok := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		if !ok || !strings.HasPrefix(p, "/") {
+			continue
+		}
+		changes = append(changes, change{kind, p})
+		for d := path.Dir(p); d != "/" && !parents[d]; d = path.Dir(d) {
+			parents[d] = true
+		}
+	}
+	count := map[string]int{}
+	for _, c := range changes {
+		p := c.path
+		switch {
+		case c.kind != "A" && c.kind != "C", parents[p], p == workDir:
+			continue
+		case within(p, "/moose/data"), slices.ContainsFunc(kept, func(d string) bool { return within(p, d) }):
+			continue
+		case (workDir == "" || !within(p, workDir)) && slices.ContainsFunc(scratchRoots, func(d string) bool { return within(p, d) }):
+			continue
+		case slices.ContainsFunc(strings.Split(p, "/"), func(part string) bool { return slices.Contains(scratchParts, part) }):
+			continue
+		case slices.ContainsFunc(scratchEnds, func(end string) bool { return strings.HasSuffix(p, end) }):
+			continue
+		}
+		dir := path.Dir(p)
+		if dir == "/" {
+			dir = p // "/" would take in every other folder
+		}
+		count[dir]++
+	}
+	// A folder inside another one is counted with it. The outer one comes
+	// first in path order.
+	var folders []string
+	for _, d := range slices.Sorted(maps.Keys(count)) {
+		i := slices.IndexFunc(folders, func(f string) bool { return within(d, f) })
+		if i < 0 {
+			folders = append(folders, d)
+			continue
+		}
+		count[folders[i]] += count[d]
+	}
+	slices.SortStableFunc(folders, func(a, b string) int { return count[b] - count[a] })
+	return folders[:min(len(folders), maxAtRisk)]
+}

@@ -127,6 +127,30 @@ real() { # FOLDER TAG REPO PATH
 real gatus v5.38.0 https://github.com/TwiN/gatus.git /health
 real excalidraw v0.18.0 https://github.com/excalidraw/excalidraw.git /
 
+# --- What an image keeps in a VOLUME, and what it writes next to its code.
+mkdir -p "$P/keep"
+cat > "$P/keep/serve.py" <<'PY'
+import http.server,os
+open("/app/notes","w").write("lost at the next publish")
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        if s.path=="/add": open("/store/own","a").write("x")
+        b=f"seed={open('/store/seed').read()} own={open('/store/own').read() if os.path.exists('/store/own') else ''} uid={os.getuid()}".encode()
+        s.send_response(200); s.end_headers(); s.wfile.write(b)
+http.server.HTTPServer(("0.0.0.0",8000),H).serve_forever()
+PY
+printf 'FROM python:3.13-alpine\nWORKDIR /app\nCOPY serve.py .\nRUN mkdir /store && printf image > /store/seed && chown -R 1234:1234 /store /app\nUSER 1234\nVOLUME /store\nEXPOSE 8000\nCMD ["python","serve.py"]\n' > "$P/keep/Dockerfile"
+chown -R "$IDS" "$P/keep"
+KEEP="$(str "$(body "$(api POST /apps/from-folder '{"folder":"Projects/keep"}')")" id)"
+expect "an app with a VOLUME is published" live "$(str "$(wait_deploy "$KEEP" 1)" state)"
+expect "it has the image's file and writes in the VOLUME" "seed=image own=x uid=1234" "$(body "$(page keep /add)")"
+expect "publish it again" live "$(str "$(again "$KEEP" 2)" state)"
+expect "the VOLUME was kept" "seed=image own=x uid=1234" "$(body "$(page keep)")"
+expect "what would be lost" '"folders":["/app"]' "$(body "$(api GET "/apps/$KEEP/at-risk")" | grep -oE '"folders":\[[^]]*\]')"
+api DELETE "/apps/$KEEP" >/dev/null
+for _ in $(seq 60); do [ "$(code "$(api GET "/apps/$KEEP")")" = 404 ] && break; sleep 1; done
+expect "its volumes left" "" "$(docker volume ls -q --filter "label=moose.instance_id=$KEEP")"
+
 # --- Nothing is left behind.
 expect "builders left" "" "$(docker ps -aq --filter label=moose.build)"
 expect "copies of folders left" 0 "$(ls /var/lib/moose/build/src | wc -l)"

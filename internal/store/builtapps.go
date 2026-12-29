@@ -63,6 +63,9 @@ type BuiltApp struct {
 	InstanceID string
 	Folder     string
 	Port       int
+	// Volumes are the VOLUME paths of every good version so far. The app
+	// keeps them, also when a later image no longer says one.
+	Volumes []string
 }
 
 // Deploy is one publish of a built app.
@@ -99,11 +102,27 @@ func (s *Store) AddBuiltApp(a BuiltApp) error {
 // GetBuiltApp returns ErrNotFound for an app moose did not build.
 func (s *Store) GetBuiltApp(id string) (BuiltApp, error) {
 	a := BuiltApp{InstanceID: id}
-	err := s.db.QueryRow(`SELECT folder, port FROM built_apps WHERE instance_id=?`, id).Scan(&a.Folder, &a.Port)
+	var volumes string
+	err := s.db.QueryRow(`SELECT folder, port, volumes FROM built_apps WHERE instance_id=?`, id).Scan(&a.Folder, &a.Port, &volumes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BuiltApp{}, ErrNotFound
 	}
-	return a, err
+	if err != nil {
+		return BuiltApp{}, err
+	}
+	if err := json.Unmarshal([]byte(volumes), &a.Volumes); err != nil {
+		return BuiltApp{}, fmt.Errorf("read the app's kept paths: %w", err)
+	}
+	return a, nil
+}
+
+// SetBuiltAppVolumes records the paths the app keeps.
+func (s *Store) SetBuiltAppVolumes(id string, paths []string) error {
+	b, err := json.Marshal(append([]string{}, paths...))
+	if err != nil {
+		return err
+	}
+	return s.updateOne(`UPDATE built_apps SET volumes=? WHERE instance_id=?`, string(b), id)
 }
 
 // SetBuiltAppPort keeps the owner's answer for later deploys.

@@ -80,6 +80,10 @@ func (s *Server) registerBuiltApps(api huma.API) {
 		OperationID: "cancel-deploy", Method: "POST", Path: "/api/v1/apps/{id}/deploys/{number}/cancel",
 		Summary: "Stop a deploy that waits or builds",
 	}, s.cancelDeploy)
+	huma.Register(api, huma.Operation{
+		OperationID: "get-at-risk", Method: "GET", Path: "/api/v1/apps/{id}/at-risk",
+		Summary: "The folders a built app wrote to that the next publish would lose",
+	}, s.getAtRisk)
 }
 
 // builder is the gate of every route here: app hosting is on, and the caller is
@@ -181,6 +185,28 @@ func (s *Server) getBuiltApp(ctx context.Context, in *struct {
 		out.Deploys = append(out.Deploys, deployDTO(d))
 	}
 	return &struct{ Body BuiltAppDTO }{Body: out}, nil
+}
+
+// AtRiskDTO is what a built app would lose at its next publish.
+type AtRiskDTO struct {
+	// Folders are paths inside the app's container.
+	Folders []string `json:"folders"`
+}
+
+// getAtRisk is a route of its own, because asking Docker can take seconds and
+// the app's page must not wait for it.
+func (s *Server) getAtRisk(ctx context.Context, in *struct {
+	ID string `path:"id"`
+}) (*struct{ Body AtRiskDTO }, error) {
+	_, inst, err := s.ownBuiltApp(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	folders, err := s.life.AtRisk(ctx, inst.ID)
+	if err != nil {
+		slog.Warn("built app: look for data that would be lost", "instance_id", inst.ID, "err", err)
+	}
+	return &struct{ Body AtRiskDTO }{Body: AtRiskDTO{Folders: append([]string{}, folders...)}}, nil
 }
 
 func (s *Server) publishApp(ctx context.Context, in *struct {

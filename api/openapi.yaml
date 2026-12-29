@@ -695,6 +695,25 @@ components:
         - instance_id
         - name
       type: object
+    AtRiskDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AtRiskDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        folders:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - folders
+      type: object
     AuditEventDTO:
       additionalProperties: false
       properties:
@@ -3977,6 +3996,29 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get one app instance
+  /api/v1/apps/{id}/at-risk:
+    get:
+      operationId: get-at-risk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AtRiskDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The folders a built app wrote to that the next publish would lose
   /api/v1/apps/{id}/auto-restart:
     put:
       operationId: set-app-auto-restart

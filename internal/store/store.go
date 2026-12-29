@@ -617,6 +617,8 @@ func (s *Store) migrate() error {
 		// The backup source an image was pulled from (#588). '' on rows from
 		// before it, and on every upstream pull: the image is then repo@digest.
 		{"instance_images", "ref", "ALTER TABLE instance_images ADD COLUMN ref TEXT NOT NULL DEFAULT ''"},
+		// The VOLUME paths a built app keeps (builtapps.go).
+		{"built_apps", "volumes", "ALTER TABLE built_apps ADD COLUMN volumes TEXT NOT NULL DEFAULT '[]'"},
 	} {
 		has, hErr := s.hasColumn(col.table, col.name)
 		if hErr != nil {
