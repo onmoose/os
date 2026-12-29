@@ -17,8 +17,9 @@ Follows [keep-app-data.md](keep-app-data.md), and is the second step of [import-
 - **Build values** (`internal/builder/values.go`, `internal/lifecycle/buildvalues.go`): build arguments and BuildKit secrets go through the Docker CLI's environment into the builder, with stand-ins for what moose made. Seen in real builds with the pinned BuildKit image on a laptop: BuildKit writes `ARG` values into its step names, the history keeps them and not a mounted secret, a changed secret is served from the cache without `--no-cache`, and a value with several lines arrives as it is.
 - **A missing setting stops the publish before the build,** in the state `needs_input`. The deploy and the settings route both say what is missing, so the app page or a step before the first publish can ask.
 - **The address can be picked** before the app exists: `GET /api/v1/apps/address` checks a name, and `from-folder` takes a `slug`, checked again where the row is made. A store app's id and preferred slugs are kept off. The catalog listing does not send preferred slugs today, so on a real box only the ids are kept off until the catalog service adds `preferred_slugs` (a change in `onmoose/store`). The box already reads the field.
+- **The app page** (`BuiltApp.vue`, `BuiltSettings.vue`): the missing settings with one **Publish** button, and a Settings section to change, remove or add one. A secret can be replaced and is never shown.
 - **The address page** (`CustomAppView.vue`): after a folder is picked, one page shows the address, filled in, with the rest of the URL after it, and **Publish**. The box checks the address each time the field is left, and again at Publish.
-- **CI:** the `publish` case of `CI / Build sandbox` has an app with a `moose.yml` for this. The app itself was run on a laptop against a Postgres container. The case has not run on the hosted image yet.
+- **CI:** the `publish` case of `CI / Build sandbox` has an app with a `moose.yml` for this. It passed on the booted hosted image: the database and the data path are kept over a second publish, the secret is in no log and not in the image, and uninstall removes the database.
 
 ## How it maps to the specs
 
@@ -26,7 +27,6 @@ Follows [keep-app-data.md](keep-app-data.md), and is the second step of [import-
 
 ## Known gaps & deviations
 
-- The app page has no settings and no list of what is missing. The routes are there.
 - A publish that needs a setting leaves a new app in the state `failed`.
 - The catalog listing does not send `preferred_slugs`, so on a real box only a store app's id is kept off.
 - A secret reaches a project's own `Dockerfile` only with an `ARG` line or a secret mount of its name.
@@ -35,6 +35,5 @@ Follows [keep-app-data.md](keep-app-data.md), and is the second step of [import-
 
 ## What's next
 
-1. The app page: the missing settings and the Settings section.
-2. The `Dockerfile` moose writes, and the rules that find databases and settings.
-3. The repo URL.
+1. The `Dockerfile` moose writes, and the rules that find databases and settings.
+2. The repo URL.

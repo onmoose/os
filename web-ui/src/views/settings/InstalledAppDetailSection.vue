@@ -36,6 +36,7 @@ import MailProviderLogo from "@/components/MailProviderLogo.vue";
 import AppFolders from "@/components/AppFolders.vue";
 import BuildLog from "@/components/BuildLog.vue";
 import BuiltApp from "@/components/BuiltApp.vue";
+import BuiltSettings from "@/components/BuiltSettings.vue";
 import AppLogs from "@/components/AppLogs.vue";
 import Button from "@/components/ui/Button.vue";
 import PermissionList from "@/components/PermissionList.vue";
@@ -722,7 +723,10 @@ const saveConfig = useMutation({
 
       <!-- An app built from the owner's folder: publishing, in the place of
            Updates (#727). -->
-      <BuiltApp v-if="app.built && app.owner_user_id === currentUser?.id" :key="app.id" :app="app" />
+      <template v-if="app.built && app.owner_user_id === currentUser?.id">
+        <BuiltApp :key="app.id" :app="app" />
+        <BuiltSettings :key="`settings-${app.id}`" :id="app.id" />
+      </template>
 
       <!-- Access mode: hosted-only Only-me / Public toggle. Hidden on the
            appliance (no public app subdomains) and for viewers who can't control

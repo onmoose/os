@@ -4,7 +4,7 @@
 // the version, Publish again, the deploy that runs now with Cancel, why the last one failed, and the way back to the earlier version.
 import { computed, ref, watch } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { ApiError, api, type AtRisk, type BuiltApp, type Deploy, type Instance } from "@/api";
+import { ApiError, api, type AtRisk, type BuiltApp, type BuiltSettings, type Deploy, type Instance } from "@/api";
 import { currentDeploy, deployStep } from "@/deploys";
 import RollbackButton from "@/components/RollbackButton.vue";
 import Button from "@/components/ui/Button.vue";
@@ -58,6 +58,28 @@ const publish = useMutation({
   },
   onSettled: refresh,
 });
+
+// The settings the last publish stopped for, without the ones filled in since.
+const settings = useQuery({
+  queryKey: computed(() => ["apps", id.value, "settings"]),
+  queryFn: () => api.get<BuiltSettings>(`/apps/${id.value}/settings`),
+});
+const missing = computed(() => (latest.value?.state === "needs_input" ? (settings.data.value?.missing ?? []) : []));
+const values = ref<Record<string, string>>({});
+const filled = computed(() => missing.value.every((m) => values.value[m.name]));
+const fill = useMutation({
+  mutationFn: async () => {
+    await api.put(`/apps/${id.value}/settings`, {
+      set: missing.value.map((m) => ({ name: m.name, value: values.value[m.name], secret: m.secret })),
+    });
+    return api.post<Deploy>(`/apps/${id.value}/deploys`, {});
+  },
+  onSuccess: () => {
+    values.value = {};
+  },
+  onSettled: refresh,
+});
+
 const cancel = useMutation({
   mutationFn: (n: number) => api.post(`/apps/${id.value}/deploys/${n}/cancel`),
   onSettled: refresh,
@@ -82,7 +104,7 @@ const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e
               From {{ built.folder }}. Click Publish again if you've made changes to the project.
             </div>
           </div>
-          <Button v-if="!askPort || current" size="sm" :disabled="publish.isPending.value || app.state === 'updating'" @click="publish.mutate()">
+          <Button v-if="(!askPort && !missing.length) || current" size="sm" :disabled="publish.isPending.value || app.state === 'updating'" @click="publish.mutate()">
             {{ publish.isPending.value ? "Publishing…" : "Publish again" }}
           </Button>
         </div>
@@ -100,6 +122,17 @@ const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e
             {{ cancel.isPending.value ? "Cancelling…" : "Cancel" }}
           </Button>
         </div>
+
+        <form v-else-if="missing.length" class="space-y-4 px-5 py-4" @submit.prevent="fill.mutate()">
+          <p class="text-sm font-medium">Fill these in to publish the app.</p>
+          <Field v-for="m in missing" :key="m.name" :label="m.title || m.name" :hint="m.description">
+            <Input v-model="values[m.name]" :type="m.secret ? 'password' : 'text'" autocomplete="off" required />
+          </Field>
+          <p v-if="fill.isError.value" class="text-sm text-destructive" role="alert">{{ message(fill.error.value) }}</p>
+          <div class="flex justify-end">
+            <Button type="submit" :disabled="!filled || fill.isPending.value">{{ fill.isPending.value ? "Publishing…" : "Publish" }}</Button>
+          </div>
+        </form>
 
         <div v-else-if="latest?.state === 'failed'" class="space-y-3 px-5 py-4">
           <Notice tone="error" title="The last publish failed">
