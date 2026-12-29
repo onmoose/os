@@ -23,6 +23,9 @@ type fakeDocker struct {
 	present      bool
 	presentByRef map[string]bool
 	presentErr   error
+	ids          map[string]string // what ImageID answers, by ref
+	idsAfterLoad map[string]string // merged into ids by a Load
+	idErr        error
 	loadErr      error
 	label        string
 	labelErr     error
@@ -56,9 +59,15 @@ func (f *fakeDocker) ImagePresent(_ context.Context, ref string) (bool, error) {
 	}
 	return f.present, f.presentErr
 }
+func (f *fakeDocker) ImageID(_ context.Context, ref string) (string, error) {
+	return f.ids[ref], f.idErr
+}
 func (f *fakeDocker) Load(_ context.Context, path string) error {
 	f.loadCalls++
 	f.loadPaths = append(f.loadPaths, path)
+	for ref, id := range f.idsAfterLoad {
+		f.ids[ref] = id
+	}
 	return f.loadErr
 }
 func (f *fakeDocker) ImageLabel(_ context.Context, _, label string) (string, error) {

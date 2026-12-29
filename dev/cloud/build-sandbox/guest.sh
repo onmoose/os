@@ -144,6 +144,17 @@ P
         id="$(load_clean "$W/out/small.tar")"
         expect "the Caddy tag after a load with the names taken out" "$before" "$(docker inspect -f '{{.Id}}' moose-caddy-acmedns:dev)"
         expect "the built image is there by its id" "$id" "$(docker inspect -f '{{.Id}}' "$id" 2>&1)"
+        # The second wall: load the same tar with its names left in, so the Caddy
+        # tag does move, then make the box start Caddy and the brain again.
+        caddy0="$(docker inspect -f '{{.Image}}' moose-caddy)"; brain0="$(docker inspect -f '{{.Image}}' moose-brain)"
+        docker load -q -i "$W/out/small.tar" >/dev/null
+        moved="$(docker inspect -f '{{.Id}}' moose-caddy-acmedns:dev)"
+        expect "a tar with its names left in moves the Caddy tag" moved "$([ "$moved" != "$caddy0" ] && echo moved || echo "not moved")"
+        docker rm -f moose-caddy moose-brain >/dev/null
+        systemctl restart host-agent
+        for _ in $(seq 120); do [ "$(docker inspect -f '{{.State.Running}}' moose-caddy 2>/dev/null)" = true ] && break; sleep 1; done
+        expect "Caddy starts from its own image after the tag moved" "$caddy0" "$(docker inspect -f '{{.Image}}' moose-caddy 2>&1)"
+        expect "the brain starts from its own image" "$brain0" "$(docker inspect -f '{{.Image}}' moose-brain 2>&1)"
     fi
 else
     PORT="" ENVS=() DB=""

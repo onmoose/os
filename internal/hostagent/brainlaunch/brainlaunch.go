@@ -49,6 +49,9 @@ var ErrProtocolMismatch = errors.New("brain protocol version mismatch")
 type Docker interface {
 	// ImagePresent reports whether Docker already has the named image locally.
 	ImagePresent(ctx context.Context, ref string) (bool, error)
+	// ImageID returns the ID of the image ref names (a tag, a digest or an ID),
+	// or "" when Docker does not have it.
+	ImageID(ctx context.Context, ref string) (string, error)
 	// Load docker-loads an image tarball (`docker load -i <path>`).
 	Load(ctx context.Context, tarPath string) error
 	// ImageLabel returns the value of one OCI label on an image, or "" if the

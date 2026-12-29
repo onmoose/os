@@ -644,6 +644,17 @@ for c in moose-docker-proxy moose-brain moose-caddy moose-ui; do
 done
 [ -z "$aa_bad" ] || fail "containers not under docker-default (enforce):$aa_bad"
 
+# --- 5f. the control plane starts from fixed bytes, never from a local tag that
+# `docker load` can move (#688, CONTROL_PLANE.md # Locked: control-plane images
+# start by ID or digest).
+by_tag=""
+for c in moose-docker-proxy moose-brain moose-caddy moose-ui; do
+    ref="$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null || true)"
+    echo "cloud-assertions: image: $c was started from '$ref'"
+    case "$ref" in *sha256:*) ;; *) by_tag="$by_tag $c" ;; esac
+done
+[ -z "$by_tag" ] || fail "containers started from a tag:$by_tag"
+
 # --- 6. proxy boundary: the brain reaches Docker only through the socket-proxy,
 # never the raw socket (CONTROL_PLANE.md # Docker socket exposure).
 brain_sock="$(docker inspect moose-brain --format '{{range .Mounts}}{{println .Source}}{{end}}' 2>/dev/null | grep -c 'docker.sock' || true)"

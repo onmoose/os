@@ -33,7 +33,7 @@ func (s LastUpdate) Save(o protocol.ControlPlaneOutcome) error {
 	if err != nil {
 		return fmt.Errorf("marshal last control-plane update: %w", err)
 	}
-	return writeFileAtomic(LastUpdatePath(s.Dir), append(b, '\n'), 0o644)
+	return WriteFileAtomic(LastUpdatePath(s.Dir), append(b, '\n'), 0o644)
 }
 
 // Last reads the outcome. A missing file is nil with no error: every box that

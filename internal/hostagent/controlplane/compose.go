@@ -66,7 +66,7 @@ func RewriteUIImage(dir, ref string) (old string, err error) {
 	if err := verifyUIImage([]byte(out), ref, p); err != nil {
 		return "", err
 	}
-	if err := writeFileAtomic(p, []byte(out), 0o644); err != nil {
+	if err := WriteFileAtomic(p, []byte(out), 0o644); err != nil {
 		return "", err
 	}
 	return old, nil

@@ -142,6 +142,20 @@ func main() {
 	// except for the image, and a second builder would drift the first time a
 	// mount or env var is added here (docs/progress/control-plane-update-transaction.md).
 	brainCfg := brainLaunchConfig(sockPath)
+	// Start the control plane from image IDs, not local tags (#688). Before the
+	// config is copied into the updater below, so a boot and an update start the
+	// same bytes. The updater runs the control-plane compose from this process,
+	// and compose reads Caddy's image from the environment, so it is set there
+	// too: the brain and host-agent must name the same Caddy, or each would
+	// recreate the other's.
+	pinCtx, pinCancel := context.WithTimeout(context.Background(), time.Minute)
+	brainlaunch.PinImages(pinCtx, brainlaunch.NewCLIDocker(), &brainCfg)
+	pinCancel()
+	if brainCfg.CaddyImage != "" {
+		if err := os.Setenv("MOOSE_CADDY_IMAGE", brainCfg.CaddyImage); err != nil {
+			slog.Warn("could not set the Caddy image for the updater", "image", brainCfg.CaddyImage, "err", err)
+		}
+	}
 	// POST /v1/jobs/system-update. Wired in both build profiles: UPDATES.md # 8
 	// makes the stream-B transaction shared by appliance and hosted.
 	a.Updater = cpupdate.Runner{

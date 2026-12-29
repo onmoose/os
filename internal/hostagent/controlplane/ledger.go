@@ -106,7 +106,7 @@ func WriteLedger(dir string, l Ledger) error {
 	if err != nil {
 		return fmt.Errorf("marshal control-plane ledger: %w", err)
 	}
-	return writeFileAtomic(LedgerPath(dir), append(b, '\n'), 0o644)
+	return WriteFileAtomic(LedgerPath(dir), append(b, '\n'), 0o644)
 }
 
 // ResolveBrainImage answers the question host-agent asks on every boot: which
@@ -143,11 +143,11 @@ func (l Ledger) PreviousExpired(now time.Time) bool {
 	return now.Sub(l.Previous.AppliedAt) > RetentionWindow
 }
 
-// writeFileAtomic writes data to path via a same-directory temp file, an fsync,
+// WriteFileAtomic writes data to path via a same-directory temp file, an fsync,
 // and a rename, then fsyncs the directory so the rename itself is durable.
 // Shared by the ledger and the compose rewrite: both are read at boot to decide
 // what the box runs, so neither can afford a torn write.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
 	if err != nil {
