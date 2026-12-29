@@ -65,6 +65,15 @@ func keptPaths(before, image []string) ([]string, error) {
 			return nil, &deployFailure{kind: DeployFailedBuild, msg: "moose cannot use the VOLUME line of the Dockerfile: the path " + strconv.Quote(p) + " has a character that is not allowed"}
 		}
 	}
+	// A new path inside a folder with the app's data would be mounted over it,
+	// and hide what is there.
+	for _, p := range all {
+		for _, old := range before {
+			if manifest.PathWithin(p, old) && !slices.Contains(before, p) {
+				return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose already keeps %s for this app, and this version names %s inside it, which would hide the files that are there. Remove %s from the VOLUME lines of the Dockerfile, or from `data` in %s", old, p, p, manifest.ProjectFile)}
+			}
+		}
+	}
 	if len(all) > maxKept {
 		return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose keeps at most %d folders from VOLUME lines, and this app has %d, counting the ones from earlier versions", maxKept, len(all))}
 	}

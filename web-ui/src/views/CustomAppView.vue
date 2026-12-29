@@ -44,13 +44,18 @@ const checked = ref<Address | null>(null);
 const check = useMutation({
   mutationFn: (name: string) => api.get<Address>(`/apps/address?name=${encodeURIComponent(name)}`),
 });
+const domain = ref("");
+let asked = 0;
 async function look(name: string, take = false) {
   make.reset();
+  const mine = ++asked;
   try {
     let a = await check.mutateAsync(name);
+    if (mine !== asked) return; // a newer check, or another folder
+    domain.value = a.domain;
     // The name moose starts with is one that can be had.
     if (take && !a.free && a.suggestion) a = { ...a, slug: a.suggestion, free: true, reason: undefined };
-    if (!take && slug.value !== name) return; // typed on since
+    if (slug.value !== (take ? "" : name)) return; // typed on since
     checked.value = a;
     slug.value = a.slug;
   } catch {
@@ -116,7 +121,7 @@ const intro = computed(() => {
             required
             @blur="leave"
           />
-          <span class="text-sm wrap-anywhere text-muted-foreground">{{ checked?.domain }}</span>
+          <span class="text-sm wrap-anywhere text-muted-foreground">{{ domain }}</span>
         </div>
       </Field>
       <p v-if="make.isError.value && !refused" class="text-sm text-destructive" role="alert">{{ (make.error.value as Error).message }}</p>

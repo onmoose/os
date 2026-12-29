@@ -15,8 +15,9 @@ import (
 // own route is not touched, so visitors still get the splash. socket is the
 // host path of the probe socket (EnableProbeServer).
 //
-// It is true for any answer of the app, also a 404 or a 500: the app listens on
-// its port. A 502, 503 or 504 is Caddy saying that it could not reach the app.
+// It is true for any answer of the app, also a 404 or a 503: the app listens on
+// its port. Caddy marks what came from the app (answeredHeader). An answer with
+// no mark is Caddy saying that it could not reach the app.
 func (c *Client) AskApp(ctx context.Context, socket, instanceID, host, upstream string) (bool, error) {
 	c.probeMu.Lock()
 	err := c.upsertRouteByID(ctx, probeRoutesPath, probeRouteID(instanceID), host, map[string]any{
@@ -53,11 +54,14 @@ func (c *Client) AskApp(ctx context.Context, socket, instanceID, host, upstream 
 	switch {
 	case resp.Header.Get(ProbeHeader) != "":
 		return false, fmt.Errorf("the probe server has no route for %s", host)
-	case resp.StatusCode >= 502 && resp.StatusCode <= 504:
+	case resp.Header.Get(answeredHeader) == "":
 		return false, fmt.Errorf("no answer on %s: %s", upstream, resp.Status)
 	}
 	return true, nil
 }
+
+// answeredHeader is on every probe answer that came from the app itself.
+const answeredHeader = "X-Moose-App-Answered"
 
 // probeProxy sends the probe to the app with no gate and nothing to strip,
 // since only the brain asks. An app may not answer with the no-route mark
@@ -67,7 +71,10 @@ func probeProxy(upstream string) map[string]any {
 		"handler":   "reverse_proxy",
 		"upstreams": []any{map[string]any{"dial": upstream}},
 		"headers": map[string]any{
-			"response": map[string]any{"delete": []any{ProbeHeader}},
+			"response": map[string]any{
+				"delete": []any{ProbeHeader},
+				"set":    map[string]any{answeredHeader: []any{"1"}},
+			},
 		},
 	}
 }

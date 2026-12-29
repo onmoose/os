@@ -96,6 +96,8 @@ expect "a version that runs as root again" live "$(str "$(again "$TRIP" 6)" stat
 expect "it writes to the data" "six visits=3 uid=0" "$(body "$(page trip /add)")"
 expect "going back is accepted" 2 "$(code "$(api POST "/apps/$TRIP/rollback" '{}')" | cut -c1)"
 for _ in $(seq 180); do [ "$(version_of "$TRIP")" = 5 ] && [ "$(str "$(body "$(api GET "/apps/$TRIP")")" state)" = running ] && break; sleep 1; done
+# The row says running a moment before the app answers.
+for _ in $(seq 60); do case "$(body "$(page trip)")" in five*) break ;; esac; sleep 1; done
 expect "the version from before, with its data" "five visits=2 uid=1000" "$(body "$(page trip)")"
 expect "its user can write the data again" "five visits=3 uid=1000" "$(body "$(page trip /add)")"
 
