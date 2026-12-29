@@ -65,6 +65,7 @@ import (
 
 	"github.com/onmoose/os/internal/hostagent"
 	"github.com/onmoose/os/internal/hostagent/avahipublisher"
+	"github.com/onmoose/os/internal/hostagent/buildbox"
 	"github.com/onmoose/os/internal/hostagent/healthsource"
 	"github.com/onmoose/os/internal/hostagent/netstate"
 	"github.com/onmoose/os/internal/hostagent/usermgr"
@@ -157,6 +158,15 @@ func main() {
 		}
 		a.DevHome = abs
 		slog.Info("host-agent (fake) using a dev home folder", "src", abs)
+	}
+	// Building a user's own app (#727), with none of the real sandbox's limits.
+	if dir := os.Getenv("MOOSE_STATE_DIR"); dir != "" && a.DevHome != "" {
+		abs, err := filepath.Abs(filepath.Join(dir, "build"))
+		if err != nil {
+			slog.Error("host-agent (fake) resolve the build dir", "err", err)
+			os.Exit(1)
+		}
+		a.Builds = &buildbox.Dev{Dir: abs, Home: a.DevHome}
 	}
 	// No real drives either, so the Storage bars report two canned volumes
 	// (System ≈18 GiB free of 64 GiB, Data ≈412 GiB free of 1 TiB) — the panel

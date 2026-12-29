@@ -33,7 +33,7 @@ printf 'user:2000:63000\n' > "$W/subid-short"
 fallocate -l 10G "$W/state.img" && mkfs.ext4 -q -F "$W/state.img" && mount -o loop,nosuid,nodev "$W/state.img" "$W/state" || done_ "FAIL: no state volume"
 chown 1001000:1001000 "$W/state" "$W/out"
 apparmor_parser -r --skip-cache "$HERE/moose-builder.apparmor" || done_ "FAIL: the AppArmor profile does not load"
-docker network create --opt com.docker.network.bridge.name=mbuild moose-build >/dev/null || done_ "FAIL: no builder network"
+docker network create --opt com.docker.network.bridge.name=br-moose-build moose-build >/dev/null || done_ "FAIL: no builder network"
 nft -f "$HERE/firewall.nft" || done_ "FAIL: the firewall does not load"
 for _ in 1 2 3; do docker pull -q "$BK" >/dev/null && break; sleep 5; done
 if [ "$SWAP" -gt 0 ]; then
@@ -175,6 +175,7 @@ else
     # The same build again: what the kept cache gives a redeploy.
     build again moose-builder "$W/subid" "$SRC" --output type=docker,dest=/out/again.tar
     say "build $CASE again with the kept cache: rc=$RC time=${SECS}s"
+    expect "$CASE builds again with the kept cache" 0 "$RC"
     rm -f "$W/out/again.tar"
     id="$(load_clean "$W/out/app.tar")"
     say "image: user='$(docker inspect -f '{{.Config.User}}' "$id")' ports=$(docker inspect -f '{{json .Config.ExposedPorts}}' "$id") healthcheck=$(docker inspect -f '{{if .Config.Healthcheck}}yes{{else}}no{{end}}' "$id")"

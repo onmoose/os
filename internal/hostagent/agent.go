@@ -415,6 +415,9 @@ type Agent struct {
 	// as before (#548). Nil in tests means no remap. The real agent reads the
 	// range through UserMgr.RemapBase instead.
 	DevRemapBase func() (base int, ok bool, err error)
+	// Builds is the host side of building a user's own app (builds.go, #727).
+	// Nil on a box that cannot build: the appliance, and tests.
+	Builds BuildHost
 
 	// DevHome, when set, is the home folder the fake branch hands out for
 	// every user (UserMgr nil). Empty means the operator's own $HOME, as
@@ -561,6 +564,9 @@ func (a *Agent) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/users/{username}/prepare-folder", a.prepareUserFolder)
 	mux.HandleFunc("POST "+protocol.FolderPinPath, a.pinFolder)
 	mux.HandleFunc("GET /v1/users/{username}/folders", a.listUserFolders)
+	mux.HandleFunc("POST "+protocol.BuildCopyPath, a.buildCopy)
+	mux.HandleFunc("POST "+protocol.BuildStartPath, a.buildStart)
+	mux.HandleFunc("POST "+protocol.BuildFinishPath, a.buildFinish)
 	mux.HandleFunc("GET /v1/identity/well-known", a.wellKnownIdentity)
 	mux.HandleFunc("POST /v1/identity/app-service", a.allocateAppService)
 	mux.HandleFunc("POST /v1/identity/app-service/release", a.releaseAppService)

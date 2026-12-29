@@ -9,7 +9,7 @@ name: CI / Build sandbox
 on:
   push:
     branches: [feat/688-app-hosting]
-    paths: ["dev/cloud/build-sandbox/**", ".github/workflows/ci-build-sandbox.yml"]
+    paths: ["dev/cloud/build-sandbox/**", "dev/cloud/mkosi.extra/etc/moose/build-sandbox/**", "internal/builder/seccomp.json", ".github/workflows/ci-build-sandbox.yml"]
   workflow_dispatch:
     inputs:
       image_run:
