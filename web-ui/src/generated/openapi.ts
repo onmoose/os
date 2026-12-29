@@ -92,6 +92,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an address is free for a new built app */
+        get: operations["check-app-address"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/custom": {
         parameters: {
             query?: never;
@@ -1497,6 +1514,19 @@ export interface components {
             readonly $schema?: string;
             job_id: string;
         };
+        AddressDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AddressDTO.json
+             */
+            readonly $schema?: string;
+            domain: string;
+            free: boolean;
+            reason?: string;
+            slug: string;
+            suggestion?: string;
+        };
         AiProvidersOutputBody: {
             /**
              * Format: uri
@@ -1872,6 +1902,8 @@ export interface components {
             readonly $schema?: string;
             /** @description Relative to your home, such as Projects/my-site */
             folder: string;
+            /** @description The address to give the app. Made from the folder's name when left out */
+            slug?: string;
         };
         "Create-userRequest": {
             /**
@@ -3340,6 +3372,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "check-app-address": {
+        parameters: {
+            query?: {
+                /** @description A folder's name, or what the user typed */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddressDTO"];
                 };
             };
             /** @description Error */

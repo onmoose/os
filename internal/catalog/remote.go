@@ -425,6 +425,7 @@ func entryOfApp(a *wireApp) Entry {
 		IconGlyph:        a.IconGlyph,
 		Footprint:        a.Footprint,
 		needsRemap:       a.RootSetup || a.ImageUser,
+		preferredSlugs:   a.PreferredSlugs,
 	}
 	if a.Resources != nil {
 		e.recommended = a.Resources.Recommended

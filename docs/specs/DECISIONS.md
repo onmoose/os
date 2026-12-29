@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-29 — App hosting: picking a folder leads to one page with the address and Publish (#688)
+
+**Previously:** picking a folder made the app at once, under an address made from the folder's name, and started the build (point 2 of "picking a folder makes and publishes the app").
+**Now:** picking a folder leads to one page with the app's address, filled in from the folder's name and editable, and a **Publish** button. Missing settings are still asked for on the app page. Changing the address of an app that is there is not decided.
+**Why:** the address is easiest to choose before anybody has the link.
+**Affected docs:** `APP_HOSTING.md` # Publish a folder: the first slice, `BRAIN_UI_PROTOCOL.md`.
+
 ## 2026-12-29 — App hosting: moose works out how to run a project, and settings reach the build (#688)
 
 **Previously:** the project had to bring a `Dockerfile`, and moose never guessed how to run an app. No setting reached a build step. `moose.yml` came after the repo URL, and could not give a value to the app under the app's own name. Who clones a repo was open.

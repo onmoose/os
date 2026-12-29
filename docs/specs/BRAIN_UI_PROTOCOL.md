@@ -407,7 +407,8 @@ Available to **every** signed-in user — host-level state isn't per-user data (
 
 An app moose builds from its owner's folder (`APP_HOSTING.md` # Publish a folder). Every route answers 404 when app hosting is off, and for an app that is not the caller's own. `GET /me` has `app_hosting: true` when the caller can use it.
 
-- `POST /api/v1/apps/from-folder` with `{"folder": "Projects/site"}` makes the app and starts its first publish. It answers with the app.
+- `GET /api/v1/apps/address?name=My%20Trip` answers `{"slug": "my-trip", "free": true, "domain": ".box.example.app"}`: the name cleaned, whether it can be a new app's address, and what comes after it. When it cannot, it has `reason`, in words for the user, and `suggestion`, a free one near it.
+- `POST /api/v1/apps/from-folder` with `{"folder": "Projects/site", "slug": "my-trip"}` makes the app and starts its first publish. It answers with the app. `slug` is optional: without it the address is made from the folder's name. One that cannot be had is a 409 with the same words as `reason` above (location `slug`), and no app is made.
 - `GET /api/v1/apps/{id}/deploys` has the folder, the port the owner gave, and the last deploys, the newest first. A deploy in the state `needs_input` stopped before the build, and its `missing` lists the settings it needs: `{"name", "title", "description", "secret"}`.
 - `POST /api/v1/apps/{id}/deploys` publishes again, with an optional `port`.
 - `POST /api/v1/apps/{id}/deploys/{number}/cancel` stops one that is copied, waits or builds, and answers 409 later than that.

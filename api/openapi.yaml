@@ -247,6 +247,31 @@ components:
       required:
         - job_id
       type: object
+    AddressDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AddressDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        domain:
+          type: string
+        free:
+          type: boolean
+        reason:
+          type: string
+        slug:
+          type: string
+        suggestion:
+          type: string
+      required:
+        - slug
+        - free
+        - domain
+      type: object
     AiProvidersOutputBody:
       additionalProperties: false
       properties:
@@ -1124,6 +1149,9 @@ components:
           type: string
         folder:
           description: Relative to your home, such as Projects/my-site
+          type: string
+        slug:
+          description: The address to give the app. Made from the folder's name when left out
           type: string
       required:
         - folder
@@ -3933,6 +3961,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Install an app (job)
+  /api/v1/apps/address:
+    get:
+      operationId: check-app-address
+      parameters:
+        - description: A folder's name, or what the user typed
+          explode: false
+          in: query
+          name: name
+          schema:
+            description: A folder's name, or what the user typed
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddressDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Whether an address is free for a new built app
   /api/v1/apps/custom:
     post:
       operationId: install-custom-app

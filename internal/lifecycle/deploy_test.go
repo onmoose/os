@@ -231,7 +231,7 @@ func (e *buildEnv) wait(id string, number int) store.Deploy {
 func (e *buildEnv) first(script string) (store.Instance, store.Deploy) {
 	e.t.Helper()
 	e.write(script)
-	inst, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	inst, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "")
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -401,7 +401,7 @@ func TestCancelDuringSetup(t *testing.T) {
 	e := newBuildEnv(t)
 	e.b.starting, e.b.setUp = make(chan struct{}), make(chan struct{})
 	e.write("root")
-	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestSecondCopyLeavesTheFirstAlone(t *testing.T) {
 	e := newBuildEnv(t)
 	e.b.started, e.b.release = make(chan string, 9), make(chan struct{})
 	e.write("root")
-	inst, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	inst, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +578,7 @@ func TestQueueAndCancel(t *testing.T) {
 	ctx := context.Background()
 	e.b.started, e.b.release = make(chan string, 9), make(chan struct{})
 	e.write("root")
-	inst, _, err := e.m.AppFromFolder(ctx, e.owner, "Projects/My Site")
+	inst, _, err := e.m.AppFromFolder(ctx, e.owner, "Projects/My Site", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +626,7 @@ func TestRestartDuringBuild(t *testing.T) {
 	e := newBuildEnv(t)
 	e.b.started, e.b.release = make(chan string, 9), make(chan struct{})
 	e.write("root")
-	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -654,7 +654,7 @@ func TestUninstallDuringBuild(t *testing.T) {
 	e := newBuildEnv(t)
 	e.b.started, e.b.release = make(chan string, 9), make(chan struct{})
 	e.write("root")
-	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site")
+	inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -711,7 +711,7 @@ func TestBuildsOff(t *testing.T) {
 	if e.m.BuildsOn() {
 		t.Error("app hosting is on with no app domain")
 	}
-	if _, _, err := e.m.AppFromFolder(context.Background(), Owner{}, "Projects/x"); !errors.Is(err, ErrBuildsOff) {
+	if _, _, err := e.m.AppFromFolder(context.Background(), Owner{}, "Projects/x", ""); !errors.Is(err, ErrBuildsOff) {
 		t.Errorf("make an app = %v", err)
 	}
 	e.m.EnableBuilds("apps.test", &fakeBuilds{}, &fakeBuilds{}, nil)

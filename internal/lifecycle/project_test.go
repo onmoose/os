@@ -2,14 +2,17 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/onmoose/os/internal/builder"
+	"github.com/onmoose/os/internal/catalog"
 	"github.com/onmoose/os/internal/store"
 )
 
@@ -516,5 +519,109 @@ config:
 	e.set(id, nil, "API_KEY")
 	if inst, d := e.publish(id); d.State != store.DeployNeedsInput || inst.State != "running" || inst.Version != "2" {
 		t.Errorf("removed = %+v, %+v", d, inst)
+	}
+}
+
+func TestAddresses(t *testing.T) {
+	e := newBuildEnv(t)
+	// A store app, with a name of its own that its id does not say.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "claude-code"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"manifest.yml": "id: claude-code\nmanifest_version: 1\nname: Claude Code\nversion: \"1\"\ncompose_file: compose.yml\nmain_service: a\nmain_port: 80\npreferred_slugs: [claude]\n",
+		"compose.yml":  "services: {a: {image: x}}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "claude-code", name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.m.catalog = catalog.New(dir)
+	e.first("ok") // takes my-site
+
+	long := strings.Repeat("a", 39) + "-b"
+	for name, want := range map[string]Address{
+		"Trip Planner!": {Slug: "trip-planner", Free: true},
+		"a--b":          {Slug: "a-b", Free: true},
+		"My Site":       {Slug: "my-site", Reason: addressTaken, Suggestion: "my-site-2"},
+		"claude":        {Slug: "claude", Reason: addressInStore, Suggestion: "claude-2"},
+		"claude-code":   {Slug: "claude-code", Reason: addressInStore, Suggestion: "claude-code-2"},
+		"admin":         {Slug: "admin", Reason: addressReserved, Suggestion: "admin-2"},
+		"!!!":           {Slug: "", Reason: addressBad, Suggestion: "app-2"},
+		long:            {Slug: strings.Repeat("a", 39), Free: true},
+	} {
+		got, err := e.m.CheckAddress(name)
+		want.Domain = ".box1.apps.test"
+		if err != nil || got != want {
+			t.Errorf("%q = %+v, %v, want %+v", name, got, err, want)
+		}
+	}
+	apps := func() int {
+		all, err := e.store.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(all)
+	}
+	before := apps()
+	for slug, want := range map[string]string{
+		"my-site": addressTaken, "claude": addressInStore, "host": addressReserved,
+		"Upper": addressBad, "a--b": addressBad, "-a": addressBad, "a-": addressBad, "a_b": addressBad,
+		strings.Repeat("a", 41): addressBad,
+	} {
+		_, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", slug)
+		var refused *AddressError
+		if !errors.As(err, &refused) || refused.Reason != want {
+			t.Errorf("%q = %v, want %q", slug, err, want)
+		}
+	}
+	if apps() != before {
+		t.Error("a refused address made an app")
+	}
+	made, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "picked")
+	if err != nil || made.Slug != "picked" || made.Name != "My Site" {
+		t.Fatalf("picked = %+v, %v", made, err)
+	}
+	e.wait(made.ID, d.Number)
+	// Without a catalog only that rule is skipped.
+	e.m.catalog = catalog.New(filepath.Join(dir, "nothing-here"))
+	if a, err := e.m.CheckAddress("claude"); err != nil || !a.Free {
+		t.Errorf("no catalog = %+v, %v", a, err)
+	}
+	if a, _ := e.m.CheckAddress("admin"); a.Free {
+		t.Error("no catalog: a reserved name is free")
+	}
+}
+
+// Of two publishes that pick one address at the same time, one gets it.
+func TestAddressRace(t *testing.T) {
+	e := newBuildEnv(t)
+	e.write("ok")
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	ids := make([]string, len(errs))
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			inst, _, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "one")
+			errs[i], ids[i] = err, inst.ID
+		}()
+	}
+	wg.Wait()
+	won := 0
+	for i, err := range errs {
+		var refused *AddressError
+		switch {
+		case err == nil:
+			won++
+			e.wait(ids[i], 1)
+		case !errors.As(err, &refused) || refused.Reason != addressTaken:
+			t.Errorf("loser = %v", err)
+		}
+	}
+	if won != 1 {
+		t.Errorf("%d apps got the address", won)
 	}
 }

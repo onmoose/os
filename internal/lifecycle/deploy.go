@@ -186,8 +186,9 @@ func newBuiltID(base string) string {
 
 // AppFromFolder makes an app for a folder in its owner's home and starts its
 // first publish. folder is relative to the home; the caller checked that the
-// owner may give it to an app.
-func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder string) (store.Instance, store.Deploy, error) {
+// owner may give it to an app. slug is the address the owner picked, "" to make
+// one from the folder's name; one that cannot be had is an AddressError.
+func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder, slug string) (store.Instance, store.Deploy, error) {
 	if !m.BuildsOn() {
 		return store.Instance{}, store.Deploy{}, ErrBuildsOff
 	}
@@ -199,7 +200,20 @@ func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder string)
 	if len(base) > 40 { // room for a suffix in a DNS label
 		base = strings.TrimRight(base[:40], "-")
 	}
-	slug, err := m.allocateSlug(&manifest.Manifest{ID: base, PreferredSlugs: []string{base}}, store.ScopePersonal, owner.Username)
+	picked := slug != ""
+	var err error
+	if picked {
+		// Checked here, next to the row: it can be taken since the page asked.
+		reason, rerr := m.addressProblem(slug)
+		switch {
+		case rerr != nil:
+			err = rerr
+		case reason != "":
+			err = &AddressError{reason}
+		}
+	} else {
+		slug, err = m.allocateSlug(&manifest.Manifest{ID: base, PreferredSlugs: []string{base}}, store.ScopePersonal, owner.Username)
+	}
 	if err != nil {
 		return store.Instance{}, store.Deploy{}, err
 	}
@@ -210,6 +224,10 @@ func (m *Manager) AppFromFolder(ctx context.Context, owner Owner, folder string)
 		UsernsTier: store.UsernsTierDefault, Source: store.SourceBuilt, CreatedAt: time.Now(),
 	}
 	if err := m.store.Create(inst); err != nil {
+		// The row's slug is unique, so of two that pass the check one gets it.
+		if taken, terr := m.store.SlugTaken(slug); picked && terr == nil && taken {
+			return store.Instance{}, store.Deploy{}, &AddressError{addressTaken}
+		}
 		return store.Instance{}, store.Deploy{}, fmt.Errorf("write instance row: %w", err)
 	}
 	err = m.store.AddBuiltApp(store.BuiltApp{InstanceID: id, Folder: folder})

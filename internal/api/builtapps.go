@@ -84,7 +84,38 @@ func deployDTO(d store.Deploy) DeployDTO {
 		CreatedAt: unix(d.CreatedAt), StartedAt: unix(d.StartedAt), EndedAt: unix(d.EndedAt)}
 }
 
+// AddressDTO is what moose says about an address for a new built app.
+type AddressDTO struct {
+	// Slug is the name, cleaned. It can be empty.
+	Slug string `json:"slug"`
+	Free bool   `json:"free"`
+	// Reason says why it is not free.
+	Reason string `json:"reason,omitempty"`
+	// Suggestion is a free address near it, when it is not free.
+	Suggestion string `json:"suggestion,omitempty"`
+	// Domain comes after the slug, with its leading dot.
+	Domain string `json:"domain"`
+}
+
+func (s *Server) checkAddress(ctx context.Context, in *struct {
+	Name string `query:"name" doc:"A folder's name, or what the user typed"`
+}) (*struct{ Body AddressDTO }, error) {
+	if _, err := s.builder(ctx); err != nil {
+		return nil, err
+	}
+	a, err := s.life.CheckAddress(in.Name)
+	if err != nil {
+		slog.Error("check an address", "err", err)
+		return nil, huma.Error500InternalServerError("Could not check the address. Try again.")
+	}
+	return &struct{ Body AddressDTO }{Body: AddressDTO(a)}, nil
+}
+
 func (s *Server) registerBuiltApps(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "check-app-address", Method: "GET", Path: "/api/v1/apps/address",
+		Summary: "Whether an address is free for a new built app",
+	}, s.checkAddress)
 	huma.Register(api, huma.Operation{
 		OperationID: "create-app-from-folder", Method: "POST", Path: "/api/v1/apps/from-folder",
 		Summary: "Make an app from a folder with a Dockerfile, build it and publish it (hosted, admin only)",
@@ -157,6 +188,7 @@ func (s *Server) refusedBuiltApp(ctx context.Context, action, id string) {
 func (s *Server) createAppFromFolder(ctx context.Context, in *struct {
 	Body struct {
 		Folder string `json:"folder" doc:"Relative to your home, such as Projects/my-site"`
+		Slug   string `json:"slug,omitempty" doc:"The address to give the app. Made from the folder's name when left out"`
 	}
 }) (*struct{ Body InstanceDTO }, error) {
 	who, err := s.builder(ctx)
@@ -184,7 +216,11 @@ func (s *Server) createAppFromFolder(ctx context.Context, in *struct {
 	if _, msg := checkFolderPath(sourcePersonal, folder, false, made, nil); msg != "" {
 		return nil, configError("folder", strings.ToUpper(msg[:1])+msg[1:]+".")
 	}
-	inst, d, err := s.life.AppFromFolder(ctx, lifecycle.Owner{UserID: who.User.ID, Username: who.User.Username}, folder)
+	inst, d, err := s.life.AppFromFolder(ctx, lifecycle.Owner{UserID: who.User.ID, Username: who.User.Username}, folder, in.Body.Slug)
+	var address *lifecycle.AddressError
+	if errors.As(err, &address) {
+		return refuse(huma.Error409Conflict(address.Reason, &huma.ErrorDetail{Location: "slug", Message: address.Reason}))
+	}
 	if err != nil {
 		slog.Error("app from a folder", "dir", folder, "err", err)
 		return refuse(huma.Error500InternalServerError("Could not make the app. Try again."))

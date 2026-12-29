@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
 	"github.com/onmoose/os/internal/audit"
 	"github.com/onmoose/os/internal/auth"
 	"github.com/onmoose/os/internal/builder"
@@ -61,6 +64,7 @@ func builtServer(t *testing.T, on bool) (*Server, context.Context, store.User) {
 type folderIn = struct {
 	Body struct {
 		Folder string `json:"folder" doc:"Relative to your home, such as Projects/my-site"`
+		Slug   string `json:"slug,omitempty" doc:"The address to give the app. Made from the folder's name when left out"`
 	}
 }
 
@@ -368,5 +372,57 @@ func TestMissingSettings(t *testing.T) {
 	out, err := s.updateSettings(admin, in)
 	if err != nil || !slices.Equal(out.Body.Missing, []MissingSettingDTO{{Name: "B"}}) {
 		t.Errorf("settings = %+v, %v", out, err)
+	}
+}
+
+func TestAppAddress(t *testing.T) {
+	s, admin, _ := builtServer(t, true)
+	check := func(ctx context.Context, name string) (AddressDTO, int) {
+		out, err := s.checkAddress(ctx, &struct {
+			Name string `query:"name" doc:"A folder's name, or what the user typed"`
+		}{Name: name})
+		if err != nil {
+			return AddressDTO{}, statusOf(err)
+		}
+		return out.Body, 200
+	}
+	member := auth.WithIdentity(context.Background(), auth.Identity{User: store.User{ID: "m", Role: store.RoleMember}})
+	if _, code := check(context.Background(), "site"); code != 401 {
+		t.Errorf("signed out = %d", code)
+	}
+	if _, code := check(member, "site"); code != 403 {
+		t.Errorf("member = %d", code)
+	}
+	if a, code := check(admin, "My Trip"); code != 200 || !a.Free || a.Slug != "my-trip" || a.Domain != ".cindy-fox.apps.test" {
+		t.Errorf("address = %d %+v", code, a)
+	}
+	in := &folderIn{}
+	in.Body.Folder, in.Body.Slug = "Projects/site", "my-trip"
+	if out, err := s.createAppFromFolder(admin, in); err != nil || out.Body.Slug != "my-trip" {
+		t.Fatalf("make = %+v, %v", out, err)
+	}
+	before, _ := s.store.List()
+	if _, err := s.createAppFromFolder(admin, in); statusOf(err) != 409 || !strings.Contains(err.Error(), "Another app already uses this address.") {
+		t.Errorf("taken = %v", err)
+	}
+	if after, _ := s.store.List(); len(after) != len(before) {
+		t.Error("a refused address made an app")
+	}
+	if got := auditsOf(t, s, audit.ActionAppPublish); len(got) != 1 || got[0].Success {
+		t.Errorf("audits = %+v", got)
+	}
+
+	// The route is not read as an app's id.
+	mux := http.NewServeMux()
+	s.registerAll(humago.New(mux, huma.DefaultConfig(openAPITitle, openAPIVersion)))
+	if _, pattern := mux.Handler(httptest.NewRequest(http.MethodGet, "/api/v1/apps/address?name=x", nil)); pattern != "GET /api/v1/apps/address" {
+		t.Errorf("route = %q", pattern)
+	}
+
+	off, offAdmin, _ := builtServer(t, false)
+	if _, err := off.checkAddress(offAdmin, &struct {
+		Name string `query:"name" doc:"A folder's name, or what the user typed"`
+	}{Name: "x"}); statusOf(err) != 404 {
+		t.Errorf("hosting off = %v", err)
 	}
 }
