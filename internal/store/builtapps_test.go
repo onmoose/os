@@ -47,24 +47,27 @@ func TestDeployQueue(t *testing.T) {
 	builtApp(t, s, "a")
 	builtApp(t, s, "b")
 	t0 := time.Unix(1000, 0)
-	add := func(id string, at int, want, replaced int) {
+	add := func(id string, at int, want int, replaced ...int) {
 		t.Helper()
-		d, r, err := s.AddDeploy(id, "u", t0.Add(time.Duration(at)*time.Second))
-		if err != nil || d.Number != want || r != replaced {
-			t.Fatalf("add %s = %+v, replaced %d, %v", id, d, r, err)
+		d, err := s.AddDeploy(id, "u", t0.Add(time.Duration(at)*time.Second))
+		if err != nil || d.Number != want || d.State != DeployCopying {
+			t.Fatalf("add %s = %+v, %v", id, d, err)
+		}
+		if r, err := s.QueueDeploy(id, d.Number, t0); err != nil || !slices.Equal(r, replaced) {
+			t.Fatalf("queue %s %d replaced %v, %v", id, d.Number, r, err)
 		}
 	}
 	if _, err := s.TakeDeploy(t0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("take from an empty queue = %v", err)
 	}
-	add("a", 0, 1, 0)
+	add("a", 0, 1)
 	first, err := s.TakeDeploy(t0)
 	if err != nil || first.InstanceID != "a" || first.State != DeployBuilding || first.StartedAt != t0 {
 		t.Fatalf("take = %+v, %v", first, err)
 	}
 	// While 1 builds: only the newest waiting one of an app stays.
-	add("a", 1, 2, 0)
-	add("b", 2, 1, 0)
+	add("a", 1, 2)
+	add("b", 2, 1)
 	add("a", 3, 3, 2)
 	if d, _ := s.GetDeploy("a", 2); d.State != DeployReplaced || !d.Ended() {
 		t.Errorf("deploy 2 = %+v", d)
@@ -90,7 +93,15 @@ func TestDeployQueue(t *testing.T) {
 		t.Errorf("cancel it again = %v, %v", ok, err)
 	}
 
-	add("a", 4, 4, 0)
+	add("a", 4, 4)
+	// A cancel during the copy keeps it out of the queue.
+	if d, err := s.AddDeploy("b", "u", t0); err != nil {
+		t.Fatal(err)
+	} else if ok, err := s.EndWaitingDeploy("b", d.Number, DeployCancelled, t0); err != nil || !ok {
+		t.Errorf("cancel a copy = %v, %v", ok, err)
+	} else if _, err := s.QueueDeploy("b", d.Number, t0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("queue a cancelled one = %v", err)
+	}
 	gone, err := s.PruneDeploys("a", 1, 1)
 	if err != nil || !slices.Equal(gone, []int{3, 2}) {
 		t.Errorf("pruned %v, %v", gone, err)

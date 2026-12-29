@@ -414,11 +414,23 @@ func toInstanceImages(pins []servicePin) []store.InstanceImage {
 // pinRef is the Ref to store for an image pulled under ref: ref itself when it
 // is a digest reference other than `name@sha256:…`, else "".
 func pinRef(image, digest, ref string) string {
+	if isImageID(ref) {
+		return ref
+	}
 	if strings.Contains(ref, "@") && ref != repoOf(image)+"@"+digest {
 		return ref
 	}
 	return ""
 }
+
+// isImageID reports whether a reference is a bare image ID. That is how the
+// image of a built app is pinned (#727): there is no registry behind it, and no
+// tag can move an ID.
+func isImageID(ref string) bool { return strings.HasPrefix(ref, "sha256:") }
+
+// ErrBuiltImageMissing refuses the start of a built app whose image is gone. The
+// box cannot pull it, and the files it was built from may have changed.
+var ErrBuiltImageMissing = errors.New("The files of this app's version are missing on this box. Publish it again")
 
 // storedRef is the local reference of a stored pin: the backup source it was
 // pulled from, or else `name@sha256:…`.
@@ -497,7 +509,10 @@ func (m *Manager) ensureImages(ctx context.Context, id string, waits []time.Dura
 		now, done := pulled[ref]
 		if !done {
 			now = ref
-			if _, err := m.docker.ImageInspect(ctx, ref); err != nil && pin.Digest != "" {
+			if _, err := m.docker.ImageInspect(ctx, ref); err != nil && isImageID(ref) {
+				slog.Warn("the image of a built app is missing", "instance_id", id, "image", ref, "err", err)
+				return ErrBuiltImageMissing
+			} else if err != nil && pin.Digest != "" {
 				if !loaded {
 					loaded = true
 					if man, merr := m.loadInstanceManifest(id); merr != nil {

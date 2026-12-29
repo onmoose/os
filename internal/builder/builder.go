@@ -324,6 +324,11 @@ func (b *Builder) Tag(ctx context.Context, imageID, name string) error {
 	return nil
 }
 
+// Logs returns the last lines a container wrote.
+func (b *Builder) Logs(ctx context.Context, name string, lines int) (string, error) {
+	return docker(ctx, "logs", "--tail", strconv.Itoa(lines), name)
+}
+
 // baseLine is BuildKit's own line for a FROM. What a step prints has a time
 // after the number instead, so a step cannot fake one.
 var baseLine = regexp.MustCompile(`^#\d+ \[[^\]]*\] FROM (\S+@sha256:[0-9a-f]{64})$`)

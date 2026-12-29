@@ -135,11 +135,26 @@ type updateRecord struct {
 	// Rollback: this record is a rollback by hand to From, not an update
 	// (#634). A brain that stops in the middle finishes it at the next start.
 	Rollback bool `json:"rollback,omitempty"`
+	// Was is the state a built app had before a publish that did not start from
+	// `running` ("stopped" or "failed", #727). An undo puts the app back in it
+	// and starts nothing. Empty means running, as for every store app.
+	Was string `json:"was,omitempty"`
+	// PrevTier is the tier a built app had, when the new image needs another
+	// one. An undo puts it back; the snapshot has the old owners of the data.
+	PrevTier string `json:"prev_tier,omitempty"`
 	// UndoDone: the undo finished, and the previous generation may already
 	// hold the older copy again. A brain that stops after this must not run
 	// the undo again, or it would copy that older version over the current
 	// files; it only finishes the record.
 	UndoDone bool `json:"undo_done,omitempty"`
+}
+
+// was is the state the app goes back to when this update does not go through.
+func (r updateRecord) was() string {
+	if r.Was == "" {
+		return "running"
+	}
+	return r.Was
 }
 
 // updateHealthBudget is how long an update waits for the new version: its
@@ -297,6 +312,37 @@ func (m *Manager) Update(ctx context.Context, id string, progress func(step stri
 		return errors.New(plainOr(err, "moose could not prepare the new version"))
 	}
 
+	return m.applyGeneration(ctx, inst, oldMan, generation{man: newMan, compose: newCompose, pins: pins, iso: iso, base: base}, rec, step)
+}
+
+// generation is a new version of an installed app, with its images here and
+// everything decided: what applyGeneration puts in place of the running one.
+type generation struct {
+	man     *manifest.Manifest
+	compose []byte
+	pins    []servicePin
+	iso     isolation
+	base    int // Docker's remap base
+	// reown gives the app's data to the new version's user. Only a built app
+	// may change it (deploy.go).
+	reown bool
+	// unready is called when the new version does not start or does not get
+	// ready, while its containers are still there. nil for a store app.
+	unready func(error)
+}
+
+// applyGeneration is steps 3 to 6 of an update, for an app of either kind: a
+// store app (Update) and one built from its owner's files (deploy.go). The row
+// is in `updating` and rec is written; the caller holds the instance's lock.
+func (m *Manager) applyGeneration(ctx context.Context, inst store.Instance, oldMan *manifest.Manifest, gen generation, rec updateRecord, step func(string)) error {
+	id := inst.ID
+	newMan, newCompose, pins, iso, base := gen.man, gen.compose, gen.pins, gen.iso, gen.base
+	oldPins, err := m.store.GetInstanceImages(id)
+	if err != nil {
+		m.endBeforeStop(inst, rec, store.UpdateFailedStart, "moose could not read the app's images", err)
+		return errors.New("moose could not read the app's images")
+	}
+
 	// 3. Keep the previous generation.
 	step("keeping_previous")
 	if rec.DroppedImages, err = m.store.GetInstancePrevImages(id); err != nil {
@@ -359,6 +405,9 @@ func (m *Manager) Update(ctx context.Context, id string, progress func(step stri
 		return m.restartAfterStop(ctx, inst, oldMan, rec, store.UpdateFailedSnapshot, msg, err)
 	}
 	rec.SnapshotTaken = true
+	if inst.UsernsTier != iso.tier {
+		rec.PrevTier = inst.UsernsTier
+	}
 	rec.Writing = true // set before the first new file is written
 	if err := m.writeUpdateRecord(id, rec); err != nil {
 		rec.Writing = false
@@ -367,6 +416,11 @@ func (m *Manager) Update(ctx context.Context, id string, progress func(step stri
 
 	// 5. Write the new generation and start it.
 	step("writing_instance_dir")
+	if gen.reown {
+		if err := m.reownData(ctx, inst, iso); err != nil {
+			return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedStart, "moose could not give the app's data to the new version", err)
+		}
+	}
 	if err := m.writeNewGeneration(ctx, inst, newMan, newCompose, pins, iso, base, snap, &rec, step); err != nil {
 		msg := "moose could not set up the new version"
 		var me *serviceMoveError
@@ -385,14 +439,24 @@ func (m *Manager) Update(ctx context.Context, id string, progress func(step stri
 	out, upErr := m.docker.ComposeUp(upCtx, m.instanceDir(id), "moose-"+id)
 	cancelUp()
 	if upErr != nil {
+		if gen.unready != nil {
+			gen.unready(upErr)
+		}
 		return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedStart,
 			fmt.Sprintf("The new version (%s) did not start", newMan.Version), fmt.Errorf("compose up: %w\n%s", upErr, out))
 	}
 	m.connectCaddy(ctx, id)
 	step("waiting_healthy")
-	if err := m.waitHealthy(ctx, id, newMan.MainService, budget); err != nil {
-		return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedHealth,
-			fmt.Sprintf("The new version (%s) did not become healthy", newMan.Version), err)
+	if err := m.waitReady(ctx, inst, newMan, budget); err != nil {
+		if gen.unready != nil {
+			gen.unready(err)
+		}
+		msg := fmt.Sprintf("The new version (%s) did not become healthy", newMan.Version)
+		var no *notAnswering
+		if errors.As(err, &no) {
+			msg = no.Error()
+		}
+		return m.rollbackUpdate(ctx, inst, oldMan, rec, store.UpdateFailedHealth, msg, err)
 	}
 
 	// 6. Healthy: the route, then the row in one write.
@@ -1095,13 +1159,13 @@ func (m *Manager) removeUpdateRecord(id string) {
 // nothing of the old version changed. The row goes back to running and the
 // failure is recorded.
 func (m *Manager) endBeforeStop(inst store.Instance, rec updateRecord, kind, msg string, cause error) {
-	slog.Warn("app update failed; the old version still runs", "instance_id", inst.ID, "version", rec.From, "new_version", rec.To, "step", kind, "err", cause)
+	slog.Warn("app update failed before it changed the app", "instance_id", inst.ID, "version", rec.From, "new_version", rec.To, "step", kind, "err", cause)
 	m.endPrevious(inst.ID, rec)
 	m.removeUpdateRecord(inst.ID)
-	if err := m.store.SetState(inst.ID, "running"); err != nil {
-		slog.Warn("update: set state running", "instance_id", inst.ID, "err", err)
+	if err := m.store.SetState(inst.ID, rec.was()); err != nil {
+		slog.Warn("update: set the state back", "instance_id", inst.ID, "err", err)
 	}
-	inst.State = "running"
+	inst.State = rec.was()
 	m.emitState(inst, "updating")
 	m.recordUpdateFailure(inst, rec.To, kind, msg)
 }
@@ -1115,6 +1179,11 @@ func (m *Manager) restartAfterStop(ctx context.Context, inst store.Instance, old
 	// context is gone, as rollbackUpdate does.
 	ctx = context.WithoutCancel(ctx)
 	m.finishRecord(inst.ID, rec)
+	if rec.was() != "running" {
+		m.endRolledBack(inst, rec, kind, msg)
+		m.splashWas(ctx, inst, oldMan, rec)
+		return errors.New(msg)
+	}
 	if err := m.startOld(ctx, inst, oldMan); err != nil {
 		m.endUpdateFailed(ctx, inst, oldMan, rec.To, kind, msg+". The old version did not start again either", err)
 		return errors.New(msg)
@@ -1137,6 +1206,11 @@ func (m *Manager) rollbackUpdate(ctx context.Context, inst store.Instance, oldMa
 		return errors.New(msg + ". moose could not put the old version back")
 	}
 	m.finishRecord(inst.ID, rec)
+	if rec.was() != "running" {
+		m.endRolledBack(inst, rec, kind, msg+". moose put the old version back")
+		m.splashWas(ctx, inst, oldMan, rec)
+		return errors.New(msg + ". moose put the old version back")
+	}
 	if err := m.startOld(ctx, inst, oldMan); err != nil {
 		m.endUpdateFailed(ctx, inst, oldMan, rec.To, kind, msg+". The old version did not start again either", err)
 		return errors.New(msg + ". The old version did not start again either")
@@ -1167,6 +1241,11 @@ func (m *Manager) undoUpdate(ctx context.Context, id string, rec updateRecord) e
 	if rec.PrevKept && rec.Writing {
 		if err := m.putPreviousBack(id); err != nil {
 			return fmt.Errorf("put the previous version back: %w", err)
+		}
+	}
+	if rec.PrevTier != "" {
+		if err := m.store.SetInstanceUsernsTier(id, rec.PrevTier); err != nil {
+			return fmt.Errorf("put the tier back: %w", err)
 		}
 	}
 	// The old override is back, so its folder sources must be pinned again
@@ -1339,13 +1418,21 @@ func (m *Manager) startOld(ctx context.Context, inst store.Instance, man *manife
 	return nil
 }
 
-// endRolledBack ends an update whose old version runs again: the row is
-// running, with the failure recorded on it.
-func (m *Manager) endRolledBack(inst store.Instance, rec updateRecord, kind, msg string) {
-	if err := m.store.SetState(inst.ID, "running"); err != nil {
-		slog.Warn("update: set state running", "instance_id", inst.ID, "err", err)
+// splashWas shows the page of the state an app that did not run goes back to.
+func (m *Manager) splashWas(ctx context.Context, inst store.Instance, man *manifest.Manifest, rec updateRecord) {
+	host := m.routeHost(inst)
+	if err := m.caddy.AddSplashRoute(ctx, inst.ID, host, man.Name, splashState(rec.was())); err != nil {
+		slog.Warn("update: caddy splash flip failed", "instance_id", inst.ID, "host", host, "err", err)
 	}
-	inst.State = "running"
+}
+
+// endRolledBack ends an update whose old version is back as it was: the row is
+// running (or what a built app was before), with the failure recorded on it.
+func (m *Manager) endRolledBack(inst store.Instance, rec updateRecord, kind, msg string) {
+	if err := m.store.SetState(inst.ID, rec.was()); err != nil {
+		slog.Warn("update: set the state back", "instance_id", inst.ID, "err", err)
+	}
+	inst.State = rec.was()
 	m.emitState(inst, "updating")
 	m.recordUpdateFailure(inst, rec.To, kind, msg)
 	slog.Info("app update rolled back", "instance_id", inst.ID, "version", rec.From, "new_version", rec.To, "step", kind)
@@ -1439,7 +1526,7 @@ func (m *Manager) recoverUpdates(ctx context.Context) {
 			continue
 		}
 		m.finishRecord(inst.ID, rec)
-		if rec.SnapshotTaken || rec.Writing {
+		if (rec.SnapshotTaken || rec.Writing) && rec.was() == "running" {
 			// The new version may be up. Bring the old one up now; the pass
 			// below would leave containers that are up alone.
 			if out, err := m.composeUpInstance(ctx, inst.ID, nil); err != nil {
@@ -1483,6 +1570,9 @@ func (m *Manager) setUpdateCheck(inst store.Instance, check store.UpdateCheck) {
 }
 
 func (m *Manager) recordUpdateFailure(inst store.Instance, version, kind, msg string) {
+	if inst.Built() {
+		return // its deploy says it (deploy.go)
+	}
 	f := store.UpdateFailure{Version: version, Kind: kind, Message: msg, At: time.Now()}
 	if err := m.store.RecordInstanceUpdateFailure(inst.ID, f); err != nil {
 		slog.Warn("update: record the failure", "instance_id", inst.ID, "err", err)

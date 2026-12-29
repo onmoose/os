@@ -21,6 +21,7 @@ func (i Instance) Unpublished() bool { return i.Built() && i.Version == "" }
 
 // Deploy states (APP_HOSTING.md # Deploys).
 const (
+	DeployCopying   = "copying" // the folder is being copied; not in the queue yet
 	DeployWaiting   = "waiting"
 	DeployBuilding  = "building"
 	DeployStarting  = "starting"
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS app_deploys (
 	number      INTEGER NOT NULL,
 	state       TEXT    NOT NULL,
 	user_id     TEXT    NOT NULL,
+	source_dir  TEXT    NOT NULL DEFAULT '',
 	image_id    TEXT    NOT NULL DEFAULT '',
 	bases       TEXT    NOT NULL DEFAULT '[]',
 	failed_kind TEXT    NOT NULL DEFAULT '',
@@ -82,7 +84,7 @@ type Deploy struct {
 // Ended reports whether the deploy is over.
 func (d Deploy) Ended() bool {
 	switch d.State {
-	case DeployWaiting, DeployBuilding, DeployStarting:
+	case DeployCopying, DeployWaiting, DeployBuilding, DeployStarting:
 		return false
 	}
 	return true
@@ -141,32 +143,61 @@ func scanDeploy(row scanner) (Deploy, error) {
 	return d, nil
 }
 
-// AddDeploy puts a new publish of the app in the queue and returns it with its
-// number. An older one of the same app that still waits is replaced, in the
-// same write: only the newest is built. It returns the replaced one's number, 0
-// for none.
-func (s *Store) AddDeploy(id, userID string, now time.Time) (d Deploy, replaced int, err error) {
+// AddDeploy records a new publish of the app and returns it with its number. It
+// is not in the queue before QueueDeploy, because the folder is copied first.
+func (s *Store) AddDeploy(id, userID string, now time.Time) (Deploy, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return Deploy{}, 0, err
+		return Deploy{}, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow(`SELECT number FROM app_deploys WHERE instance_id=? AND state=?`, id, DeployWaiting).Scan(&replaced)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return Deploy{}, 0, err
-	}
-	if _, err := tx.Exec(`UPDATE app_deploys SET state=?, ended_at=? WHERE instance_id=? AND state=?`, DeployReplaced, now.Unix(), id, DeployWaiting); err != nil {
-		return Deploy{}, 0, err
-	}
-	d = Deploy{InstanceID: id, State: DeployWaiting, UserID: userID, CreatedAt: time.Unix(now.Unix(), 0)}
+	d := Deploy{InstanceID: id, State: DeployCopying, UserID: userID, CreatedAt: time.Unix(now.Unix(), 0)}
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(number),0)+1 FROM app_deploys WHERE instance_id=?`, id).Scan(&d.Number); err != nil {
-		return Deploy{}, 0, err
+		return Deploy{}, err
 	}
 	if _, err := tx.Exec(`INSERT INTO app_deploys (instance_id, number, state, user_id, created_at) VALUES (?,?,?,?,?)`,
 		id, d.Number, d.State, userID, now.Unix()); err != nil {
-		return Deploy{}, 0, err
+		return Deploy{}, err
 	}
-	return d, replaced, tx.Commit()
+	return d, tx.Commit()
+}
+
+// QueueDeploy puts a deploy whose copy is made in the queue. An older one of
+// the same app that still waits is replaced, in the same write: only the newest
+// is built. It returns the numbers it replaced, and ErrNotFound when the deploy
+// was cancelled or the app removed during the copy.
+func (s *Store) QueueDeploy(id string, number int, now time.Time) ([]int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE app_deploys SET state=? WHERE instance_id=? AND number=? AND state=?`, DeployWaiting, id, number, DeployCopying)
+	if err != nil {
+		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return nil, errors.Join(err, ErrNotFound)
+	}
+	rows, err := tx.Query(`UPDATE app_deploys SET state=?, ended_at=? WHERE instance_id=? AND state=? AND number<? RETURNING number`,
+		DeployReplaced, now.Unix(), id, DeployWaiting, number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var replaced []int
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		replaced = append(replaced, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return replaced, tx.Commit()
 }
 
 // UpdateDeploy writes everything about a deploy that changes while it runs. It
@@ -181,11 +212,11 @@ func (s *Store) UpdateDeploy(d Deploy) error {
 		d.State, d.ImageID, string(bases), d.FailedKind, d.Message, d.Restarts, unixOrZero(d.StartedAt), unixOrZero(d.EndedAt), d.InstanceID, d.Number)
 }
 
-// EndWaitingDeploy moves a deploy that still waits to state, and reports
+// EndWaitingDeploy moves a deploy that is copied or still waits to state, and reports
 // whether it did. The worker may have taken it a moment before.
 func (s *Store) EndWaitingDeploy(id string, number int, state string, now time.Time) (bool, error) {
-	res, err := s.db.Exec(`UPDATE app_deploys SET state=?, ended_at=? WHERE instance_id=? AND number=? AND state=?`,
-		state, now.Unix(), id, number, DeployWaiting)
+	res, err := s.db.Exec(`UPDATE app_deploys SET state=?, ended_at=? WHERE instance_id=? AND number=? AND state IN (?,?)`,
+		state, now.Unix(), id, number, DeployCopying, DeployWaiting)
 	if err != nil {
 		return false, err
 	}
@@ -201,6 +232,20 @@ func (s *Store) TakeDeploy(now time.Time) (Deploy, error) {
 		RETURNING `+deployColumns, DeployBuilding, now.Unix(), DeployWaiting))
 }
 
+// SetDeploySource records where the copy of the app's folder is.
+func (s *Store) SetDeploySource(id string, number int, dir string) error {
+	return s.updateOne(`UPDATE app_deploys SET source_dir=? WHERE instance_id=? AND number=?`, dir, id, number)
+}
+
+// GetDeploySource returns the copy's path, "" when there is none yet.
+func (s *Store) GetDeploySource(id string, number int) (dir string, err error) {
+	err = s.db.QueryRow(`SELECT source_dir FROM app_deploys WHERE instance_id=? AND number=?`, id, number).Scan(&dir)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return dir, err
+}
+
 func (s *Store) GetDeploy(id string, number int) (Deploy, error) {
 	return scanDeploy(s.db.QueryRow(`SELECT `+deployColumns+` FROM app_deploys WHERE instance_id=? AND number=?`, id, number))
 }
@@ -210,9 +255,10 @@ func (s *Store) ListDeploys(id string) ([]Deploy, error) {
 	return s.queryDeploys(`SELECT `+deployColumns+` FROM app_deploys WHERE instance_id=? ORDER BY number DESC`, id)
 }
 
-// UnfinishedDeploys returns what a stopped brain left building or starting.
+// UnfinishedDeploys returns what a stopped brain left in the middle: copying,
+// building or starting.
 func (s *Store) UnfinishedDeploys() ([]Deploy, error) {
-	return s.queryDeploys(`SELECT `+deployColumns+` FROM app_deploys WHERE state IN (?,?) ORDER BY created_at, rowid`, DeployBuilding, DeployStarting)
+	return s.queryDeploys(`SELECT `+deployColumns+` FROM app_deploys WHERE state IN (?,?,?) ORDER BY created_at, rowid`, DeployCopying, DeployBuilding, DeployStarting)
 }
 
 func (s *Store) queryDeploys(q string, args ...any) ([]Deploy, error) {

@@ -300,6 +300,14 @@ type Manager struct {
 	// notifications (a Manager built by hand in a test).
 	notifier UpdateNotifier
 
+	// Building apps from their owner's files (deploy.go, #727). All zero on a
+	// box where it is off.
+	appDomain string
+	builder   AppBuilder
+	buildHost BuildHost
+	answers   AnswerFunc
+	deploys   deployQueue
+
 	// heavy is the global limit on installs and updates running at once
 	// (APP_LIFECYCLE.md # concurrency): each takes a slot for its whole run.
 	// nil means no limit (a Manager built by hand in a test).
@@ -1272,6 +1280,10 @@ func (m *Manager) waitHealthy(ctx context.Context, id, mainService string, timeo
 // Uninstall tears down an instance (APP_LIFECYCLE.md: compose down -v, remove
 // route + mDNS, rm instance dir). Skeleton always deletes data.
 func (m *Manager) Uninstall(ctx context.Context, id string) error {
+	// Before the lock: a publish holds it, and one that only builds must stop.
+	if inst, err := m.store.Get(id); err == nil && inst.Built() {
+		m.dropDeploys(id)
+	}
 	defer m.lockInstance(id)()
 	inst, err := m.store.Get(id)
 	if err != nil {
@@ -1423,7 +1435,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if inst.State != "stopped" && inst.State != "failed" && inst.State != "update_failed" {
+	if inst.State != "stopped" && inst.State != "failed" && inst.State != "update_failed" || inst.Unpublished() {
 		return fmt.Errorf("%w (state=%s)", ErrNotStartable, inst.State)
 	}
 	// An update whose rollback failed left its record: finish the rollback
@@ -1663,12 +1675,22 @@ func (m *Manager) startFailed(ctx context.Context, inst store.Instance, host, ap
 // publishHost instead.
 func (m *Manager) routeHost(inst store.Instance) string {
 	if m.hosted() {
-		return profile.HostedAppHost(m.boxID, inst.Slug)
+		return m.hostOf(inst)
 	}
 	if inst.MDNSName != "" {
 		return inst.MDNSName
 	}
 	return inst.Slug + protocol.AppHostSuffix
+}
+
+// hostOf is an app's public host on hosted. A store app is on the box's own
+// domain, and a built app on the app domain (#727, APP_HOSTING.md # Public URLs
+// and the app domain).
+func (m *Manager) hostOf(inst store.Instance) string {
+	if inst.Built() {
+		return profile.BuiltAppHost(m.appDomain, m.boxID, inst.Slug)
+	}
+	return profile.HostedAppHost(m.boxID, inst.Slug)
 }
 
 // publishHost re-asserts the instance's mDNS name via host-agent and returns the
@@ -1686,7 +1708,7 @@ func (m *Manager) publishHost(ctx context.Context, inst store.Instance) (string,
 	// host is the public "<slug>.<box-id>.onmoose.io" and nothing is
 	// multicast. Report avahiOK=true — there is no mDNS leg that could fail.
 	if m.hosted() {
-		return profile.HostedAppHost(m.boxID, inst.Slug), true
+		return m.hostOf(inst), true
 	}
 	host := inst.MDNSName
 	avahiOK := true
@@ -1933,6 +1955,11 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	var splashes []store.Instance // stopped and failed, written after the loop
 	for _, inst := range desired {
 		seen[inst.ID] = true
+		// A built app with no working version yet has nothing to bring back.
+		// The deploy worker goes on with it (RunDeploys).
+		if inst.Unpublished() {
+			continue
+		}
 		// An app installed before #608 is still on moose-ingress. Move it off
 		// before anything below runs compose up on its override.
 		if inst.State == "running" || inst.State == "stopped" || inst.State == "failed" || inst.State == "update_failed" {
@@ -2741,7 +2768,11 @@ func (m *Manager) writeEnv(id, slug string, iso isolation, mail *manifest.Mail) 
 	// plain-HTTP "<slug>.local".
 	appURL := "http://" + slug + protocol.AppHostSuffix
 	if m.hosted() {
-		appURL = profile.HostedAppURL(m.boxID, slug)
+		inst, err := m.store.Get(id)
+		if err != nil {
+			return fmt.Errorf("read the app: %w", err)
+		}
+		appURL = profile.AppURL(m.hostOf(inst))
 	}
 	lines := []string{
 		"MOOSE_INSTANCE_ID=" + id,

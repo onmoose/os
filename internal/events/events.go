@@ -22,6 +22,9 @@ const (
 	// recorded (UPDATES.md # 6, #631). Like the others, the payload
 	// ({instance_id}) is an advisory refetch trigger.
 	AppUpdateChanged Kind = "app.update_changed"
+	// AppDeployChanged says a publish of a built app moved on (#727):
+	// {instance_id, number, state}.
+	AppDeployChanged Kind = "app.deploy_changed"
 	// Notification lifecycle (NOTIFICATIONS.md # Surfaces). created = a new
 	// notification appeared; updated covers read / resolve / dismiss. Payloads
 	// are advisory refetch triggers — the client re-reads its audience-scoped
