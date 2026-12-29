@@ -69,6 +69,8 @@ Rules:
 3. **Pin.** Load the image the builder exported, and pin it by its image ID. The brain ignores every name inside the builder's image tar and sets the tag itself, `moose-build/<instance_id>:<commit>`, by image ID (# The build sandbox # The image tar is untrusted). A local build has no registry digest, so the pin and rollback code (`APP_LIFECYCLE.md` # image digest pinning) must learn to pin by image ID for this door.
 4. **Install or update.** The first deploy is an install. Every later deploy is an update through the path that exists (`APP_LIFECYCLE.md` # update + rollback): snapshot, swap, health wait, and roll back on failure. The one-generation rollback button works as it does for other apps.
 
+**moose picks the app's sandbox tier by itself, from the built image** (`DECISIONS.md` 2026-12-29). An image that names a normal user to run as (`USER`) runs in the strict sandbox. An image that names none, or names root, gets the caps tier (`APP_ISOLATION.md` # User-namespace tiers), because images such as nginx change file owners when they start. The user is never asked. moose does not try the strict sandbox first, because a failed first start can leave half-written data. The author docs tell agents to set a `USER`.
+
 `build:` in a compose file stays refused. The brain runs the build itself, in a place it controls, and the app never sees the builder.
 
 ## The build sandbox
@@ -126,6 +128,8 @@ The builder exports the image as a tar, and the brain loads it with `docker load
 - **Deploy on push**, for a repo source the moose GitHub App can see: a new commit on the tracked branch starts a deploy. GitHub sends the webhook to the control plane, which passes it on to the box (# Private repos). The user can turn it off on the app page.
 - **The app page** shows the commit SHA and message that are running, the last build's log, and the rollback button.
 - **Audit.** Each deploy is audited like an install or update, with who started it (a user, or deploy on push) and the commit, on success and on failure.
+- **One build at a time.** A publish or a redeploy that arrives while a build runs waits for it. When several wait for the same app, only the newest is built (`DECISIONS.md` 2026-12-29).
+- **One old version is kept,** as for other apps, because each version takes disk space.
 - **A failed build changes nothing.** The running version keeps running, and the app page shows the build log.
 
 ## Private repos

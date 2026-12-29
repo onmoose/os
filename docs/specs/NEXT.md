@@ -50,11 +50,11 @@ The app domain, the way private repos are reached and the build sandbox's securi
   - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
   - whether managed databases start by digest too. They start by tag today (`internal/lifecycle/services.go`), and the only thing that keeps a build away from those tags is that the brain takes the names out of the tar;
   - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
-  - the userns tier of a built app. On the hosted image, apps whose image sets no `USER`, or a `USER` of its own, ran in the strict sandbox, but nginx, which many static sites use, needs the caps tier. moose must choose the tier by itself. Also: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
+  - how the tier rule of a built app (`APP_HOSTING.md` # The pipeline) fits the code: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
   - whether the health wait probes the port of an app with no `HEALTHCHECK`;
   - a built app's scope, `manifest_id` and slug when two repos share a name;
   - the `moose.yml` schema: its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows;
-  - the deploys table, how many deploys and logs are kept, queue or refuse a second build, a build that a brain restart cuts off, the endpoints, the job kind and the audit action names;
+  - the deploys table, how many build logs are kept, where a waiting build is stored, a build that a brain restart cuts off, the endpoints, the job kind and the audit action names;
   - the takedown channel: a new control-plane to box channel, or off the box.
 
 Private repos and deploy on push also need the moose GitHub App and the token and webhook calls on the control plane. The box's signed requests (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) already prove which box asks.

@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-29 — App hosting: the sandbox tier, waiting builds, old versions and build memory (#688)
+
+**Previously:** the tier of a built app, and what a second build does while one runs, were open. A build had a hard limit of 2 GB of memory, or half the box's if that was less, and 5 GB of cache.
+**Now:** (1) moose picks the tier from the built image: a `USER` that is not root gets the strict sandbox, anything else gets the caps tier. The user is not asked. (2) A publish that arrives during a build waits, and only the newest waiting one of an app is built. (3) One old version is kept. (4) A build has a soft memory limit of half the box's RAM, a hard one 1 GB above it, and 4 GB of swap, and 10 GB of disk for its cache.
+**Why:** (1) nginx, which many static sites use, does not start in the strict sandbox, and a non-technical user cannot judge the question. Some store apps run in the caps tier already. Trying strict first was turned down: a failed first start can leave half-written data. The cost is that some apps get the caps tier without needing it. (2) The last click is what the user wants to see. (3) Disk space on a small box. (4) On the hosted image a hard limit of 2 GB killed normal Next.js and static site builds, also with swap (`docs/dev/spikes/build-sandbox.md`).
+**Affected docs:** `APP_HOSTING.md`, `NEXT.md` # App hosting from a repo.
+
 ## 2026-12-28 — App hosting: one build path, every built app on its own domain, no VM per build (#688)
 
 **Previously:** the order of the first slices was open, with a static folder that needs no build as one option. An Only me app could start on the box's own domain, and only Public waited for the app domain. **Publish** was in Files. The spec said control-plane images are pinned by digest today.
