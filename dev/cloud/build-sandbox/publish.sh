@@ -209,6 +209,8 @@ expect "nor in the brain's log" 0 "$(docker logs moose-brain 2>&1 | grep -c "$KE
 expect "it has a database" 1 "$(databases)"
 api DELETE "/apps/$NOTES" >/dev/null
 for _ in $(seq 60); do [ "$(code "$(api GET "/apps/$NOTES")")" = 404 ] && break; sleep 1; done
+# The brain drops it after the app is gone from the API.
+for _ in $(seq 60); do [ "$(databases)" = 0 ] && break; sleep 1; done
 expect "uninstall removes the database" 0 "$(databases)"
 
 # --- Nothing is left behind.
