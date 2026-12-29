@@ -197,7 +197,7 @@ Tests set it to the box's own domain, where the cert and the login already work.
 
 ## Import a project: the second slice
 
-> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29), not built. It is for people whose code came from a tool such as Lovable or ChatGPT, or from an agent on the box. They do not know what a Dockerfile is, and most of their projects have none.
+> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29). Partly built: data that would be lost, and `moose.yml` with its databases and settings in the brain (the app page does not show them yet). The rules, the `Dockerfile` moose writes and the repo URL are not built. It is for people whose code came from a tool such as Lovable or ChatGPT, or from an agent on the box. They do not know what a Dockerfile is, and most of their projects have none.
 
 The user pastes the URL of a public repo, or picks a folder. moose reads the project, works out how to run it, and publishes it. It asks only for what it cannot find.
 
@@ -304,7 +304,8 @@ On 2026-12-29 the draft rules ran on 38 public repos. This shows that a project 
 ### How it is tested
 
 - Go tests for each rule, on small made-up projects, and for hostile ones: huge files, links out of the project, broken JSON and YAML.
-- `CI / Build sandbox` publishes real projects at a fixed commit through the API: a Lovable site, a v0 Next.js app, a Flask app, and one that needs Postgres. It checks that they answer, that the data is kept over a second publish, and that a secret setting is not in the image.
+- **Built:** `CI / Build sandbox` publishes a small app with a `moose.yml`: a picked address, a missing setting asked for before the build, a publish once it is set, the database and the `data` path kept over a second publish, the secret in neither the image's history nor a log, and the database gone after uninstall.
+- Still to add: it publishes real projects at a fixed commit through the API: a Lovable site, a v0 Next.js app, a Flask app, and one that needs Postgres. It checks that they answer, that the data is kept over a second publish, and that a secret setting is not in the image.
 
 ## The build sandbox
 

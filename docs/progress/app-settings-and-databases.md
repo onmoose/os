@@ -1,8 +1,8 @@
 # Settings and databases for a built app
 
-- **Status:** in progress
+- **Status:** done
 - **Date:** 2026-12-29
-- **Specs touched:** `docs/specs/APP_HOSTING.md`
+- **Specs touched:** `docs/specs/APP_HOSTING.md`, `docs/specs/BRAIN_UI_PROTOCOL.md`, `docs/specs/DECISIONS.md`
 
 Follows [keep-app-data.md](keep-app-data.md), and is the second step of [import-project-design.md](import-project-design.md) (#688). A built app could not have a database or a setting. This adds both, with an optional `moose.yml` in the project.
 
@@ -17,3 +17,23 @@ Follows [keep-app-data.md](keep-app-data.md), and is the second step of [import-
 - **Build values** (`internal/builder/values.go`, `internal/lifecycle/buildvalues.go`): build arguments and BuildKit secrets go through the Docker CLI's environment into the builder, with stand-ins for what moose made. Seen in real builds with the pinned BuildKit image on a laptop: BuildKit writes `ARG` values into its step names, the history keeps them and not a mounted secret, a changed secret is served from the cache without `--no-cache`, and a value with several lines arrives as it is.
 - **A missing setting stops the publish before the build,** in the state `needs_input`. The deploy and the settings route both say what is missing, so the app page or a step before the first publish can ask.
 - **The address can be picked** before the app exists: `GET /api/v1/apps/address` checks a name, and `from-folder` takes a `slug`, checked again where the row is made. A store app's id and preferred slugs are kept off. The catalog listing does not send preferred slugs today, so on a real box only the ids are kept off until the catalog service adds `preferred_slugs` (a change in `onmoose/store`). The box already reads the field.
+- **CI:** the `publish` case of `CI / Build sandbox` has an app with a `moose.yml` for this. The app itself was run on a laptop against a Postgres container. The case has not run on the hosted image yet.
+
+## How it maps to the specs
+
+`APP_HOSTING.md` # The contract, # Import a project: the second slice (Databases, Settings, The dashboard, Data that would be lost), and # The dashboard in the first slice.
+
+## Known gaps & deviations
+
+- The app page has no settings, no list of what is missing and no address field. The routes are there.
+- A publish that needs a setting leaves a new app in the state `failed`.
+- The catalog listing does not send `preferred_slugs`, so on a real box only a store app's id is kept off.
+- A secret reaches a project's own `Dockerfile` only with an `ARG` line or a secret mount of its name.
+- A build step that prints a secret shorter than 6 characters, or one it changed, puts it in the log.
+- Nobody has tried this with a Valkey app on a real build.
+
+## What's next
+
+1. The app page: the address step, the missing settings and the Settings section.
+2. The `Dockerfile` moose writes, and the rules that find databases and settings.
+3. The repo URL.

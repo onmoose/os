@@ -50,6 +50,7 @@ The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `AP
 - **The release that ships app hosting must require a host-agent that pins the control-plane images** (`minimum_host_agent`), or an older box could build apps while Caddy still starts by tag. The move of an older box must be tested.
 - **The limits that are decided but not in the first slice:** bandwidth and connection caps, a cap on builds per hour, and the record of where a build connected.
 - **The takedown channel** for public apps: a new control-plane to box channel, or off the box.
+- **Store apps' preferred slugs.** A user's app must not take the address a store app would get. The catalog listing does not send `preferred_slugs`, so a box only keeps off the ids until the catalog service adds the field (`onmoose/store`). The box already reads it.
 
 **Before the slice that needs it:**
 

@@ -17,7 +17,7 @@ wait_deploy() { # APP NUMBER -> its final JSON
     local d
     for _ in $(seq 1500); do
         d="$(body "$(api GET "/apps/$1/deploys")" | grep -oE "\{\"number\":$2,[^}]*\}")"
-        case "$(str "$d" state)" in live|failed|cancelled|replaced) echo "$d"; return ;; esac
+        case "$(str "$d" state)" in live|failed|cancelled|replaced|needs_input) echo "$d"; return ;; esac
         sleep 1
     done
     echo "$d"
@@ -150,6 +150,66 @@ expect "what would be lost" '"folders":["/app"]' "$(body "$(api GET "/apps/$KEEP
 api DELETE "/apps/$KEEP" >/dev/null
 for _ in $(seq 60); do [ "$(code "$(api GET "/apps/$KEEP")")" = 404 ] && break; sleep 1; done
 expect "its volumes left" "" "$(docker volume ls -q --filter "label=moose.instance_id=$KEEP")"
+
+# --- An app with a moose.yml: a database, its own name for the address, a secret
+# setting and a data path.
+mkdir -p "$P/notes"
+cat > "$P/notes/moose.yml" <<'YML'
+moose: 1
+services: {db: postgres}
+env: {NOTES_DB: "${MOOSE_SERVICE_DB_DSN}"}
+data: /app/files
+config: [{app_env: API_KEY, title: API key, secret: true}]
+YML
+cat > "$P/notes/serve.py" <<'PY'
+import hashlib,http.server,os,subprocess
+def sql(q): return subprocess.run(["psql",os.environ["NOTES_DB"],"-Atc",q],capture_output=True,text=True).stdout.strip()
+sql("create table if not exists notes (id serial)")
+f="/app/files/n"
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        if s.path=="/add": sql("insert into notes default values"); open(f,"a").write("x")
+        key=hashlib.sha256(os.environ["API_KEY"].encode()).hexdigest()
+        b=f"rows={sql('select count(*) from notes')} file={open(f).read() if os.path.exists(f) else ''} key={'ok' if key==open('/app/keyhash').read().strip() else 'other'} uid={os.getuid()}".encode()
+        s.send_response(200); s.end_headers(); s.wfile.write(b)
+http.server.HTTPServer(("0.0.0.0",8000),H).serve_forever()
+PY
+cat > "$P/notes/Dockerfile" <<'DOCKER'
+FROM python:3.13-alpine
+RUN apk add --no-cache postgresql-client
+WORKDIR /app
+COPY serve.py .
+RUN --mount=type=secret,id=API_KEY,env=API_KEY printf %s "$API_KEY" | sha256sum | cut -d' ' -f1 > keyhash && echo "build saw $API_KEY"
+USER 1000
+EXPOSE 8000
+CMD ["python","serve.py"]
+DOCKER
+chown -R "$IDS" "$P/notes"
+databases() { docker exec moose-svc-postgres-18 psql -U postgres -Atc "select count(*) from pg_database where datname like 'built%'" 2>&1; }
+NOTES="$(str "$(body "$(api POST /apps/from-folder '{"folder":"Projects/notes","slug":"my-notes"}')")" id)"
+expect "an app at the address the owner picked" my-notes "$(str "$(body "$(api GET "/apps/$NOTES")")" slug)"
+D="$(wait_deploy "$NOTES" 1)"
+expect "it asks for the setting before it builds" needs_input "$(str "$D" state)"
+expect "which one" yes "$(grep -q '"missing":\[{"name":"API_KEY"' <<<"$D" && echo yes || echo "$D")"
+KEY="sk-sandbox-$RANDOM$RANDOM-secret"
+R="$(api PUT "/apps/$NOTES/settings" "{\"set\":[{\"name\":\"API_KEY\",\"value\":\"$KEY\",\"secret\":true}]}")"
+expect "the setting is taken" 200 "$(code "$R")"
+expect "and not sent back" 0 "$(grep -c "$KEY" <<<"$R$(api GET "/apps/$NOTES/settings")")"
+D="$(again "$NOTES" 2)"
+expect "published with it" live "$(str "$D" state)"
+[ "$(str "$D" state)" = live ] || { say "deploy: $D"; tail -30 "/var/lib/moose/state/builds/$NOTES/2.log" | cut -c1-300 | sed 's/^/SANDBOX:   | /'; }
+expect "database, data path and secret" "rows=1 file=x key=ok uid=1000" "$(body "$(page my-notes /add)")"
+expect "publish it again" live "$(str "$(again "$NOTES" 3)" state)"
+expect "the database and the data path were kept" "rows=1 file=x key=ok uid=1000" "$(body "$(page my-notes)")"
+IMG="$(docker inspect -f '{{.Config.Image}}' "$(docker ps -q --filter "label=moose.instance_id=$NOTES")")"
+expect "the secret is not in the image's history or config" 0 "$( { docker history --no-trunc --format '{{.CreatedBy}}' "$IMG"; docker image inspect "$IMG"; } | grep -c "$KEY")"
+expect "the step that printed it ran" yes "$(grep -qF 'build saw ***' "/var/lib/moose/state/builds/$NOTES/2.log" && echo yes)"
+expect "the secret is not in a build log" 0 "$(cat /var/lib/moose/state/builds/$NOTES/*.log | grep -c "$KEY")"
+expect "nor in the brain's log" 0 "$(docker logs moose-brain 2>&1 | grep -c "$KEY")"
+expect "it has a database" 1 "$(databases)"
+api DELETE "/apps/$NOTES" >/dev/null
+for _ in $(seq 60); do [ "$(code "$(api GET "/apps/$NOTES")")" = 404 ] && break; sleep 1; done
+expect "uninstall removes the database" 0 "$(databases)"
 
 # --- Nothing is left behind.
 expect "builders left" "" "$(docker ps -aq --filter label=moose.build)"

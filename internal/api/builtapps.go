@@ -69,7 +69,8 @@ type BuiltAppDTO struct {
 	Folder string `json:"folder"`
 	// Port is the owner's answer when moose could not tell it, 0 for none.
 	Port int `json:"port"`
-	// Deploys are the newest first, at most 5 and the running one.
+	// Deploys are the newest first: the last 5, the running one and the one
+	// before it.
 	Deploys []DeployDTO `json:"deploys"`
 }
 
