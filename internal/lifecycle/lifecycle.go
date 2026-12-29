@@ -2782,7 +2782,7 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 		"networks": networks,
 	}
 	if len(iso.kept) > 0 {
-		if err := m.addKeptVolumes(id, override, services[man.MainService].(map[string]any), iso.kept); err != nil {
+		if err := m.addKeptVolumes(id, override, services[man.MainService].(map[string]any), iso); err != nil {
 			return err
 		}
 	}

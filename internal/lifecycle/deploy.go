@@ -825,7 +825,11 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	if err := m.builder.Tag(ctx, image.Digest, image.Image); err != nil {
 		return generation{}, mooseFault(err)
 	}
-	kept, err := keptPaths(app.Volumes, cfg.Volumes)
+	data, err := dataPaths(src.Data)
+	if err != nil {
+		return generation{}, err
+	}
+	kept, err := keptPaths(app.Volumes, append(data, cfg.Volumes...))
 	if err != nil {
 		return generation{}, err
 	}

@@ -118,3 +118,41 @@ func TestProjectFilesAreNotTrusted(t *testing.T) {
 		t.Errorf("deploy = %+v", d)
 	}
 }
+
+func TestDataPaths(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("moose.yml", "moose: 1\ndata: [/app/data, /moose/data/x]\n")
+	inst, d := e.first("user 1000 vol=/store")
+	if d.State != store.DeployLive {
+		t.Fatalf("deploy = %+v", d)
+	}
+	app, err := e.store.GetBuiltApp(inst.ID)
+	if err != nil || strings.Join(app.Volumes, " ") != "/app/data /store" {
+		t.Fatalf("kept = %q, %v", app.Volumes, err)
+	}
+	// The empty folder is the app's user's from the start.
+	dir := filepath.Join(e.m.instanceDir(inst.ID), keptDir, keptName("/app/data"))
+	e.mu.Lock()
+	own := e.chowned[dir]
+	e.mu.Unlock()
+	if want := "1001000:1000000"; own != want {
+		t.Errorf("owner of the data folder = %q, want %q", own, want)
+	}
+	if !strings.Contains(e.file(inst.ID, "compose.override.yml"), ":/app/data") {
+		t.Error("the path is not mounted")
+	}
+	// A publish without the line keeps the folder.
+	e.put("moose.yml", "moose: 1\n")
+	if _, d := e.again(inst.ID, "user 1000", 0); d.State != store.DeployLive {
+		t.Fatalf("second = %+v", d)
+	}
+	if !strings.Contains(e.file(inst.ID, "compose.override.yml"), ":/app/data") {
+		t.Error("the path is forgotten")
+	}
+
+	e.put("moose.yml", "moose: 1\ndata: /tmp/x\n")
+	_, d = e.again(inst.ID, "ok", 0)
+	if d.State != store.DeployFailed || d.FailedKind != DeployFailedProject || !strings.Contains(d.Message, "/tmp/x") {
+		t.Errorf("third = %+v", d)
+	}
+}

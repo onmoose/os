@@ -266,14 +266,15 @@ Only the app's data folder and the folders below are kept from one version to th
 - **The folder is mounted as a named volume bound to it,** written in the brain's override. A plain bind would hide the image's files and leave the folder with the wrong owner. With the volume, Docker copies the image's files and owners into the folder while it is empty.
 - **moose remembers the paths** (`built_apps.volumes`). A later image with no `VOLUME` line still gets the folder. A path is added only when its version is good. Going back by hand forgets the paths that the undone version added, together with their files.
 - **The copy of the data has them,** so a version that fails and going back both restore them. A version with another `USER` gets these folders with the data folder. Uninstall removes the folders and the volumes.
+- **Each path in `data:` of `moose.yml` is kept the same way.** A path the image does not have is given to the app's user while it is empty, so the app can write there. For a path the image has, Docker sets the image's own owner and files.
 - **Not every path counts.** `/`, `/moose/data`, and `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/var/run` and `/var/tmp` are left out. A publish fails with a plain message when a path holds `:`, `$` or a control character, or when the app has more than 10.
 - **A `VOLUME` that holds the app's code keeps the first version's code,** as in plain Docker. moose cannot tell code from data there: some apps have their data in their `WORKDIR`.
 - **moose looks at what the running app changed outside them** (`docker diff`), and returns the folders that look like data: `GET /api/v1/apps/{id}/at-risk`, at most 5. The app page warns about them above the publish row. It leaves out system places (except inside the image's `WORKDIR`), caches, logs and other temporary files. It is a guess. It misses data in those places, and it can name a folder that an app only fills for itself.
 
 **Not built yet:**
 
-- A compose file's folders count the same, when moose reads one. This waits for `moose.yml` and the rules that read a project.
-- So does each path in `data:`, and SQLite with no path of its own, which is put in the data folder when the project reads its path from `DATABASE_URL`.
+- A compose file's folders count the same, when moose reads one. This waits for the rules that read a project.
+- SQLite with no path of its own, which is put in the data folder when the project reads its path from `DATABASE_URL`.
 
 ### The dashboard
 

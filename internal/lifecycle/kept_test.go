@@ -78,8 +78,8 @@ func TestKeptVolumes(t *testing.T) {
 		t.Errorf("the folder: %v", err)
 	}
 	e.mu.Lock()
-	if owner, ok := e.chowned[dir]; ok {
-		t.Errorf("the folder was chowned to %s; Docker sets its owner", owner)
+	if owner := e.chowned[dir]; owner != "1000000:1000000" {
+		t.Errorf("an empty folder was given to %q, not to the app's user", owner)
 	}
 	e.mu.Unlock()
 	man, err := e.m.loadInstanceManifest(id)

@@ -11,3 +11,4 @@ Follows [keep-app-data.md](keep-app-data.md), and is the second step of [import-
 - **`moose.yml`** has a type and a strict parser of its own (`internal/manifest/project.go`), and `moose manifest lint` checks it.
 - **The generated app follows the file:** its name, port, Dockerfile, build folder, `env` and `secrets`. The port order is `moose.yml`, then the one `EXPOSE`, then the port the user typed.
 - **The project's files are read through an `os.Root`,** as plain files of at most 1 MB, and never through a link. A symlinked Dockerfile is now refused.
+- **Each `data` path is kept** as a `VOLUME` is. An empty kept folder is given to the app's user, so an app can write to a path its image does not have. Tried with containers on a laptop: Docker keeps that owner when the image lacks the path, and takes the image's owner when it has it, also when the image folder is empty.

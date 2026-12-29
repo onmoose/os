@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path"
@@ -18,6 +20,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/onmoose/os/internal/builder"
+	"github.com/onmoose/os/internal/manifest"
 )
 
 // keptDir holds one folder per VOLUME path, in the instance dir. Not under
@@ -32,8 +37,24 @@ const atRiskTimeout = 10 * time.Second
 // maxKept is the most VOLUME paths one app can have.
 const maxKept = 10
 
-// keptPaths is the paths the app kept before and the ones the new image names.
-// They come from the image, which is not trusted.
+// dataPaths is what `data` in moose.yml adds to the kept paths. The data folder
+// is kept already.
+func dataPaths(data []string) ([]string, error) {
+	var out []string
+	for _, p := range data {
+		if p == manifest.BuiltDataDir || strings.HasPrefix(p, manifest.BuiltDataDir+"/") {
+			continue
+		}
+		if !builder.Keepable(p) {
+			return nil, projectFailure(manifest.ProjectFile + ": `data`: moose cannot keep " + strconv.Quote(p) + ", because the system fills it again at each start")
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// keptPaths is the paths the app kept before and the ones the new version
+// names, in its image and in moose.yml. They are not trusted.
 func keptPaths(before, image []string) ([]string, error) {
 	all := append(slices.Clone(before), image...)
 	slices.Sort(all)
@@ -64,11 +85,27 @@ func keptName(p string) string {
 	return words + "-" + hex.EncodeToString(sum[:16])
 }
 
+// emptyDir reports whether dir has nothing in it.
+func emptyDir(dir string) (bool, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	if errors.Is(err, io.EOF) {
+		return true, nil
+	}
+	return false, err
+}
+
 // addKeptVolumes mounts a folder of the instance at each path, on service. It
 // is a named volume bound to that folder and not a plain bind, so that Docker
 // copies the image's files and their owners into it while it is empty. moose
-// makes the folder and leaves its owner to Docker.
-func (m *Manager) addKeptVolumes(id string, override, service map[string]any, paths []string) error {
+// makes the folder and gives an empty one to the app's user: Docker replaces
+// that with the image's owner when the image has the path, and leaves it when
+// the image does not, as for a `data` path the app makes itself.
+func (m *Manager) addKeptVolumes(id string, override, service map[string]any, iso isolation) error {
 	root, err := filepath.Abs(filepath.Join(m.instanceDir(id), keptDir))
 	if err != nil {
 		return err
@@ -78,11 +115,22 @@ func (m *Manager) addKeptVolumes(id string, override, service map[string]any, pa
 		mounts = have
 	}
 	volumes := map[string]any{}
-	for _, p := range paths {
+	own, err := iso.builtOwner()
+	if err != nil {
+		return err
+	}
+	for _, p := range iso.kept {
 		name := keptName(p)
 		dir := filepath.Join(root, name)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("create a kept folder: %w", err)
+		}
+		empty, err := emptyDir(dir)
+		if err == nil && empty {
+			err = m.chown(dir, own.uid, own.gid)
+		}
+		if err != nil {
+			return fmt.Errorf("give a kept folder to the app's user: %w", err)
 		}
 		key := "kept-" + name
 		mounts = append(mounts, key+":"+p)

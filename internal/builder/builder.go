@@ -326,7 +326,7 @@ func parseConfig(raw []byte) (Config, error) {
 	}
 	slices.Sort(cfg.Ports)
 	for v := range c.Volumes {
-		if p := path.Clean(v); keepable(p) {
+		if p := path.Clean(v); Keepable(p) {
 			cfg.Volumes = append(cfg.Volumes, p)
 		}
 	}
@@ -343,7 +343,8 @@ func parseConfig(raw []byte) (Config, error) {
 // folder, and what the system fills again at each start.
 var notKept = []string{"/moose/data", "/proc", "/sys", "/dev", "/run", "/tmp", "/var/run", "/var/tmp"}
 
-func keepable(p string) bool {
+// Keepable reports whether moose can keep the folder p of an app on its own.
+func Keepable(p string) bool {
 	return path.IsAbs(p) && p != "/" &&
 		!slices.ContainsFunc(notKept, func(d string) bool { return p == d || strings.HasPrefix(p, d+"/") })
 }
