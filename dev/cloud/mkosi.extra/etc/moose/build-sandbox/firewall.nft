@@ -2,7 +2,7 @@
 # What a build may reach (docs/specs/APP_HOSTING.md # The network): DNS, HTTP(S),
 # SSH and git. No private address, no port 25, no IPv6, nothing on the box itself.
 # The brain gives the builder's network the bridge name br-moose-build
-# (internal/lifecycle), so the rules are in place before the bridge is.
+# (internal/builder), so the rules are in place before the bridge is.
 #
 # The add and delete make a second load safe, as in metadata-firewall.nft.
 add table inet moose_build

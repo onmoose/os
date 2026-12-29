@@ -90,6 +90,15 @@ for _ in $(seq 60); do [ "$(code "$(api GET /me)")" = 200 ] && break; sleep 1; d
 expect "a publish the restart cut off" live "$(str "$(wait_deploy "$TRIP" 5)" state)"
 expect "the version it made" "five visits=2 uid=1000" "$(body "$(page trip)")"
 
+# --- Going back by hand, over a change of the image's user.
+site six
+expect "a version that runs as root again" live "$(str "$(again "$TRIP" 6)" state)"
+expect "it writes to the data" "six visits=3 uid=0" "$(body "$(page trip /add)")"
+expect "going back is accepted" 2 "$(code "$(api POST "/apps/$TRIP/rollback" '{}')" | cut -c1)"
+for _ in $(seq 180); do [ "$(version_of "$TRIP")" = 5 ] && [ "$(str "$(body "$(api GET "/apps/$TRIP")")" state)" = running ] && break; sleep 1; done
+expect "the version from before, with its data" "five visits=2 uid=1000" "$(body "$(page trip)")"
+expect "its user can write the data again" "five visits=3 uid=1000" "$(body "$(page trip /add)")"
+
 # --- A build that attacks, through the real path.
 mkdir -p "$P/evil"; cp "$HERE/evil.py" "$P/evil/p.py"
 printf 'FROM python:3.13-alpine\nCOPY p.py /p.py\nRUN python /p.py\nEXPOSE 1\n' > "$P/evil/Dockerfile"; chown -R "$IDS" "$P/evil"
