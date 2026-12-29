@@ -296,3 +296,15 @@ func TestLintArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestLintProjectFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "moose.yml")
+	for content, ok := range map[string]bool{"moose: 1\nport: 3000\n": true, "moose: 1\nnope: 1\n": false} {
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := lint(p, lintOptions{}); (err == nil) != ok {
+			t.Errorf("lint %q = %v", content, err)
+		}
+	}
+}

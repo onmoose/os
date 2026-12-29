@@ -61,7 +61,13 @@ config:                    # values only the user knows, as in APP_MANIFEST.md #
     secret: true
 ```
 
-`dockerfile` and `context` are two fields, because a repo with several parts often keeps its Dockerfile in one folder and builds from the root. `access.public_paths` comes with Public, and `mount_source` with hot reload.
+`dockerfile` and `context` are two fields, because a repo with several parts often keeps its Dockerfile in one folder and builds from the root. `access.public_paths` comes with Public, and `mount_source` with hot reload. Both are refused until then.
+
+**The file is read strictly,** because the project is not trusted. A key moose does not know, a YAML alias, a second document or a file over 1 MB is a failed publish with a plain message. moose reads `moose.yml` and the Dockerfile only as regular files inside the copy of the project, never through a link.
+
+- A **database** names only its engine: at most one of `postgres`, `mysql` and `mariadb`, and one `redis`. moose makes postgres 18, mysql 8.4, mariadb 11.4 and redis on Valkey, and an app keeps the version its database was made with.
+- An **`env`** value can name `${MOOSE_APP_URL}`, `${MOOSE_DATA_DIR}`, `${MOOSE_INSTANCE_ID}`, and the variables of the app's own `secrets` and `services`. Any other `${...}` fails the publish. A `$` on its own is plain text. A name that starts with `MOOSE_`, or a system name such as `PATH` or `HOSTNAME`, cannot be set.
+- A **`config`** entry needs a value unless it has a `default` or says `required: false`. Its name is in capital letters. There is one kind for now, plain text.
 
 Rules:
 
