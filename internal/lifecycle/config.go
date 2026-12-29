@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/onmoose/os/internal/manifest"
 	"github.com/onmoose/os/internal/store"
@@ -80,7 +81,8 @@ func (m *Manager) configEnvByService(id string, man *manifest.Manifest) (map[str
 		if byService[svc] == nil {
 			byService[svc] = map[string]string{}
 		}
-		byService[svc][f.AppEnv] = val
+		// Compose fills in "$x" in the override, and "$$" is a plain "$".
+		byService[svc][f.AppEnv] = strings.ReplaceAll(val, "$", "$$")
 	}
 	return byService, nil
 }
