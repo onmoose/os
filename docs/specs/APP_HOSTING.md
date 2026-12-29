@@ -164,7 +164,7 @@ Three things differ from a store app:
 - **One door.** The **Custom app** link at the bottom of Settings → Installed apps stays the only link. On a hosted box with app hosting on, it first asks what to add: a folder, or a compose file as today. A repo becomes a third choice later.
 - **Picking a folder is the whole form.** The folder chooser opens, and the choice makes the app, opens its page and starts the build.
 - **The app page has everything else,** at `/settings/apps/<id>` like any app. While a deploy runs it shows the step, the live log and **Cancel**. After that it shows the folder, the version and when it was published, **Publish again**, the last build's log, the rollback button that exists, and Uninstall. After a failure it also shows the plain message and **Copy a prompt for your agent**. There is no Public switch yet.
-- **No automatic publish for a folder.** Changed files go live only when the user presses **Publish again**, so half-finished work never does. An automatic update switch comes with repos, where a new commit is a clear signal (# Deploys, deploy on push).
+- **No automatic publish in this slice.** Changed files go live when the user presses **Publish again**. A switch for it can come later (# Later).
 
 The messages have a kind each: no `Dockerfile`, the folder is too big, not enough disk space, a build step failed, out of memory, out of time, moose does not know the port, the app does not answer on its port, the app stopped right after it started, and the build was cut off.
 
@@ -315,6 +315,7 @@ The author docs land with the steps they describe. Before launch we attack the b
 
 ## Later
 
+- Automatic publish for a folder: a switch on the app page, off by default. host-agent sees that files changed, waits until nothing has changed for a few minutes, and the brain starts a normal deploy. Nothing in the first slice has to change for it.
 - Branch previews (`pr-12.<app>...`), Only me by default.
 - Custom domains for a hosted app.
 - More than one container per app.
