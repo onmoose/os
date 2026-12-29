@@ -24,7 +24,7 @@ concurrency:
 env:
   # The image artifact is kept for 3 days. When it is gone, run "CI / Cloud
   # image" with publish=false and put that run's id here.
-  IMAGE_RUN: ${{ inputs.image_run || '52612985596' }}
+  IMAGE_RUN: ${{ inputs.image_run || '52620434435' }}
 jobs:
   sandbox:
     name: ${{ matrix.case }}
