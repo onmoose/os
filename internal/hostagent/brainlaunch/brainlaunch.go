@@ -175,6 +175,10 @@ type Config struct {
 	// lane points it at an inert address and seeds the store from a staged
 	// snapshot file instead (CatalogFile).
 	CatalogURL string
+	// AppDomain sets the app domain (#727), passed as MOOSE_APP_DOMAIN. Empty
+	// on a real box: the brain has the domain itself, and without one app
+	// hosting is off. The test lanes set it.
+	AppDomain string
 	// CatalogCacheDir is where the brain caches proxied catalog icons and
 	// screenshots, passed as MOOSE_CATALOG_CACHE_DIR. It must live under DataDir
 	// (the default does) so it rides the brain's DataDir bind mount. The catalog
@@ -622,6 +626,9 @@ func runSpec(cfg Config) RunSpec {
 	// the air-gapped lanes seed from. Each is emitted only when set so an unset
 	// value leaves the brain on its own default rather than pointing it at an
 	// empty "".
+	if cfg.AppDomain != "" {
+		env = append(env, EnvVar{Key: "MOOSE_APP_DOMAIN", Value: cfg.AppDomain})
+	}
 	if cfg.CatalogURL != "" {
 		env = append(env, EnvVar{Key: "MOOSE_CATALOG_URL", Value: cfg.CatalogURL})
 	}

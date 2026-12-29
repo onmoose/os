@@ -562,7 +562,14 @@ func (m *Manager) endDeploy(d store.Deploy, err error) {
 		}
 	}
 	m.deployChanged(d)
+	if m.deployEnded != nil && gerr == nil {
+		m.deployEnded(d, inst)
+	}
 }
+
+// OnDeployEnd sets who is told how each deploy ended: the audit log. Call it
+// before RunDeploys.
+func (m *Manager) OnDeployEnd(f func(store.Deploy, store.Instance)) { m.deployEnded = f }
 
 // firstFailed marks an app that never had a working version as failed, unless
 // another publish of it is on its way. number is the one that ends now.

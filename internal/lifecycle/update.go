@@ -195,7 +195,7 @@ func (m *Manager) Update(ctx context.Context, id string, progress func(step stri
 	if inst.State != "running" {
 		return ErrUpdateNotRunning
 	}
-	if inst.Version == manifest.CustomVersion {
+	if inst.Version == manifest.CustomVersion || inst.Built() {
 		return ErrNoUpdate
 	}
 

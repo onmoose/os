@@ -67,7 +67,7 @@ func (m *Manager) FitBox(ctx context.Context) (fit.Box, bool) {
 // has not synced), the box runs another version, or the catalog record sends
 // no memory figure or one that does not parse. ok is false when neither can be read; that is logged.
 func (m *Manager) runningRecommended(inst store.Instance) (manifest.Recommended, bool) {
-	if m.catalogDetail != nil && inst.Version != manifest.CustomVersion {
+	if m.catalogDetail != nil && inst.Version != manifest.CustomVersion && !inst.Built() {
 		d, err := m.catalogDetail(inst.ManifestID)
 		switch {
 		case err == nil:

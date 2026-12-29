@@ -33,6 +33,7 @@ import (
 	"github.com/onmoose/os/internal/applog"
 	"github.com/onmoose/os/internal/audit"
 	"github.com/onmoose/os/internal/auth"
+	"github.com/onmoose/os/internal/builder"
 	"github.com/onmoose/os/internal/caddy"
 	"github.com/onmoose/os/internal/catalog"
 	"github.com/onmoose/os/internal/events"
@@ -259,6 +260,30 @@ func main() {
 	if cfg.controlPlaneDir != "" && strings.HasPrefix(cfg.caddyAdmin, "unix://") {
 		cd.EnableProbeServer(lifecycle.CaddyProbeListen)
 		probeSocket = lifecycle.CaddyProbeSocket(cfg.controlPlaneDir)
+	}
+
+	// Building and hosting the owner's own apps (#727). Off while the app domain
+	// is not bought: profile.AppDomain is empty, and only tests and the dev loop
+	// set MOOSE_APP_DOMAIN. Before Reconcile, which builds the routes.
+	appDomain := profile.AppDomain
+	if v := os.Getenv("MOOSE_APP_DOMAIN"); v != "" {
+		appDomain = v
+	}
+	if appDomain != "" {
+		filesDir, err := filepath.Abs(filepath.Join(cfg.stateDir, "builder"))
+		if err != nil {
+			fatal("resolve the builder's dir", "err", err)
+		}
+		var answers lifecycle.AnswerFunc
+		if probeSocket != "" {
+			answers = func(ctx context.Context, instanceID, host, upstream string) (bool, error) {
+				return cd.AskApp(ctx, probeSocket, instanceID, host, upstream)
+			}
+		}
+		life.EnableBuilds(appDomain, builder.New(filesDir), host, answers)
+		if life.BuildsOn() {
+			slog.Info("app hosting is on")
+		}
 	}
 
 	// The TLS policy and the dashboard route, which the brain writes at
@@ -534,6 +559,11 @@ func main() {
 	}
 	dcancel()
 	restorer.armed.Store(true)
+
+	// Publishes go on now: the startup reconcile put back what a restart cut
+	// off, and Caddy has its config.
+	life.OnDeployEnd(srv.RecordDeploy)
+	go life.RunDeploys(pollCtx)
 
 	if err := httpSrv.Serve(ln); err != nil {
 		fatal("http server", "err", err)

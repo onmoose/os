@@ -76,7 +76,7 @@ func (m *Manager) checkUpdatesOnce(ctx context.Context) {
 	for _, inst := range insts {
 		// A Door-2 app has no catalog entry and never updates. An app being
 		// installed, updated or removed is left for the next check.
-		if inst.Version == manifest.CustomVersion {
+		if inst.Version == manifest.CustomVersion || inst.Built() {
 			continue
 		}
 		switch inst.State {

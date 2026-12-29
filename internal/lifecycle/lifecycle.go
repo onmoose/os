@@ -307,6 +307,8 @@ type Manager struct {
 	buildHost BuildHost
 	answers   AnswerFunc
 	deploys   deployQueue
+	// deployEnded is told how each deploy ended (OnDeployEnd).
+	deployEnded func(store.Deploy, store.Instance)
 
 	// heavy is the global limit on installs and updates running at once
 	// (APP_LIFECYCLE.md # concurrency): each takes a slot for its whole run.

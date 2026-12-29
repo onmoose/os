@@ -346,7 +346,7 @@ func (n *Nightly) work(nightKey string) ([]store.Instance, error) {
 	var out []store.Instance
 	for _, i := range insts {
 		switch {
-		case i.State != "running", i.Version == manifest.CustomVersion, i.AutoUpdateOff:
+		case i.State != "running", i.Version == manifest.CustomVersion, i.Built(), i.AutoUpdateOff:
 		case i.Update.Status != store.UpdateAvailable || i.Update.Version == "":
 		case i.UpdateTry.Version == i.Update.Version && i.UpdateTry.Night == nightKey:
 		case i.UpdatePaused():

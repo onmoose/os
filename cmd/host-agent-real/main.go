@@ -303,6 +303,7 @@ func brainLaunchConfig(sockPath string) brainlaunch.Config {
 		// store from a staged snapshot file instead (brainlaunch.Config.CatalogFile).
 		// The snapshot is never cached on disk — only icons and screenshots are.
 		CatalogURL:        env("MOOSE_CATALOG_URL", ""),
+		AppDomain:         env("MOOSE_APP_DOMAIN", ""), // tests only (#727)
 		CatalogCacheDir:   env("MOOSE_CATALOG_CACHE_DIR", filepath.Join(dataDir, "catalog-cache")),
 		CatalogFile:       env("MOOSE_CATALOG_FILE", ""),
 		OfflineInstall:    envBool("MOOSE_OFFLINE_INSTALL"),

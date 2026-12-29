@@ -245,6 +245,8 @@ func (s *Server) updateApp(ctx context.Context, in *struct {
 		return huma.Error409Conflict(reason)
 	}
 	switch {
+	case inst.Built():
+		return nil, refuse("You build this app yourself, so moose has no newer version of it. Publish it again instead.")
 	case inst.Version == manifest.CustomVersion:
 		return nil, refuse("This app was added by hand, so moose has no newer version of it.")
 	case inst.State != "running":

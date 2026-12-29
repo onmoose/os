@@ -1,0 +1,217 @@
+package api
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/onmoose/os/internal/audit"
+	"github.com/onmoose/os/internal/auth"
+	"github.com/onmoose/os/internal/builder"
+	"github.com/onmoose/os/internal/profile"
+	"github.com/onmoose/os/internal/protocol"
+	"github.com/onmoose/os/internal/store"
+)
+
+// noBuilds never copies a folder: these tests are about the routes. lifecycle's
+// own tests build and publish.
+type noBuilds struct{ gate chan struct{} }
+
+func (n noBuilds) BuildCopy(context.Context, protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
+	<-n.gate
+	return protocol.BuildCopyResponse{}, io.EOF
+}
+func (noBuilds) BuildStart(context.Context, protocol.BuildStartRequest) (o protocol.BuildStartResponse, e error) {
+	return
+}
+func (noBuilds) BuildFinish(context.Context, protocol.BuildFinishRequest) (o protocol.BuildFinishResponse, e error) {
+	return
+}
+func (noBuilds) Build(context.Context, builder.Spec, io.Writer) (r builder.Result, e error) { return }
+func (noBuilds) Inspect(context.Context, string) (c builder.Config, e error)                { return }
+func (noBuilds) Tag(context.Context, string, string) error                                  { return nil }
+func (noBuilds) RemoveLeftovers(context.Context) error                                      { return nil }
+func (noBuilds) Logs(context.Context, string, int) (string, error)                          { return "", nil }
+
+func builtServer(t *testing.T, on bool) (*Server, context.Context, store.User) {
+	t.Helper()
+	s, _, _ := hostedExposureServer(t, "owner-1", store.ScopePersonal, "running")
+	if on {
+		n := noBuilds{gate: make(chan struct{})}
+		s.life.EnableBuilds("apps.test", n, n, nil)
+		t.Cleanup(func() { close(n.gate); time.Sleep(20 * time.Millisecond) })
+	}
+	u, err := s.store.GetUser("u_admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.streams = newStreamCap(maxStreamsPerSession)
+	return s, auth.WithIdentity(context.Background(), auth.Identity{User: u, Session: store.Session{Token: "t"}}), u
+}
+
+type folderIn = struct {
+	Body struct {
+		Folder string `json:"folder" doc:"Relative to your home, such as Projects/my-site"`
+	}
+}
+
+func makeApp(s *Server, ctx context.Context, folder string) (InstanceDTO, int) {
+	in := &folderIn{}
+	in.Body.Folder = folder
+	out, err := s.createAppFromFolder(ctx, in)
+	if err != nil {
+		return InstanceDTO{}, statusOf(err)
+	}
+	return out.Body, 200
+}
+
+func statusOf(err error) int {
+	if se, ok := err.(interface{ GetStatus() int }); ok {
+		return se.GetStatus()
+	}
+	return 0
+}
+
+type idIn = struct {
+	ID string `path:"id"`
+}
+
+func TestCreateAppFromFolder(t *testing.T) {
+	s, admin, _ := builtServer(t, true)
+	member := auth.WithIdentity(context.Background(), auth.Identity{User: store.User{ID: "m", Role: store.RoleMember}})
+	for _, c := range []struct {
+		ctx    context.Context
+		folder string
+		want   int
+	}{
+		{context.Background(), "Projects/site", 401},
+		{member, "Projects/site", 403},
+		{admin, "", 422},
+		{admin, "Projects", 422},
+		{admin, "../bob/x", 422},
+		{admin, "Projects/../../etc", 422},
+		{admin, ".ssh/x", 422},
+		{admin, "Secret/x", 422},
+		{admin, "Projects/site", 200},
+	} {
+		if _, got := makeApp(s, c.ctx, c.folder); got != c.want {
+			t.Errorf("folder %q = %d, want %d", c.folder, got, c.want)
+		}
+	}
+	dto, _ := makeApp(s, admin, "Projects/other")
+	if dto.State != "building" || !dto.Built || !dto.Unpublished || !dto.ExposureLocked || dto.URL != "https://other.cindy-fox.apps.test" {
+		t.Errorf("app = %+v", dto)
+	}
+	b, err := s.getBuiltApp(admin, &idIn{ID: dto.ID})
+	if err != nil || b.Body.Folder != "Projects/other" || len(b.Body.Deploys) != 1 || b.Body.Deploys[0].State != store.DeployCopying {
+		t.Errorf("built app = %+v, %v", b, err)
+	}
+}
+
+// With app hosting off, and for another person's app, there is nothing there.
+func TestBuiltAppsHidden(t *testing.T) {
+	s, admin, u := builtServer(t, false)
+	if _, got := makeApp(s, admin, "Projects/site"); got != 404 {
+		t.Errorf("off: make = %d", got)
+	}
+	if dto, err := s.fullUserDTO(u); err != nil || dto.AppHosting {
+		t.Errorf("off: me says app hosting = %v, %v", dto.AppHosting, err)
+	}
+
+	s, admin, u = builtServer(t, true)
+	if dto, err := s.fullUserDTO(u); err != nil || !dto.AppHosting {
+		t.Errorf("on: me says app hosting = %v, %v", dto.AppHosting, err)
+	}
+	dto, _ := makeApp(s, admin, "Projects/site")
+	other := auth.WithIdentity(context.Background(), auth.Identity{User: store.User{ID: "admin-2", Role: store.RoleAdmin}})
+	if _, err := s.getBuiltApp(other, &idIn{ID: dto.ID}); statusOf(err) != 404 {
+		t.Errorf("another admin = %v", err)
+	}
+	apps, _ := s.store.List()
+	for _, a := range apps {
+		if !a.Built() {
+			if _, err := s.getBuiltApp(admin, &idIn{ID: a.ID}); statusOf(err) != 404 {
+				t.Errorf("a store app = %v", err)
+			}
+		}
+	}
+}
+
+func TestRecordDeploy(t *testing.T) {
+	s, _, u := builtServer(t, true)
+	inst := store.Instance{ID: "x", Name: "Site", Slug: "site"}
+	for _, d := range []store.Deploy{
+		{Number: 1, State: store.DeployLive, UserID: u.ID}, {Number: 2, State: store.DeployFailed, FailedKind: "build", UserID: u.ID},
+		{Number: 3, State: store.DeployReplaced, UserID: u.ID}, {Number: 4, State: store.DeployCancelled, UserID: u.ID},
+	} {
+		s.RecordDeploy(d, inst)
+	}
+	got := auditsOf(t, s, audit.ActionAppPublish)
+	ok := 0
+	for _, a := range got {
+		if a.Success {
+			ok++
+		}
+		if a.ActorUserID != u.ID {
+			t.Errorf("actor = %q", a.ActorUserID)
+		}
+	}
+	if len(got) != 2 || ok != 1 {
+		t.Errorf("audits = %+v", got)
+	}
+}
+
+func TestDeployLog(t *testing.T) {
+	s, admin, _ := builtServer(t, true)
+	deployLogPoll = 5 * time.Millisecond
+	dto, _ := makeApp(s, admin, "Projects/site")
+	d, err := s.store.GetDeploy(dto.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := s.life.BuildLog(dto.ID, 1)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	write("one\ntwo")
+	go func() {
+		time.Sleep(40 * time.Millisecond)
+		write("one\ntwo <b>\nlast")
+		d.State, d.EndedAt = store.DeployFailed, time.Now()
+		if err := s.store.UpdateDeploy(d); err != nil {
+			t.Error(err)
+		}
+	}()
+	read := func(last string) (int, string) {
+		r := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(admin)
+		r.SetPathValue("id", dto.ID)
+		r.SetPathValue("number", "1")
+		r.Header.Set("Last-Event-ID", last)
+		w := httptest.NewRecorder()
+		s.deployLog(w, r)
+		return w.Code, w.Body.String()
+	}
+	code, body := read("")
+	want := "id: 4\ndata: {\"text\":\"one\\n\"}\n\n"
+	if code != 200 || !strings.Contains(body, want) || !strings.Contains(body, "last\"}") || !strings.HasSuffix(body, "event: end\ndata: {}\n\n") {
+		t.Errorf("stream = %d %q", code, body)
+	}
+	if _, body = read("4"); strings.Contains(body, "one") || !strings.Contains(body, "two") {
+		t.Errorf("from line 2 on = %q", body)
+	}
+	s.life.SetEnvironment(profile.Appliance, "")
+	if code, _ = read(""); code != 404 {
+		t.Errorf("off = %d", code)
+	}
+}

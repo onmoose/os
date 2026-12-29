@@ -250,17 +250,8 @@ func (c *Client) AddRoute(ctx context.Context, cfg RouteConfig) error {
 	default:
 		handle = append(handle, proxy)
 	}
-	// The probe's copy: the same upstream, with no gate, no public-path split
-	// and nothing to strip, since only the brain sends to it. An app may not
-	// answer with the no-route mark itself.
-	probe := []any{map[string]any{
-		"handler":   "reverse_proxy",
-		"upstreams": []any{map[string]any{"dial": cfg.Upstream}},
-		"headers": map[string]any{
-			"response": map[string]any{"delete": []any{ProbeHeader}},
-		},
-	}}
-	return c.upsertRoute(ctx, cfg.InstanceID, cfg.Host, handle, probe)
+	// The probe's copy: the same upstream, with no gate and no public-path split.
+	return c.upsertRoute(ctx, cfg.InstanceID, cfg.Host, handle, []any{probeProxy(cfg.Upstream)})
 }
 
 // scrubHeadersHandler renders a Caddy headers handler that deletes the named
