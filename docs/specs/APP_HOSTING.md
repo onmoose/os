@@ -75,7 +75,7 @@ Rules:
 
 ## Publish a folder: the first slice
 
-> **Proposed on 2026-12-29, waits for the maintainer's yes.** Not built.
+> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29). Not built yet.
 
 An admin on a hosted box picks a folder with a `Dockerfile`. moose makes the app at once, opens its page, and builds and publishes it with no other step. Only the admin can open the app. They change the files and press **Publish again** on the same page, and the new version takes over with the app's data kept. Publish again is in this slice, because an app nobody can change is not useful.
 

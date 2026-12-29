@@ -40,7 +40,7 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 ### App hosting from a repo (`APP_HOSTING.md`)
 
-The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `APP_HOSTING.md` # Publish a folder: the first slice proposes the design of the first slice. What is still open:
+The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `APP_HOSTING.md` # Publish a folder: the first slice is the design of the first slice. What is still open:
 
 **Before launch:**
 

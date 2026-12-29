@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-29 — App hosting: picking a folder makes and publishes the app, and everything else is on the app page (#688)
+
+**Previously:** the first slice only published a folder, and publishing it again came with redeploy, in a later step. **Publish a folder** was a link of its own in Settings → Installed apps, with a form. How the folder reaches the build, where builds live, how a built image is pinned and how a deploy is recorded were open. A store app keeps every data copy for 7 days, and its image may not change user.
+**Now:** (1) **Publish again** is in the first slice. (2) The way in is the **Custom app** link: pick a folder, and moose makes the app, opens its page, builds it and publishes it, with no form and no extra step. (3) The app page has everything else: the log, Publish again, rollback, uninstall. A first publish that fails keeps the app, as failed. (4) Automatic publish for a folder is for later, as a switch that is off by default. (5) The brain runs the build through the socket proxy, and host-agent only copies the folder and sets up the disk, the swap and the memory limits. (6) A built image is pinned by its ID, and a missing one is not rebuilt by moose. (7) A built app may change its image user, and it keeps only the newest data copy. (8) App hosting is off while the app domain setting is empty.
+**Why:** (1) An app nobody can change is not useful. (2) and (3) One place for everything, and a failed build is easier to fix when its app is still there. (4) A folder has no clear sign that the work is finished, so a half-finished version could go live. (5) host-agent changes only with an OS update, and the brain already does everything else in Docker. (6) The copy of the source is gone after the build. (7) A developer adds a `USER` line one day, and publishes many times a day. (8) A release cannot ship the feature by accident.
+**Affected docs:** `APP_HOSTING.md` # Publish a folder: the first slice, `NEXT.md` # App hosting from a repo.
+
 ## 2026-12-29 — App hosting: the sandbox tier, waiting builds, old versions and build memory (#688)
 
 **Previously:** the tier of a built app, and what a second build does while one runs, were open. A build had a hard limit of 2 GB of memory, or half the box's if that was less, and 5 GB of cache.
