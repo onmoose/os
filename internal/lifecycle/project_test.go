@@ -1,6 +1,7 @@
 package lifecycle
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,5 +155,124 @@ func TestDataPaths(t *testing.T) {
 	_, d = e.again(inst.ID, "ok", 0)
 	if d.State != store.DeployFailed || d.FailedKind != DeployFailedProject || !strings.Contains(d.Message, "/tmp/x") {
 		t.Errorf("third = %+v", d)
+	}
+}
+
+const withPostgres = "moose: 1\nservices: {db: postgres}\nenv: {POSTGRES_URL: '${MOOSE_SERVICE_DB_DSN}'}\n"
+
+func (e *buildEnv) grants(id string) []store.ServiceGrant {
+	e.t.Helper()
+	g, err := e.store.GetServiceGrants(id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return g
+}
+
+// dropped counts the database drops so far.
+func (e *buildEnv) dropped() int {
+	n := 0
+	for _, c := range e.docker.Calls() {
+		if c.method == "RunOneOff" && strings.Contains(c.String(), "DROP DATABASE IF EXISTS") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestBuiltAppDatabase(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("moose.yml", withPostgres)
+	inst, d := e.first("ok")
+	if d.State != store.DeployLive {
+		t.Fatalf("deploy = %+v", d)
+	}
+	id := inst.ID
+	first := e.grants(id)
+	if len(first) != 1 || first[0].LogicalName != "db" || first[0].Version != "18" {
+		t.Fatalf("grants = %+v", first)
+	}
+	compose := e.file(id, "compose.yml")
+	for _, want := range []string{"DATABASE_URL: ${MOOSE_SERVICE_DB_DSN}", "POSTGRES_URL: ${MOOSE_SERVICE_DB_DSN}"} {
+		if !strings.Contains(compose, want) {
+			t.Errorf("compose has no %q:\n%s", want, compose)
+		}
+	}
+	const net = "moose-svc-postgres-18"
+	connected := func(want bool) {
+		t.Helper()
+		if got := strings.Contains(e.file(id, "compose.override.yml"), net); got != want {
+			t.Errorf("on the database's network = %v, want %v", got, want)
+		}
+	}
+	connected(true)
+
+	publish := func(yml string, state string) store.Deploy {
+		t.Helper()
+		e.put("moose.yml", yml)
+		_, d := e.again(id, "ok", 0)
+		if d.State != state {
+			t.Fatalf("publish %q = %+v", yml, d)
+		}
+		return d
+	}
+	// Without the line the app is off the database, and the database stays.
+	publish("moose: 1\n", store.DeployLive)
+	connected(false)
+	if g := e.grants(id); len(g) != 1 || g[0] != first[0] || e.dropped() != 0 {
+		t.Fatalf("grants = %+v, drops = %d", g, e.dropped())
+	}
+	// Another name or another engine would leave the data behind.
+	for yml, want := range map[string]string{
+		"moose: 1\nservices: {main: postgres}\n": `named "db"`,
+		"moose: 1\nservices: {db: mysql}\n":      "cannot become mysql",
+	} {
+		if d := publish(yml, store.DeployFailed); d.FailedKind != DeployFailedProject || !strings.Contains(d.Message, want) {
+			t.Errorf("%q = %+v", yml, d)
+		}
+	}
+	publish(withPostgres, store.DeployLive)
+	connected(true)
+	if g := e.grants(id); len(g) != 1 || g[0] != first[0] {
+		t.Errorf("after it came back: %+v", g)
+	}
+}
+
+func TestBuiltAppAddsADatabase(t *testing.T) {
+	e := newBuildEnv(t)
+	inst, _ := e.first("ok")
+	id := inst.ID
+	// A version that does not answer takes what it added with it.
+	e.put("moose.yml", withPostgres)
+	e.quiet(true)
+	if _, d := e.again(id, "ok", 0); d.State != store.DeployFailed {
+		t.Fatalf("broken = %+v", d)
+	}
+	if g := e.grants(id); len(g) != 0 || e.dropped() != 1 {
+		t.Fatalf("after a failed publish: %+v, drops = %d", g, e.dropped())
+	}
+	e.quiet(false)
+	if _, d := e.again(id, "ok", 0); d.State != store.DeployLive || len(e.grants(id)) != 1 {
+		t.Fatalf("add = %+v, %+v", d, e.grants(id))
+	}
+	// Going back past it removes the database, as it does all newer data.
+	if err := e.m.Rollback(context.Background(), id, nil); err != nil {
+		t.Fatalf("go back: %v", err)
+	}
+	if g := e.grants(id); len(g) != 0 || e.dropped() != 2 {
+		t.Errorf("after going back: %+v, drops = %d", g, e.dropped())
+	}
+}
+
+func TestFirstPublishDropsItsDatabase(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("moose.yml", withPostgres)
+	e.quiet(true)
+	inst, d := e.first("ok")
+	if d.State != store.DeployFailed || d.FailedKind != DeployFailedNoAnswer {
+		t.Fatalf("deploy = %+v", d)
+	}
+	if g := e.grants(inst.ID); len(g) != 0 || e.dropped() != 1 {
+		t.Errorf("grants = %+v, drops = %d", g, e.dropped())
 	}
 }

@@ -662,6 +662,16 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 	if err != nil {
 		return err
 	}
+	grants, err := m.store.GetServiceGrants(id)
+	if err != nil {
+		return mooseFault(err)
+	}
+	// Before the build, so a wrong name does not cost the wait.
+	services, err := builtServices(src.Services, grants)
+	if err != nil {
+		return err
+	}
+	src.Services = services
 	res, err := m.build(ctx, inst, dir, src, *d, log)
 	if err != nil {
 		return err
@@ -841,7 +851,7 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	// An image that starts as root needs the capabilities its start script
 	// uses. The user is never asked (DECISIONS.md 2026-12-29).
 	root := ids[image.Service].uid == 0
-	env, err := composeEnv(src.Env)
+	env, err := composeEnv(appEnv(src.Env, src.Services))
 	if err != nil {
 		return generation{}, mooseFault(err)
 	}
@@ -850,7 +860,7 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 		name = src.Name
 	}
 	man, compose, err := manifest.SynthesizeBuilt(manifest.Built{ID: inst.ID, Name: name, Version: strconv.Itoa(d.Number), Image: image.Image, Port: port, RootStart: root,
-		Env: env, Secrets: src.Secrets})
+		Env: env, Secrets: src.Secrets, Services: src.Services})
 	if err != nil {
 		return generation{}, mooseFault(err)
 	}
@@ -884,6 +894,8 @@ func (m *Manager) publish(ctx context.Context, id string, d store.Deploy, gen ge
 		return err
 	}
 	defer release()
+	// A new Valkey database holds its number until its grant is in the store.
+	defer m.releaseMoveNames(id)
 	// Read again under the lock: the app may be stopped or removed since.
 	inst, err := m.store.Get(id)
 	if err != nil {
@@ -938,6 +950,21 @@ func (m *Manager) publish(ctx context.Context, id string, d store.Deploy, gen ge
 func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen generation) error {
 	id, man := inst.ID, gen.man
 	host := m.hostOf(inst)
+	// An app with no good version has nothing in a database. One that is left
+	// over is from a first publish a restart cut off.
+	dropDatabases := func() {
+		ctx := context.WithoutCancel(ctx)
+		grants, err := m.store.GetServiceGrants(id)
+		if err != nil {
+			slog.Warn("first publish: read the databases", "instance_id", id, "err", err)
+			return
+		}
+		m.dropServiceGrants(ctx, id, grants)
+		if err := m.store.SetServiceGrants(id, nil); err != nil {
+			slog.Warn("first publish: forget the databases", "instance_id", id, "err", err)
+		}
+	}
+	plain := "The app did not start"
 	fail := func(err error) error {
 		slog.Warn("first publish failed", "instance_id", id, "err", err)
 		if gen.unready != nil {
@@ -952,11 +979,12 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 		if serr := m.store.SetInstanceSecrets(id, nil); serr != nil {
 			slog.Warn("first publish: clear the secrets", "instance_id", id, "err", serr)
 		}
+		dropDatabases()
 		var no *notAnswering
 		if errors.As(err, &no) {
 			return no
 		}
-		return errors.New("The app did not start")
+		return errors.New(plain)
 	}
 	if err := m.writeInstanceDir(id, man, gen.compose); err != nil {
 		return fail(fmt.Errorf("instance dir: %w", err))
@@ -973,6 +1001,17 @@ func (m *Manager) publishFirst(ctx context.Context, inst store.Instance, gen gen
 	}
 	if err := m.store.SetInstanceSecrets(id, secrets); err != nil {
 		return fail(fmt.Errorf("persist secrets: %w", err))
+	}
+	dropDatabases()
+	grants, err := m.provisionServices(ctx, id, man.ID, man.Services, gen.base)
+	if err == nil {
+		if err = m.store.SetServiceGrants(id, grants); err != nil {
+			m.dropServiceGrants(context.WithoutCancel(ctx), id, grants)
+		}
+	}
+	if err != nil {
+		plain = "moose could not make the database"
+		return fail(fmt.Errorf("provision services: %w", err))
 	}
 	if err := m.prepareBindDirs(id, gen.compose, gen.iso); err != nil {
 		return fail(err)

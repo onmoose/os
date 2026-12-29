@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/onmoose/os/internal/manifest"
+	"github.com/onmoose/os/internal/store"
 )
 
 // source is what the copy of a project says.
@@ -129,4 +132,61 @@ func composeEnv(env map[string]string) (map[string]string, error) {
 		out[name] = v
 	}
 	return out, nil
+}
+
+// builtServices is the databases a publish asks for, each with the version the
+// app's database already has. grants are the app's databases, also the ones an
+// earlier version used and this one does not: those are kept, and connected
+// again when their name comes back.
+func builtServices(declared map[string]manifest.ServiceDep, grants []store.ServiceGrant) (map[string]manifest.ServiceDep, error) {
+	// moose runs Valkey for redis, so a grant says valkey.
+	engine := func(kind string) string {
+		if manifest.IsRedis(kind) {
+			return "redis"
+		}
+		return kind
+	}
+	out := map[string]manifest.ServiceDep{}
+	for _, name := range sortedServiceKeys(declared) {
+		dep := declared[name]
+		i := slices.IndexFunc(grants, func(g store.ServiceGrant) bool { return g.LogicalName == name })
+		switch {
+		case i >= 0 && engine(grants[i].Kind) != engine(dep.Type):
+			return nil, projectFailure(fmt.Sprintf("%s: `services`: %q is this app's %s database, and it cannot become %s. Give the new one another name",
+				manifest.ProjectFile, name, engine(grants[i].Kind), engine(dep.Type)))
+		case i >= 0:
+			if !manifest.IsRedis(dep.Type) {
+				dep.Version = grants[i].Version
+			}
+		default:
+			// A new name for an engine the app has would start it empty.
+			for _, g := range grants {
+				if engine(g.Kind) == engine(dep.Type) {
+					return nil, projectFailure(fmt.Sprintf("%s: `services`: this app's %s database is named %q, not %q. Keep the name, or the app would start with an empty database",
+						manifest.ProjectFile, engine(g.Kind), g.LogicalName, name))
+				}
+			}
+		}
+		out[name] = dep
+	}
+	return out, nil
+}
+
+// appEnv is the env of a built app: the project's own, and the usual names for
+// the address of each database, unless the project sets them.
+func appEnv(env map[string]string, services map[string]manifest.ServiceDep) map[string]string {
+	out := maps.Clone(env)
+	if out == nil {
+		out = map[string]string{}
+	}
+	for name, dep := range services {
+		usual := "DATABASE_URL"
+		if manifest.IsRedis(dep.Type) {
+			usual = "REDIS_URL"
+		}
+		if _, ok := out[usual]; !ok {
+			out[usual] = "${MOOSE_SERVICE_" + strings.ToUpper(name) + "_DSN}"
+		}
+	}
+	return out
 }

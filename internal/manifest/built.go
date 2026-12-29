@@ -20,8 +20,9 @@ type Built struct {
 	RootStart bool
 	// What the project's moose.yml adds. Env is already in compose's own
 	// words, with every "$" that is plain text escaped.
-	Env     map[string]string
-	Secrets []Secret
+	Env      map[string]string
+	Secrets  []Secret
+	Services map[string]ServiceDep
 }
 
 // builtService is the one service of a built app.
@@ -46,7 +47,7 @@ func SynthesizeBuilt(b Built) (*Manifest, []byte, error) {
 		return nil, nil, err
 	}
 	man.ID, man.Version = BuiltID(b.ID), b.Version
-	man.Secrets = slices.Clone(b.Secrets)
+	man.Secrets, man.Services = slices.Clone(b.Secrets), maps.Clone(b.Services)
 	man.RootSetup, man.ImageUser = b.RootStart, !b.RootStart
 	// Public stays off until the app domain is on the Public Suffix List and
 	// moose can take an app down (APP_HOSTING.md # Public URLs and the app

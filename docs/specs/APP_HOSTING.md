@@ -246,7 +246,8 @@ moose looks for a database in this order: a compose file, `.env.example`, the Pr
 - The app gets the address as `DATABASE_URL`, or `REDIS_URL` for Redis (Valkey), and also under any other name the project uses for it.
 - A library alone is not always clear: a project can hold one it never uses. Then the app page asks.
 - **Supabase and Firebase stay where they are.** They are outside services, and the app keeps using them with the user's own keys.
-- A database is made at the first publish that needs it, and is never removed by a later publish.
+- A database is made at the first publish that needs it, and is never removed by a later publish. A version that leaves it out of `moose.yml` is taken off it, with the data kept, and it is connected again when the same name comes back. Another name for the same engine, or another engine under the same name, fails the publish, because the app would start with an empty database.
+- **Going back by hand past the version that added a database removes that database,** with its data. It is what going back does with all newer data. A publish that fails also drops only the database it added itself.
 
 ### Settings
 
