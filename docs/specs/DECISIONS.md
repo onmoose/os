@@ -49,6 +49,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 **Why:** (1) nginx, which many static sites use, does not start in the strict sandbox, and a non-technical user cannot judge the question. Some store apps run in the caps tier already. Trying strict first was turned down: a failed first start can leave half-written data. The cost is that some apps get the caps tier without needing it. (2) The last click is what the user wants to see. (3) Disk space on a small box. (4) On the hosted image a hard limit of 2 GB killed normal Next.js and static site builds, also with swap (`docs/dev/spikes/build-sandbox.md`).
 **Affected docs:** `APP_HOSTING.md`, `NEXT.md` # App hosting from a repo.
 
+## 2026-12-29 — Compose admission is an allowlist
+
+**Previously:** admission refused a list of compose keys and values, and let every other key through.
+**Now:** a compose may use only the keys on a list, and some of those have rules on their values. Any other key is refused.
+**Why:** Compose has many keys and adds more. A list of refused keys missed several that reach outside the app. The store's compose files use a small set of keys.
+**Affected docs:** `APP_LIFECYCLE.md`.
+
 ## 2026-12-28 — App hosting: one build path, every built app on its own domain, no VM per build (#688)
 
 **Previously:** the order of the first slices was open, with a static folder that needs no build as one option. An Only me app could start on the box's own domain, and only Public waited for the app domain. **Publish** was in Files. The spec said control-plane images are pinned by digest today.

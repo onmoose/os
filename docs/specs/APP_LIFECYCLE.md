@@ -60,7 +60,7 @@ docker compose \
   up -d
 ```
 
-All app data lives under `data/` via bind mounts. **No Docker named volumes for app data.** Authors write `${MOOSE_DATA_DIR}/pgdata:/var/lib/postgresql/data` (or the equivalent relative path). One backup root, one disk-usage view, one mental model.
+All app data lives under `data/` via bind mounts. **No Docker named volumes for app data.** Authors write `./data/pgdata:/var/lib/postgresql/data` (admission refuses a variable in a bind source, `${MOOSE_DATA_DIR}` included). One backup root, one disk-usage view, one mental model.
 
 ## Locked: reconciliation is imperative, with a startup pass
 
@@ -131,7 +131,7 @@ The brain-generated `compose.override.yml` applies isolation and appliance behav
 - `cap_drop: [ALL]`. No `cap_add` from an author, ever. The one `cap_add` the override carries is the brain's own fixed set for a `root_setup` app, on a remapped daemon only (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`), and such a service also gets no `user:` pin (`APP_ISOLATION.md` # User-namespace tiers).
 - `user:` pinned on every service, with two exceptions, both on a remapped daemon only: a `root_setup` app (above) and an `image_user` app. An `image_user` service gets no `user:` pin and no `cap_add`, so the image's own `USER` applies, remapped (`APP_ISOLATION.md` # User-namespace tiers).
 - `userns_mode: host` on every service of an app in the host tier (a `folders` grant, `gpu: true` or `devices`), on a remapped daemon. Never together with `cap_add`, and never without a `user:` pin. An author's own `userns_mode: host` is still an admission rejection (below).
-- `security_opt: [no-new-privileges:true]`.
+- `security_opt: [no-new-privileges:true]`, left out for a service whose compose already has that exact entry: Compose joins the two lists and refuses a repeat.
 - `restart: unless-stopped` (forced — this is a home appliance, apps must survive reboots), **except for author-declared terminating jobs**, whose `restart:` is preserved verbatim. A "terminating job" is detected from the union of two signals: (a) the author set `restart: "no"` or `restart: "on-failure"` on the service, or (b) the service is the target of another service's `depends_on: {condition: service_completed_successfully}` — which catches the common case where the author omitted `restart:` entirely (Compose's default is `no`) and signal (a) alone would miss. Forcing `unless-stopped` on a one-shot init/migrate/seed job is catastrophic: the job exits 0, Docker restarts it, it never reaches the "completed" terminal state, and a completion-gate `depends_on` blocks `docker compose up -d` forever (`DECISIONS.md` 2026-06-05). **`main_service` is always forced long-running** regardless of these signals — a paranoid or buggy author can't accidentally exempt the actual app. Every service not detected as a job still gets forced `unless-stopped`.
 - `devices:` mirroring `permissions.devices` from the manifest. Empty if not declared.
 - The `moose-app-<id>` network is created with `internal: true` if `permissions.internet: false`.
@@ -142,19 +142,39 @@ The override **does not** touch images, env, command, entrypoint, healthcheck, p
 
 ## Locked: admission policy
 
-Before install, brain runs `docker compose config` against the author's compose and rejects on any of:
+Admission is an **allowlist** (`DECISIONS.md` 2026-12-29). A compose may use the keys below and no other. A key that Compose adds later is refused until someone decides it is safe. A key belongs on the list when it changes nothing outside the app's containers, or when a rule checks its value. `x-` keys are always allowed. After these rules pass, the brain runs `docker compose config` to check the syntax.
 
-- `ports:` host bindings on any service. (Routing is via Caddy on internal networks; nothing binds to the host.)
-- `privileged: true` on any service. (Tier-3 only — Tier-2 OS-integration apps use a separate install path.)
-- `cap_add` on any service.
-- `network_mode: host | container:* | none`.
-- `pid: host`, `ipc: host`, `userns_mode: host`.
-- `volumes:` with absolute host paths. Only bind mounts under the instance's `data/` dir are allowed.
-- `build:` — apps ship images, not Dockerfiles.
-- `extends:` referencing files outside the manifest package.
-- `deploy.replicas` greater than 1 on any service. moose is a single-node appliance — a second replica buys no availability, Caddy routes to one upstream alias per instance, and the main service's `container_name` is pinned for the per-app Logs tail (# Locked: override file contents), which compose refuses to scale. Rejecting at admission names the field instead of failing opaquely at `up`.
+**Allowed keys.**
+
+- Top level: `services`, `networks`, `configs`, `name`, `version`.
+- A service, what runs and when: `image`, `command`, `entrypoint`, `environment`, `working_dir`, `labels`, `healthcheck`, `depends_on`, `restart`, `init`, `tty`, `stdin_open`, `stop_signal`, `stop_grace_period`, `profiles`, `platform`, `pull_policy`, `expose`, `configs`.
+- A service, its own memory, files and limits, or less than the default: `read_only`, `tmpfs`, `shm_size`, `ulimits` (not `rtprio`, `nice` or `rttime`), `cap_drop`, `mem_limit`, `mem_reservation`, `cpus`, `pids_limit`.
+- A service, checked by a rule below: `volumes`, `volumes_from`, `env_file`, `networks`, `container_name`, `hostname`, `domainname`, `user`, `security_opt`, `deploy`.
+- A `configs` entry: `content` only.
+- A long volume entry: `type` (`bind` or `tmpfs`), `source`, `target`, `read_only`, `consistency`, `bind` (`create_host_path`), `tmpfs` (`size`, `mode`).
+- `deploy`: `replicas`, `resources.limits` (`cpus`, `memory`, `pids`), `resources.reservations` (`cpus`, `memory`).
+- A top-level network: `driver`, `internal`, `labels`, `attachable`, `enable_ipv6`, `external`.
+- A service's `networks:` entry: `aliases`, `priority`, `gw_priority`.
+
+So, among others, `ports`, `privileged`, `cap_add`, `build`, `extends`, `include`, `network_mode`, `pid`, `ipc`, `userns_mode`, `devices`, `logging`, `post_start`, `pre_stop`, `secrets` and a top-level `volumes` block are refused. For the keys people often paste, the message says what to do instead.
+
+**Rules on the values.**
+
+- `volumes:` must stay in the app's own folder. A bind source is a relative path that stays inside the instance dir after it is cleaned, like `./data/…`. Refused: an absolute host path, a path that leaves the folder, the folder itself (`.`, `./`, an empty bind source: it holds moose's compose files, `.env` and snapshots), a file or folder moose keeps there (the same list as `APP_MANIFEST.md` # C), a named volume, and a variable (`${X}`, `$X`) in the source or the type. Compose fills a variable in after this check, so `${MOOSE_DATA_DIR}/…` is refused too: write `./data/…`.
+- A bind source inside another bind source of the same compose, in one service or across services (`./data` with `./data/sub`), is refused. The same source in several places is fine.
+- A top-level network is the app's own: `driver` is `bridge` or left out, `external` is `false` or left out, and no value holds a variable.
+- A service name, `container_name`, `hostname`, `domainname` or network alias must not start with `moose-`, or have a dot, or hold a variable.
+- With `permissions.internet: false`, a service may list only networks marked `internal: true`.
+- `user:` must not be numeric (`APP_ISOLATION.md` # Runtime identity & data ownership).
+- `security_opt` may hold `no-new-privileges` (also `:true`) and nothing else.
+- `env_file:` may name only the app's own `.env`.
+- `volumes_from:` names a service of the same file, never `container:…`.
+- `deploy.replicas` is at most 1. moose is a single-node appliance: a second replica buys no availability, Caddy routes to one upstream alias per instance, and the main service's `container_name` is pinned for the per-app Logs tail (# Locked: override file contents), which compose refuses to scale.
+- The file holds one YAML document, and no tag such as `!reset` or `!override`. Compose would read either one differently from these rules.
 
 Rejection messages name the exact field that failed. Catalog CI runs the same checks before publish.
+
+**The checks run at install and at update, not at start.** An app installed before a rule was added keeps its compose and keeps running, and its data is not touched. A new version of it must pass.
 
 **The policy is door-symmetric** — it runs identically for Door-1 (catalog) and Door-2 (custom paste). Door 2 differs only in its *manifest* (permissive defaults, synthesized, TOFU-pinned image), never in its *sandbox*; the host-rooting primitives above are refused for both, because on a multi-user box a container escape hits every member, not just the installer (`APP_ISOLATION.md` # Trust tiers, `DECISIONS.md` 2026-06-02). **Door 2 is admin-only**: `POST /api/v1/apps/custom` requires admin (members install store apps, personal scope only). A future door-asymmetric relaxation is parked in `NEXT.md`.
 

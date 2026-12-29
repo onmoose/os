@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2658,9 +2659,8 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 			}
 		}
 		entry := map[string]any{
-			"cap_drop":     []string{"ALL"},
-			"security_opt": []string{"no-new-privileges:true"},
-			"networks":     nets,
+			"cap_drop": []string{"ALL"},
+			"networks": nets,
 			// Labels let the reconciler find managed containers and map them
 			// back to instances (APP_LIFECYCLE.md # an app instance is a
 			// compose project).
@@ -2669,6 +2669,11 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 				"moose.instance_id": id,
 				"moose.manifest_id": man.ID,
 			},
+		}
+		// Compose joins the two lists and refuses the same entry twice, so a
+		// service that sets this one already is left alone.
+		if !svcs[svc].NoNewPrivileges {
+			entry["security_opt"] = []string{noNewPrivileges}
 		}
 		// Pin the main service's *running* container name to the same
 		// moose-<id>-<service> stem as the app-network alias above — without the
@@ -2917,7 +2922,12 @@ type composeService struct {
 	Restart     string
 	DependsOn   map[string]string // dep service name → condition (long-form only)
 	BindSources []string          // host-side source of each declared volume
+	// NoNewPrivileges: the author's compose already sets noNewPrivileges.
+	NoNewPrivileges bool
 }
+
+// noNewPrivileges is the security_opt entry the override puts on every service.
+const noNewPrivileges = "no-new-privileges:true"
 
 // parseComposeServices extracts each author service's restart policy and
 // depends_on conditions. depends_on has two shapes in Compose: the short list
@@ -2937,14 +2947,16 @@ func parseComposeServices(composeBytes []byte) (map[string]composeService, error
 	out := make(map[string]composeService, len(doc.Services))
 	for name, node := range doc.Services {
 		var raw struct {
-			Restart   string      `yaml:"restart"`
-			DependsOn yaml.Node   `yaml:"depends_on"`
-			Volumes   []yaml.Node `yaml:"volumes"`
+			Restart     string      `yaml:"restart"`
+			DependsOn   yaml.Node   `yaml:"depends_on"`
+			Volumes     []yaml.Node `yaml:"volumes"`
+			SecurityOpt []string    `yaml:"security_opt"`
 		}
 		if err := node.Decode(&raw); err != nil {
 			return nil, fmt.Errorf("parse service %q: %w", name, err)
 		}
 		svc := composeService{Restart: raw.Restart}
+		svc.NoNewPrivileges = slices.Contains(raw.SecurityOpt, noNewPrivileges)
 		for _, v := range raw.Volumes {
 			src, err := bindSource(v)
 			if err != nil {
