@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-29 — Compose admission is an allowlist
+
+**Previously:** admission refused a list of compose keys and values, and let every other key through.
+**Now:** a compose may use only the keys on a list, and some of those have rules on their values. Any other key is refused.
+**Why:** Compose has many keys and adds more. A list of refused keys missed several that reach outside the app. The store's compose files use a small set of keys.
+**Affected docs:** `APP_LIFECYCLE.md`.
+
 ## 2026-12-28 — App hosting: one build path, every built app on its own domain, no VM per build (#688)
 
 **Previously:** the order of the first slices was open, with a static folder that needs no build as one option. An Only me app could start on the box's own domain, and only Public waited for the app domain. **Publish** was in Files. The spec said control-plane images are pinned by digest today.

@@ -98,7 +98,7 @@ STEPS
 
 4. REWIRE ENV VARS — moose injects values; the compose maps them to the app's own names. The injected names use the MOOSE_ prefix (the project was renamed from "moose"; never emit MOOSE_):
    - Content/library path -> `${MOOSE_FOLDER_<NAME>}` (+ a `permissions.folders` entry). E.g. `PHOTOPRISM_ORIGINALS_PATH: ${MOOSE_FOLDER_PHOTOS}`. The brain bind-mounts each declared folder at `/moose/<folder>` and injects its absolute path as `MOOSE_FOLDER_<NAME>`.
-   - App state dir -> a `./data/...` bind (use `${MOOSE_DATA_DIR}` if the app needs an absolute path).
+   - App state dir -> a `./data/...` bind. Write the relative path: admission refuses a variable in a bind source, `${MOOSE_DATA_DIR}` included, and a bind source inside another one.
    - DB/cache credentials -> `${MOOSE_SERVICE_<NAME>_*}` + a `services:` block — only when the app maps cleanly to a managed dialect. If it ships its own DB, keep that (adapted to binds) at a non-root uid instead. There is no managed MongoDB and none is coming (`DECISIONS.md` 2026-06-25), so a non-root Mongo sidecar is the permanent pattern, not a bridge — don't write an `unblock` waiting on it.
    - Signing / session / HMAC secrets -> `${MOOSE_SECRET_<NAME>}` + a `secrets:` block. Never hand-write a literal secret into the compose.
    - "My public URL" -> `${MOOSE_APP_URL}`. On hosted (the primary profile) that's the public `https://<slug>.<box-id>.onmoose.io`; on appliance it's the link-local `.local` name.
