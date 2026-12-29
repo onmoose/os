@@ -1798,6 +1798,16 @@ func (m *Manager) reclaimImages(ctx context.Context, instanceID string, images [
 	done := map[string]bool{}
 	for _, img := range images {
 		ref := storedRef(img)
+		// A built image has a tag for each deploy that made it, and Docker does
+		// not remove an image by its ID while it has two. So the deploy's own
+		// tag goes, and the image with its last one.
+		if isBuiltTag(img.Image) && !inUse[img.Image] {
+			if err := m.docker.RemoveImage(ctx, img.Image); err == nil {
+				slog.Info("reclaimed image", "instance_id", instanceID, "image", img.Image)
+				continue
+			}
+			// No tag yet, or a container still uses it: by its ID below.
+		}
 		if inUse[ref] || done[ref] {
 			continue
 		}
@@ -1809,6 +1819,9 @@ func (m *Manager) reclaimImages(ctx context.Context, instanceID string, images [
 		slog.Info("reclaimed image", "instance_id", instanceID, "image", ref)
 	}
 }
+
+// isBuiltTag reports whether an image name is one moose gave to an app it built.
+func isBuiltTag(image string) bool { return strings.HasPrefix(image, builtTagPrefix) }
 
 // inUseImageRefs is the set of pinned `repo@sha256:…` references held by all
 // currently-installed instances, current and previous generation: the "don't
@@ -1832,6 +1845,9 @@ func (m *Manager) inUseImageRefs() (map[string]bool, error) {
 		}
 		for _, img := range append(imgs, prev...) {
 			refs[storedRef(img)] = true
+			if isBuiltTag(img.Image) {
+				refs[img.Image] = true
+			}
 		}
 	}
 	return refs, nil

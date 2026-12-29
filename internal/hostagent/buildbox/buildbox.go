@@ -112,7 +112,7 @@ func (m *Manager) builder() (int, error) {
 }
 
 // Copy implements hostagent.BuildHost.
-func (m *Manager) Copy(req protocol.BuildCopyRequest) (out protocol.BuildCopyResponse, err error) {
+func (m *Manager) Copy(ctx context.Context, req protocol.BuildCopyRequest) (out protocol.BuildCopyResponse, err error) {
 	if !buildID.MatchString(req.BuildID) {
 		return out, hostagent.ErrBadBuildID
 	}
@@ -137,7 +137,7 @@ func (m *Manager) Copy(req protocol.BuildCopyRequest) (out protocol.BuildCopyRes
 	if free < copyRoom {
 		return out, &hostagent.BuildNoSpaceError{Need: copyRoom, Free: free}
 	}
-	return copyInto(src, dir, owner, owner)
+	return copyInto(ctx, src, dir, owner, owner)
 }
 
 // Start implements hostagent.BuildHost. The cache belongs to one user at a

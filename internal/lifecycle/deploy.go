@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,8 +78,14 @@ const (
 	copyTimeout  = 10 * time.Minute
 	// hostTimeout is for host-agent to set a build up, or to clean up after it.
 	hostTimeout = 2 * time.Minute
+	// diskFloor is what a build leaves free on the box's drive. host-agent
+	// checks the room before a build, but an image can take more than it
+	// expects, and a full drive stops every app.
+	diskFloor = 1 << 30
 	// keepDeploys is how many deploys of an app keep their row and their log.
 	keepDeploys = 5
+	// builtTagPrefix starts the name of a built image: moose-build/<app>:<deploy>.
+	builtTagPrefix = "moose-build/"
 	// maxBuildLog is where a log stops. The last lines are always written.
 	maxBuildLog = 2 << 20
 )
@@ -97,6 +104,12 @@ var (
 
 // errCancelled ends a build the user cancelled.
 var errCancelled = errors.New("cancelled")
+
+// errDiskLow ends a build that takes the last free space of the drive.
+var errDiskLow = errors.New("the drive is almost full")
+
+// diskPoll is how often a running build's drive is looked at.
+var diskPoll = time.Second
 
 // deployFailure is a failed deploy, in words for the user.
 type deployFailure struct {
@@ -323,6 +336,9 @@ func (m *Manager) copySource(d store.Deploy) {
 		m.removeSource(id, n)
 		m.publishDeploy(id, n, store.DeployReplaced)
 	}
+	if slices.Contains(replaced, d.Number) {
+		return // a newer publish went past this one
+	}
 	m.publishDeploy(id, d.Number, store.DeployWaiting)
 	m.wakeDeploys()
 }
@@ -499,7 +515,7 @@ func (m *Manager) runDeploy(ctx context.Context, d store.Deploy) {
 	m.deploys.mu.Unlock()
 
 	slog.Info("deploy started", "instance_id", id, "version", d.Number)
-	log, err := newBuildLog(m.BuildLog(id, d.Number))
+	log, err := newBuildLog(m.BuildLog(id, d.Number), d.Restarts > 0)
 	if err != nil {
 		slog.Error("deploy: open the log", "instance_id", id, "err", err)
 		m.endDeploy(d, mooseFault(err))
@@ -631,7 +647,7 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 		return err
 	}
 	d.ImageID, d.Bases = res.ImageID, res.Bases
-	image := []store.InstanceImage{{Service: "app", Image: "moose-build/" + id + ":" + strconv.Itoa(d.Number), Digest: res.ImageID, Ref: res.ImageID}}
+	image := []store.InstanceImage{{Service: "app", Image: builtTagPrefix + id + ":" + strconv.Itoa(d.Number), Digest: res.ImageID, Ref: res.ImageID}}
 
 	gen, err := m.builtGeneration(ctx, inst, app, *d, image[0])
 	if err != nil {
@@ -699,9 +715,15 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy
 		case ctx.Err() != nil:
 			err = ctx.Err()
 		default:
-			bctx, cancel := context.WithTimeoutCause(ctx, buildTimeout, context.DeadlineExceeded)
+			tctx, cancel := context.WithTimeoutCause(ctx, buildTimeout, context.DeadlineExceeded)
 			defer cancel()
+			bctx, stop := context.WithCancelCause(tctx)
+			defer stop(nil)
+			go m.watchDisk(bctx, stop)
 			res, err = m.builder.Build(bctx, builder.Spec{ID: bid, Source: source, StateDir: host.StateDir, CgroupParent: host.CgroupParent, AppArmorProfile: host.AppArmorProfile}, log)
+			if err != nil && errors.Is(context.Cause(bctx), errDiskLow) {
+				err = &deployFailure{kind: DeployFailedNoSpace, msg: "moose stopped the build, because the drive is almost full. Free up some space and publish it again", cause: errDiskLow}
+			}
 		}
 		fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), hostTimeout)
 		defer fcancel()
@@ -737,6 +759,26 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy
 		return res, &deployFailure{kind: DeployFailedBuild, msg: "A step of the Dockerfile failed. The log below says which one", cause: err}
 	}
 	return res, mooseFault(err)
+}
+
+// watchDisk stops a build when the drive has less than diskFloor free.
+func (m *Manager) watchDisk(ctx context.Context, stop context.CancelCauseFunc) {
+	t := time.NewTicker(diskPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		free, _, err := m.diskSpace(m.stateDir)
+		if err != nil {
+			slog.Warn("deploy: read the free space", "err", err)
+		} else if free < diskFloor {
+			stop(errDiskLow)
+			return
+		}
+	}
 }
 
 // builtGeneration turns a built image into a version of the app: its port, its
@@ -1051,15 +1093,28 @@ type buildLog struct {
 	cut  bool
 }
 
-func newBuildLog(p string) (*buildLog, error) {
+// newBuildLog starts a deploy's log. again keeps what a build that a restart cut
+// off wrote: a page that follows the log goes on from its place in the file.
+func newBuildLog(p string, again bool) (*buildLog, error) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	mode := os.O_TRUNC
+	if again {
+		mode = os.O_APPEND
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|mode, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	return &buildLog{f: f}, nil
+	l := &buildLog{f: f}
+	if again {
+		if fi, err := f.Stat(); err == nil {
+			l.n = int(fi.Size())
+		}
+		fmt.Fprintln(l, "\nThe box restarted. moose builds the app again.")
+	}
+	return l, nil
 }
 
 func (l *buildLog) Write(p []byte) (int, error) {

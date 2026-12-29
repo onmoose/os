@@ -99,6 +99,10 @@ for _ in $(seq 180); do [ "$(version_of "$TRIP")" = 5 ] && [ "$(str "$(body "$(a
 expect "the version from before, with its data" "five visits=2 uid=1000" "$(body "$(page trip)")"
 expect "its user can write the data again" "five visits=3 uid=1000" "$(body "$(page trip /add)")"
 
+# The same files twice: one image with two tags, which must both go at the end.
+again "$TRIP" 7 >/dev/null
+expect "the same files published twice" live "$(str "$(again "$TRIP" 8)" state)"
+
 # --- A build that attacks, through the real path.
 mkdir -p "$P/evil"; cp "$HERE/evil.py" "$P/evil/p.py"
 printf 'FROM python:3.13-alpine\nCOPY p.py /p.py\nRUN python /p.py\nEXPOSE 1\n' > "$P/evil/Dockerfile"; chown -R "$IDS" "$P/evil"

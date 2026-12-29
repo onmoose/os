@@ -23,7 +23,7 @@ type Dev struct {
 	current string
 }
 
-func (d *Dev) Copy(req protocol.BuildCopyRequest) (out protocol.BuildCopyResponse, err error) {
+func (d *Dev) Copy(ctx context.Context, req protocol.BuildCopyRequest) (out protocol.BuildCopyResponse, err error) {
 	if !buildID.MatchString(req.BuildID) {
 		return out, hostagent.ErrBadBuildID
 	}
@@ -36,7 +36,7 @@ func (d *Dev) Copy(req protocol.BuildCopyRequest) (out protocol.BuildCopyRespons
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return out, err
 	}
-	return copyInto(src, dir, os.Getuid(), os.Getgid())
+	return copyInto(ctx, src, dir, os.Getuid(), os.Getgid())
 }
 
 func (d *Dev) Start(_ context.Context, req protocol.BuildStartRequest) (out protocol.BuildStartResponse, err error) {

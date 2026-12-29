@@ -164,8 +164,9 @@ func (s *Store) AddDeploy(id, userID string, now time.Time) (Deploy, error) {
 
 // QueueDeploy puts a deploy whose copy is made in the queue. An older one of
 // the same app that still waits is replaced, in the same write: only the newest
-// is built. It returns the numbers it replaced, and ErrNotFound when the deploy
-// was cancelled or the app removed during the copy.
+// is built. When a newer one is already past its own copy, this one is the
+// replaced one. It returns the numbers it replaced, and ErrNotFound when the
+// deploy was cancelled or the app removed during the copy.
 func (s *Store) QueueDeploy(id string, number int, now time.Time) ([]int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -178,6 +179,17 @@ func (s *Store) QueueDeploy(id string, number int, now time.Time) ([]int, error)
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return nil, errors.Join(err, ErrNotFound)
+	}
+	res, err = tx.Exec(`UPDATE app_deploys SET state=?, ended_at=? WHERE instance_id=? AND number=? AND EXISTS
+		(SELECT 1 FROM app_deploys n WHERE n.instance_id=app_deploys.instance_id AND n.number>app_deploys.number AND n.state IN (?,?,?,?))`,
+		DeployReplaced, now.Unix(), id, number, DeployWaiting, DeployBuilding, DeployStarting, DeployLive)
+	if err != nil {
+		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if n > 0 {
+		return []int{number}, tx.Commit()
 	}
 	rows, err := tx.Query(`UPDATE app_deploys SET state=?, ended_at=? WHERE instance_id=? AND state=? AND number<? RETURNING number`,
 		DeployReplaced, now.Unix(), id, DeployWaiting, number)

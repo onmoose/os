@@ -34,7 +34,7 @@ func (e *BuildNoSpaceError) Error() string {
 // own app (#727). buildbox.Manager is the real one, on hosted only;
 // buildbox.Dev is the dev loop's. Nil means this box cannot build.
 type BuildHost interface {
-	Copy(req protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error)
+	Copy(ctx context.Context, req protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error)
 	Start(ctx context.Context, req protocol.BuildStartRequest) (protocol.BuildStartResponse, error)
 	Finish(ctx context.Context, req protocol.BuildFinishRequest) (protocol.BuildFinishResponse, error)
 }
@@ -52,7 +52,8 @@ func (a *Agent) buildCopy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad-request", "username is required")
 		return
 	}
-	out, err := a.Builds.Copy(req)
+	// A brain that stopped waiting does not know the copy, so it must not stay.
+	out, err := a.Builds.Copy(r.Context(), req)
 	if err != nil {
 		buildError(w, "build-copy", err)
 		return

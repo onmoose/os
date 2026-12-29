@@ -108,7 +108,7 @@ The brain calls finish after every build, and at its own start for a build a res
 
 - **The build disk** is one file, `/var/lib/moose/build/state.img`, with a 10 GB filesystem inside. It is sparse, so it takes only what it uses, and it is mounted only while a build runs. It is the cache too. BuildKit cleans it down to 5 GB. When a build fails because the build disk is full, the brain empties it and builds once more.
 - **The swap file** takes 4 GB, and only during a build.
-- **A build needs free space for all of it:** the 4 GB of swap, the part of the 10 GB not used yet, and 2 GB for the new image. That is 16 GB for the first build on a box, and less later. With less, the build does not start and the message says how much to free. This is checked first because a full disk stops every app on the box.
+- **A build needs free space for all of it:** the 4 GB of swap, the part of the 10 GB not used yet, and 2 GB for the new image. That is 16 GB for the first build on a box, and less later. With less, the build does not start and the message says how much to free. This is checked first because a full disk stops every app on the box. While the build runs, the brain also looks at the free space every second, and stops the build when less than 1 GB is left.
 - **An image over 4 GB is refused** while it is being read.
 
 ### The build

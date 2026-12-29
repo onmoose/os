@@ -184,7 +184,7 @@ func TestBuildIDIsAName(t *testing.T) {
 		if _, err := m.Start(context.Background(), protocol.BuildStartRequest{BuildID: id, UserID: "u", EmptyCache: false}); !errors.Is(err, hostagent.ErrBadBuildID) {
 			t.Errorf("start %q = %v", id, err)
 		}
-		if _, err := m.Copy(protocol.BuildCopyRequest{BuildID: id}); !errors.Is(err, hostagent.ErrBadBuildID) {
+		if _, err := m.Copy(context.Background(), protocol.BuildCopyRequest{BuildID: id}); !errors.Is(err, hostagent.ErrBadBuildID) {
 			t.Errorf("copy %q = %v", id, err)
 		}
 	}
@@ -212,7 +212,7 @@ func TestCopyTree(t *testing.T) {
 	defer root.Close()
 
 	dst := filepath.Join(d, "copy")
-	files, bytes, err := copyTree(root, dst, os.Getuid(), os.Getgid(), DefaultLimits)
+	files, bytes, err := copyTree(context.Background(), root, dst, os.Getuid(), os.Getgid(), DefaultLimits)
 	must(err)
 	if files != 7 || bytes != 23 {
 		t.Errorf("counted %d entries, %d bytes", files, bytes)
@@ -230,11 +230,22 @@ func TestCopyTree(t *testing.T) {
 
 	for _, lim := range []Limits{{Bytes: 22, Files: 100}, {Bytes: 100, Files: 6}} {
 		over := filepath.Join(t.TempDir(), "over")
-		if _, _, err := copyTree(root, over, os.Getuid(), os.Getgid(), lim); !errors.Is(err, hostagent.ErrBuildTooBig) {
+		if _, _, err := copyTree(context.Background(), root, over, os.Getuid(), os.Getgid(), lim); !errors.Is(err, hostagent.ErrBuildTooBig) {
 			t.Errorf("limits %+v = %v, want hostagent.ErrBuildTooBig", lim, err)
 		}
 	}
-	if _, _, err := copyTree(root, filepath.Join(d, "exact"), os.Getuid(), os.Getgid(), Limits{Bytes: 23, Files: 7}); err != nil {
+	if _, _, err := copyTree(context.Background(), root, filepath.Join(d, "exact"), os.Getuid(), os.Getgid(), Limits{Bytes: 23, Files: 7}); err != nil {
 		t.Errorf("exactly at the limits = %v", err)
+	}
+
+	// A brain that stopped waiting never learns of the copy, so it goes.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	gone := filepath.Join(d, "gone")
+	if _, err := copyInto(ctx, root, gone, os.Getuid(), os.Getgid()); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled copy = %v", err)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Errorf("the cancelled copy is still there: %v", err)
 	}
 }

@@ -326,7 +326,7 @@ func TestFirstPublishFails(t *testing.T) {
 	if imgs, _ := e.store.GetInstanceImages(inst.ID); len(imgs) != 0 {
 		t.Errorf("pins left: %+v", imgs)
 	}
-	if !slices.ContainsFunc(e.docker.Calls(), func(c call) bool { return c.method == "RemoveImage" && c.args[0] == d.ImageID }) {
+	if !slices.ContainsFunc(e.docker.Calls(), func(c call) bool { return c.method == "RemoveImage" && c.args[0] == builtTagPrefix+inst.ID+":3" }) {
 		t.Error("the built image was not removed")
 	}
 	// The startup pass has nothing to do for it, and does not fail over it.
@@ -440,14 +440,17 @@ func TestPublishAgain(t *testing.T) {
 	if !strings.Contains(e.file(id, "compose.override.yml"), second.ImageID) || e.file(id, "data/db") != "mine" {
 		t.Error("the new image or the data is wrong")
 	}
-	removed := func(image string) bool {
-		return slices.ContainsFunc(e.docker.Calls(), func(c call) bool { return c.method == "RemoveImage" && c.args[0] == image })
+	// Each deploy has its own tag: Docker keeps an image that has two when it is
+	// removed by its ID.
+	tag := func(d store.Deploy) string { return fmt.Sprintf("%s%s:%d", builtTagPrefix, id, d.Number) }
+	removed := func(d store.Deploy) bool {
+		return slices.ContainsFunc(e.docker.Calls(), func(c call) bool { return c.method == "RemoveImage" && c.args[0] == tag(d) })
 	}
-	if removed(first.ImageID) {
+	if removed(first) {
 		t.Error("the one old version is gone")
 	}
 	inst, third := e.again(id, "root", 0)
-	if !removed(first.ImageID) || removed(second.ImageID) {
+	if !removed(first) || removed(second) {
 		t.Error("want exactly one old version kept")
 	}
 	es, _ := os.ReadDir(e.m.snapshotsDir(id))
@@ -463,7 +466,7 @@ func TestPublishAgain(t *testing.T) {
 	if inst = e.app(id); inst.Version != "2" || !strings.Contains(e.file(id, "compose.override.yml"), second.ImageID) {
 		t.Errorf("after the rollback: %+v", inst)
 	}
-	e.wantReclaimed(t, third.ImageID)
+	e.wantReclaimed(t, tag(third))
 }
 
 // A broken new version puts the old one and its data back, and an app that did
@@ -500,7 +503,7 @@ func TestPublishAgainBroken(t *testing.T) {
 	}
 	_, d := e.again(id, "root", 0)
 	check("a silent version of a stopped app", "stopped")
-	e.wantReclaimed(t, d.ImageID)
+	e.wantReclaimed(t, fmt.Sprintf("%s%s:%d", builtTagPrefix, id, d.Number))
 	e.quiet(false)
 	if inst, _ := e.again(id, "root", 0); inst.State != "running" || inst.Version != "5" {
 		t.Errorf("a good version of a stopped app: %+v", inst)
@@ -687,9 +690,48 @@ func TestBuildsOff(t *testing.T) {
 	}
 }
 
+// A build after a restart goes on in the same log, so a page that follows it
+// does not lose its place.
+func TestBuildLogGoesOnAfterARestart(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "1.log")
+	for i, line := range []string{"first try\n", "second try\n"} {
+		l, err := newBuildLog(p, i > 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(l, line); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(p); !strings.HasPrefix(string(b), "first try\n") || !strings.HasSuffix(string(b), "second try\n") {
+		t.Errorf("log = %q", b)
+	}
+}
+
+// A build that takes the last free space of the drive is stopped: a full drive
+// stops every app.
+func TestBuildStopsBeforeTheDriveIsFull(t *testing.T) {
+	old := diskPoll
+	diskPoll = time.Millisecond
+	t.Cleanup(func() { diskPoll = old })
+	e := newBuildEnv(t)
+	e.m.diskSpace = func(string) (uint64, uint64, error) { return diskFloor - 1, 1 << 40, nil }
+	e.b.started, e.b.release = make(chan string, 1), make(chan struct{})
+	inst, d := e.first("root")
+	if d.FailedKind != DeployFailedNoSpace || inst.State != "failed" {
+		t.Errorf("deploy = %+v, app %s", d, inst.State)
+	}
+	if !slices.Equal(e.b.finish, []string{inst.ID + "-1"}) {
+		t.Errorf("finished %q", e.b.finish)
+	}
+}
+
 func TestBuildLogKeepsTheEnd(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x", "1.log")
-	l, err := newBuildLog(p)
+	l, err := newBuildLog(p, false)
 	if err != nil {
 		t.Fatal(err)
 	}

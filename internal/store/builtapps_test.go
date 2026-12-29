@@ -94,6 +94,19 @@ func TestDeployQueue(t *testing.T) {
 	}
 
 	add("a", 4, 4)
+	// Two copies that end in the wrong order: the older publish does not go live
+	// after the newer one.
+	older, err := s.AddDeploy("b", "u", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add("b", 5, older.Number+1)
+	if r, err := s.QueueDeploy("b", older.Number, t0); err != nil || !slices.Equal(r, []int{older.Number}) {
+		t.Errorf("queue the older one = %v, %v", r, err)
+	}
+	if d, _ := s.GetDeploy("b", older.Number); d.State != DeployReplaced || !d.Ended() {
+		t.Errorf("the older one = %+v", d)
+	}
 	// A cancel during the copy keeps it out of the queue.
 	if d, err := s.AddDeploy("b", "u", t0); err != nil {
 		t.Fatal(err)

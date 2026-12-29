@@ -8,6 +8,8 @@
 package buildbox
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -41,10 +43,10 @@ var DefaultLimits = Limits{Bytes: 1 << 30, Files: 200_000}
 // Sockets, pipes and devices are left out. Setuid and setgid bits are dropped,
 // and the owner may always read a copied file, so the builder can too.
 //
-// It counts while it copies and stops at the first entry over a limit, so a
+// It stops when ctx ends. It counts while it copies and stops at the first entry over a limit, so a
 // folder that grows during the copy cannot pass it either. The caller removes
 // what a failed copy leaves in dst.
-func copyTree(src *os.Root, dst string, uid, gid int, lim Limits) (files int, bytes int64, err error) {
+func copyTree(ctx context.Context, src *os.Root, dst string, uid, gid int, lim Limits) (files int, bytes int64, err error) {
 	out, err := newRoot(dst)
 	if err != nil {
 		return 0, 0, err
@@ -52,7 +54,7 @@ func copyTree(src *os.Root, dst string, uid, gid int, lim Limits) (files int, by
 	defer out.Close()
 	left := lim.Bytes
 	err = fs.WalkDir(src.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
+		if err := errors.Join(err, ctx.Err()); err != nil {
 			return err
 		}
 		if p != "." {
@@ -134,11 +136,11 @@ func sourceDir(dir, buildID string) string { return filepath.Join(dir, "src", bu
 
 // copyInto copies src to dir and gives it to uid:gid. A copy that fails leaves
 // nothing behind, and one an earlier crash cut off is replaced.
-func copyInto(src *os.Root, dir string, uid, gid int) (protocol.BuildCopyResponse, error) {
+func copyInto(ctx context.Context, src *os.Root, dir string, uid, gid int) (protocol.BuildCopyResponse, error) {
 	if err := os.RemoveAll(dir); err != nil {
 		return protocol.BuildCopyResponse{}, err
 	}
-	files, bytes, err := copyTree(src, dir, uid, gid, DefaultLimits)
+	files, bytes, err := copyTree(ctx, src, dir, uid, gid, DefaultLimits)
 	if err != nil {
 		if rerr := os.RemoveAll(dir); rerr != nil {
 			slog.Warn("build: remove a failed copy", "dir", dir, "err", rerr)

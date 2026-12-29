@@ -14,7 +14,7 @@ import (
 
 type fakeBuilds struct{ err error }
 
-func (f fakeBuilds) Copy(protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
+func (f fakeBuilds) Copy(context.Context, protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
 	return protocol.BuildCopyResponse{Dir: "/x", Files: 2, Bytes: 9}, f.err
 }
 func (f fakeBuilds) Start(context.Context, protocol.BuildStartRequest) (protocol.BuildStartResponse, error) {
