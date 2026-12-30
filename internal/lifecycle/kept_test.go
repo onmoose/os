@@ -277,7 +277,7 @@ func TestAppAtRisk(t *testing.T) {
 
 // A later version may not mount a new folder over data the app has.
 func TestKeptPathInsideAKeptOne(t *testing.T) {
-	if got, err := keptPaths([]string{"/store"}, []string{"/store", "/store/uploads"}); err == nil {
+	if got, err := keptPaths([]string{"/store"}, []string{"/store", "/store/uploads"}, false); err == nil {
 		t.Errorf("a new folder over the data = %q", got)
 	}
 	for _, ok := range [][2][]string{
@@ -286,7 +286,7 @@ func TestKeptPathInsideAKeptOne(t *testing.T) {
 		{{"/store/uploads"}, {"/store"}},
 		{{"/store"}, {"/store2"}},
 	} {
-		if _, err := keptPaths(ok[0], ok[1]); err != nil {
+		if _, err := keptPaths(ok[0], ok[1], false); err != nil {
 			t.Errorf("%q then %q: %v", ok[0], ok[1], err)
 		}
 	}

@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-30 — App hosting: the rules after building real projects (#688)
+
+**Previously:** the table of rules came from reading 38 repos. A project with Vite was a static site, and Python had no default version.
+**Now:** (1) TanStack Start, Nuxt and nitro have a rule of their own, which runs the server the build makes. (2) Python is 3.12 when the project does not say. (3) A Django project runs with a small settings file of moose's around its own.
+**Why:** We built and ran 28 projects. (1) Lovable now makes TanStack Start apps, which would have been published as an empty site. (2) Seven of seven older package versions we tried have a ready-made build for 3.12, and none has one for 3.13. (3) Most Django projects accept only `localhost`, so each visitor would get an error page while moose thinks the app is good.
+**Affected docs:** `APP_HOSTING.md` # No Dockerfile.
+
 ## 2026-12-29 — App hosting: picking a folder leads to one page with the address and Publish (#688)
 
 **Previously:** picking a folder made the app at once, under an address made from the folder's name, and started the build (point 2 of "picking a folder makes and publishes the app").

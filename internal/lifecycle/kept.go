@@ -54,8 +54,13 @@ func dataPaths(data []string) ([]string, error) {
 }
 
 // keptPaths is the paths the app kept before and the ones the new version
-// names, in its image and in moose.yml. They are not trusted.
-func keptPaths(before, image []string) ([]string, error) {
+// names, in its image and in moose.yml. They are not trusted. wrote says moose
+// wrote the Dockerfile, so a message does not send the user to it.
+func keptPaths(before, image []string, wrote bool) ([]string, error) {
+	where, many := "the VOLUME lines of the Dockerfile, or from `data` in "+manifest.ProjectFile, "folders from VOLUME lines"
+	if wrote {
+		where, many = "`data` in "+manifest.ProjectFile, "folders of an app"
+	}
 	all := append(slices.Clone(before), image...)
 	slices.Sort(all)
 	all = slices.Compact(all)
@@ -70,12 +75,12 @@ func keptPaths(before, image []string) ([]string, error) {
 	for _, p := range all {
 		for _, old := range before {
 			if manifest.PathWithin(p, old) && !slices.Contains(before, p) {
-				return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose already keeps %s for this app, and this version names %s inside it, which would hide the files that are there. Remove %s from the VOLUME lines of the Dockerfile, or from `data` in %s", old, p, p, manifest.ProjectFile)}
+				return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose already keeps %s for this app, and this version names %s inside it, which would hide the files that are there. Remove %s from %s", old, p, p, where)}
 			}
 		}
 	}
 	if len(all) > maxKept {
-		return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose keeps at most %d folders from VOLUME lines, and this app has %d, counting the ones from earlier versions", maxKept, len(all))}
+		return nil, &deployFailure{kind: DeployFailedBuild, msg: fmt.Sprintf("moose keeps at most %d %s, and this app has %d, counting the ones from earlier versions", maxKept, many, len(all))}
 	}
 	return all, nil
 }

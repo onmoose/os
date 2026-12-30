@@ -24,7 +24,7 @@ Wire: `browser → web-ui → brain`, and the brain fans out to `docker compose`
 ## Where the important files are
 
 - **`cmd/brain/main.go`** — ~100 lines; names every package and how they wire. Best single starting point for the code.
-- **`internal/`** — the brain's packages (`api`, `lifecycle`, `store`, `catalog`, `manifest`, `admission`, `caddy`, `profile`, `hostclient`, `protocol`, `auth`, `assertion`, `audit`, `events`, `mailpreset`, `version`, plus the health/observability set — `health`, `notify`, `applog`, `systemlive`, `storageverify` — and `internal/hostagent/…`, the host-side implementation packages). What each owns and the import rules are in `docs/architecture.md` # Inside the brain.
+- **`internal/`** — the brain's packages (`api`, `lifecycle`, `store`, `catalog`, `manifest`, `admission`, `caddy`, `profile`, `hostclient`, `protocol`, `auth`, `assertion`, `audit`, `events`, `mailpreset`, `version`, `recipe`, plus the health/observability set — `health`, `notify`, `applog`, `systemlive`, `storageverify` — and `internal/hostagent/…`, the host-side implementation packages). What each owns and the import rules are in `docs/architecture.md` # Inside the brain.
 - **`cmd/`** — entry points: `brain`, `host-agent` (fake), `host-agent-real`, plus small tools (`moose`, `moose-storage-verify`, `moose-network-verify`, `openapi-gen`).
 - **`web-ui/`** — the dashboard. Internal code architecture in `docs/dev/web-ui.md`.
 - **`docs/specs/DESIGN.md`**: the dashboard's style guide: tokens, type, shared parts and page recipes. Read it before any UI work.

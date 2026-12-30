@@ -43,7 +43,9 @@ type fakeBuilds struct {
 	setUp    chan struct{}
 	diff     string
 	diffErr  error
-	appLogs  string // what the app wrote, "app says hi" when empty
+	appLogs  string             // what the app wrote, "app says hi" when empty
+	onBuild  func(builder.Spec) // looks at the copy while it is there
+	buildErr error
 }
 
 func (f *fakeBuilds) BuildCopy(_ context.Context, req protocol.BuildCopyRequest) (protocol.BuildCopyResponse, error) {
@@ -98,6 +100,12 @@ func (f *fakeBuilds) Build(ctx context.Context, spec builder.Spec, log io.Writer
 	f.specs = append(f.specs, spec)
 	empties := f.empties
 	f.mu.Unlock()
+	if f.onBuild != nil {
+		f.onBuild(spec)
+	}
+	if f.buildErr != nil {
+		return builder.Result{}, f.buildErr
+	}
 	fmt.Fprintln(log, "building", spec.ID)
 	if f.started != nil {
 		f.started <- spec.ID

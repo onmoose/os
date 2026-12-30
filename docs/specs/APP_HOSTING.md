@@ -197,7 +197,7 @@ Tests set it to the box's own domain, where the cert and the login already work.
 
 ## Import a project: the second slice
 
-> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29). Partly built: data that would be lost, and `moose.yml` with its databases and settings. The rules, the `Dockerfile` moose writes and the repo URL are not built. It is for people whose code came from a tool such as Lovable or ChatGPT, or from an agent on the box. They do not know what a Dockerfile is, and most of their projects have none.
+> **Agreed on 2026-12-29** (`DECISIONS.md` 2026-12-29). Partly built: data that would be lost, `moose.yml` with its databases and settings, and the `Dockerfile` moose writes. The rules that find databases and settings, the question about the start command and the repo URL are not built. It is for people whose code came from a tool such as Lovable or ChatGPT, or from an agent on the box. They do not know what a Dockerfile is, and most of their projects have none.
 
 The user pastes the URL of a public repo, or picks a folder. moose reads the project, works out how to run it, and publishes it. It asks only for what it cannot find.
 
@@ -227,12 +227,18 @@ moose picks the first row that fits, and writes the Dockerfile next to the copy,
 
 | The project has | moose runs it as |
 |---|---|
+| `requirements.txt` or `pyproject.toml` with Django, Flask or FastAPI | Python, with that framework's production server |
+| `package.json` with TanStack Start, Nuxt or nitro, and no `start` script | Build, then the server the build made: `.output/server`, or `dist/server` through `srvx`. Lovable makes these since 2026 |
 | `package.json` with Next.js, or with a `start` script | Node: install, `build` when there is one, then `start` |
-| `package.json` with Vite and no server | Build, then a static file server that sends unknown paths to `index.html` |
-| `requirements.txt` or `pyproject.toml` with Flask, FastAPI or Django | Python, with that framework's production server |
-| `index.html` | A static file server |
+| `package.json` with Vite or Create React App, and no server | Build, then nginx, which sends unknown paths to `index.html` |
+| `index.html` | nginx. Dot files, `moose.yml` and Dockerfiles stay out of the image |
 
-- The package manager comes from the lock file, and the Node and Python versions from the project when it names one.
+- **Built** (`internal/recipe`), except the question about the start command. moose writes it as `.moose-build/Dockerfile` in the copy, with an ignore file next to it: the project's own `.dockerignore`, and then `node_modules`, `.git` and what earlier builds left. No text of the project goes into it, only names and numbers that are checked first.
+- The package manager comes from `packageManager`, then from the lock file (pnpm, yarn, npm, bun, in that order, because many projects have several). The Node and Python versions come from the project when it names one, else Node 24 and Python 3.12. Python 3.13 is newer, but many projects pin packages with no ready-made build for it. A Python package that must be compiled gets the compiler only when the plain install fails.
+- A `start` script that only runs a tool for writing the app (`vite`, `react-scripts start`) does not count.
+- Every value of the build is there from the install on, because Prisma can need the database's address already then. A secret is a mount, never a build argument. `NODE_ENV` stays out of the build, or the install would leave out what the build needs.
+- **The port** is the one moose picks (3000 for Node, 8000 for Python), or a `-p` in the `start` script. The owner's answer wins over `moose.yml`, and that wins over the rules. When the app is silent on that port, the app page asks for the right one.
+- **Django** gets a small settings file around its own. Most projects accept only `localhost`, so every visitor would get an error. The file allows the app's address, serves the static files, and puts an SQLite file and uploads in the data folder. The migrations run before each start.
 - The app gets `PORT` and `HOST=0.0.0.0`, and the Dockerfile has a `USER` that is not root, so the app runs in the strict sandbox.
 - With Prisma migrations in the project, they run before each start.
 - **A project in one subfolder** is used from there.

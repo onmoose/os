@@ -10,6 +10,7 @@ package lifecycle
 // one through the update path of every app (applyGeneration).
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -720,12 +721,25 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 	if err := m.store.SetDeploySettings(id, d.Number, src.values); err != nil {
 		return mooseFault(err)
 	}
+	// Before writeDockerfile: with no Dockerfile to ask for it, no secret is a
+	// build argument.
 	values, err := buildValues(src, id, m.URLOf(inst))
 	if err != nil {
 		return err
 	}
+	if src.app != nil {
+		// The owner's answer wins over moose.yml, and that over the rules. The
+		// port of moose's own web server is fixed.
+		if !src.app.Static() {
+			src.app.Port = cmp.Or(app.Port, src.Port, src.app.Port)
+		}
+		src.Port = src.app.Port
+		if err := writeDockerfile(dir, &src, values); err != nil {
+			return err
+		}
+	}
 	res, err := m.build(ctx, inst, *d, builder.Spec{Source: dir, Context: src.Context, Dockerfile: src.Dockerfile,
-		Values: values, Hide: secretValues(values), NoCache: mountsSecret(src.dockerfile)}, log)
+		Values: values, Hide: secretValues(values), NoCache: mountsSecret(src.dockerfile)}, src.app != nil, log)
 	if err != nil {
 		return err
 	}
@@ -757,6 +771,10 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 		var no *notAnswering
 		if errors.As(err, &no) {
 			kind = no.kind
+			// moose guessed the port, so it asks for the right one.
+			if kind == DeployFailedNoAnswer && src.app != nil && !src.app.Static() {
+				kind = DeployFailedPort
+			}
 		}
 		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -779,8 +797,9 @@ func (m *Manager) deploy(ctx context.Context, d *store.Deploy, log *buildLog) er
 }
 
 // build makes the image. A build disk that is full gets one more try with an
-// empty cache, because the cache is most of what is on it.
-func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy, spec builder.Spec, log *buildLog) (builder.Result, error) {
+// empty cache, because the cache is most of what is on it. wrote says moose
+// wrote the Dockerfile, so a failure does not speak of it.
+func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy, spec builder.Spec, wrote bool, log *buildLog) (builder.Result, error) {
 	var oom bool
 	try := func(empty bool) (builder.Result, error) {
 		bid := buildID(inst.ID, d.Number)
@@ -817,6 +836,12 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy
 		oom = fin.OutOfMemory
 		return res, err
 	}
+	tooBig := "The built app is bigger than 4 GB. A smaller base image, or a build in two stages, makes it smaller"
+	failed := "A step of the Dockerfile failed. The log below says which one"
+	if wrote {
+		tooBig = "The built app is bigger than 4 GB. Remove large files it does not need from the folder"
+		failed = "The app could not be built. The log below says what went wrong"
+	}
 	res, err := try(false)
 	if errors.Is(err, builder.ErrDiskFull) {
 		fmt.Fprintln(log, "\nThe build disk was full. moose empties the cache and builds once more.")
@@ -837,9 +862,9 @@ func (m *Manager) build(ctx context.Context, inst store.Instance, d store.Deploy
 	case errors.Is(err, builder.ErrDiskFull):
 		return res, &deployFailure{kind: DeployFailedTooBig, msg: "The build needed more than 10 GB of disk space", cause: err}
 	case errors.Is(err, builder.ErrImageTooBig):
-		return res, &deployFailure{kind: DeployFailedTooBig, msg: "The built app is bigger than 4 GB. A smaller base image, or a build in two stages, makes it smaller", cause: err}
+		return res, &deployFailure{kind: DeployFailedTooBig, msg: tooBig, cause: err}
 	case errors.Is(err, builder.ErrBuildFailed):
-		return res, &deployFailure{kind: DeployFailedBuild, msg: "A step of the Dockerfile failed. The log below says which one", cause: err}
+		return res, &deployFailure{kind: DeployFailedBuild, msg: failed, cause: err}
 	}
 	return res, mooseFault(err)
 }
@@ -896,7 +921,7 @@ func (m *Manager) builtGeneration(ctx context.Context, inst store.Instance, app 
 	if err != nil {
 		return generation{}, err
 	}
-	kept, err := keptPaths(app.Volumes, append(data, cfg.Volumes...))
+	kept, err := keptPaths(app.Volumes, append(data, cfg.Volumes...), src.app != nil)
 	if err != nil {
 		return generation{}, err
 	}

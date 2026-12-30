@@ -13,6 +13,7 @@ import (
 
 	"github.com/onmoose/os/internal/builder"
 	"github.com/onmoose/os/internal/catalog"
+	"github.com/onmoose/os/internal/recipe"
 	"github.com/onmoose/os/internal/store"
 )
 
@@ -617,5 +618,127 @@ func TestAddressRace(t *testing.T) {
 	}
 	if won != 1 {
 		t.Errorf("%d apps got the address", won)
+	}
+}
+
+func TestPublishWithNoDockerfile(t *testing.T) {
+	e := newBuildEnv(t)
+	e.put("web/package.json", `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`)
+	e.put("web/.dockerignore", "dist\n")
+	e.put("moose.yml", "moose: 1\nport: 4000\nenv: {GREETING: hello}\n")
+	// What the project has under moose's name must not lead moose anywhere.
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(e.b.home, "ann", "Projects/My Site", recipe.Dir)); err != nil {
+		t.Fatal(err)
+	}
+	var written, ignore string
+	e.b.onBuild = func(spec builder.Spec) {
+		read := func(name string) string {
+			p := filepath.Join(spec.Source, name)
+			fi, err := os.Lstat(p)
+			if err != nil || fi.Mode() != 0o644 {
+				t.Errorf("%s: %v, %v", name, fi, err)
+			}
+			b, _ := os.ReadFile(p)
+			return string(b)
+		}
+		written, ignore = read(spec.Dockerfile), read(spec.Dockerfile+".dockerignore")
+	}
+	inst, d, err := e.m.AppFromFolder(context.Background(), e.owner, "Projects/My Site", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := inst.ID
+	if d = e.wait(id, d.Number); d.State != store.DeployLive {
+		t.Fatalf("deploy = %+v", d)
+	}
+	spec := e.b.specs[0]
+	if spec.Context != "web" || spec.Dockerfile != ".moose-build/Dockerfile" || spec.NoCache {
+		t.Errorf("spec = %+v", spec)
+	}
+	for _, want := range []string{"ARG GREETING\n", "ARG MOOSE_APP_URL\n", "PORT=4000", "EXPOSE 4000"} {
+		if !strings.Contains(written, want) {
+			t.Errorf("no %q in:\n%s", want, written)
+		}
+	}
+	if !strings.HasPrefix(ignore, "dist\n**/node_modules\n") {
+		t.Errorf("ignore = %q", ignore)
+	}
+	if !strings.Contains(e.file(id, "manifest.yml"), "main_port: 4000") {
+		t.Error("the port of moose.yml is not used")
+	}
+	if es, _ := os.ReadDir(outside); len(es) != 0 {
+		t.Errorf("moose wrote through the link: %v", es)
+	}
+	if _, err := os.Stat(filepath.Join(e.b.home, "ann", "Projects/My Site/web/Dockerfile")); err == nil {
+		t.Error("moose wrote into the user's folder")
+	}
+
+	// A secret is only a mount, and its steps run again each time.
+	e.set(id, []store.InstanceConfig{{AppEnv: "API_KEY", Value: "sk-user-key", Secret: true}})
+	d2, err := e.m.PublishAgain(context.Background(), id, "u1", 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d2 = e.wait(id, d2.Number); d2.State != store.DeployLive {
+		t.Fatalf("second = %+v", d2)
+	}
+	spec = e.b.specs[1]
+	i := slices.IndexFunc(spec.Values, func(v builder.Value) bool { return v.Name == "API_KEY" })
+	if i < 0 || spec.Values[i].Arg || !spec.Values[i].Secret || !spec.NoCache {
+		t.Errorf("spec = %+v", spec)
+	}
+	if !strings.Contains(written, "RUN --mount=type=secret,id=API_KEY,env=API_KEY npm ci") || strings.Contains(written, "ARG API_KEY") || strings.Contains(written, "sk-user-key") {
+		t.Errorf("written:\n%s", written)
+	}
+	// The owner's port wins over moose.yml.
+	if !strings.Contains(written, "EXPOSE 5000") || !strings.Contains(e.file(id, "manifest.yml"), "main_port: 5000") {
+		t.Errorf("the owner's port:\n%s", written)
+	}
+
+	// The project's own Dockerfile wins from the next publish on.
+	e.b.onBuild = nil
+	e.put("Dockerfile", "ok\n")
+	if _, d := e.publish(id); d.State != store.DeployLive {
+		t.Fatalf("own = %+v", d)
+	}
+	if spec = e.b.specs[2]; spec.Dockerfile != "Dockerfile" || spec.Context != "." || spec.NoCache {
+		t.Errorf("spec = %+v", spec)
+	}
+}
+
+func TestPublishWithNoDockerfileFails(t *testing.T) {
+	e := newBuildEnv(t)
+	inst, d := e.first("fail")
+	if d.FailedKind != DeployFailedBuild {
+		t.Fatalf("own Dockerfile = %+v", d)
+	}
+	if err := os.Remove(filepath.Join(e.b.home, "ann", "Projects/My Site/Dockerfile")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		pkg, kind, want string
+	}{
+		{`{"scripts":{}}`, DeployFailedNoDockerfile, "how to start"},
+		{`{"workspaces":["a"]}`, DeployFailedNoDockerfile, "does not know how to run"},
+		{`{`, DeployFailedProject, "package.json is not valid JSON"},
+	} {
+		e.put("package.json", c.pkg)
+		_, d := e.publish(inst.ID)
+		if d.FailedKind != c.kind || !strings.Contains(d.Message, c.want) || strings.Contains(d.Message, "Dockerfile") {
+			t.Errorf("%s: %+v", c.pkg, d)
+		}
+	}
+	// A failed step of moose's own file does not speak of a Dockerfile.
+	e.put("package.json", `{"scripts":{"start":"node ."}}`)
+	e.b.buildErr = builder.ErrBuildFailed
+	if _, d := e.publish(inst.ID); d.FailedKind != DeployFailedBuild || strings.Contains(d.Message, "Dockerfile") {
+		t.Errorf("build = %+v", d)
+	}
+	// moose guessed the port, so it asks for it when the app is silent there.
+	e.b.buildErr = nil
+	e.quiet(true)
+	if _, d := e.publish(inst.ID); d.FailedKind != DeployFailedPort || !strings.Contains(d.Message, "3000") {
+		t.Errorf("silent = %+v", d)
 	}
 }

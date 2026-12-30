@@ -2,13 +2,12 @@ package lifecycle
 
 // What a user's own project says about itself (#688, APP_HOSTING.md # The
 // contract): its moose.yml and its Dockerfile. The project is not trusted, so
-// both are read through an os.Root, as plain files of at most 1 MB, and never
-// through a link.
+// they are read through an os.Root, as plain files of at most 1 MB, and never
+// through a link (internal/recipe).
 
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -18,7 +17,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/onmoose/os/internal/builder"
 	"github.com/onmoose/os/internal/manifest"
+	"github.com/onmoose/os/internal/recipe"
 	"github.com/onmoose/os/internal/store"
 )
 
@@ -26,53 +27,17 @@ import (
 type source struct {
 	*manifest.Project
 	dockerfile []byte
+	// app is set when the project has no Dockerfile. dockerfile is then empty
+	// until writeDockerfile.
+	app *recipe.App
 	// values is set when the build starts (deployValues).
 	values []store.InstanceConfig
 }
 
-var errNotPlain = errors.New("must be a plain file inside the project, not a link")
-
-// plainPath looks at a path inside root with no link followed.
-func plainPath(root *os.Root, name string) (fs.FileInfo, error) {
-	var fi fs.FileInfo
-	at := ""
-	for _, part := range strings.Split(name, "/") {
-		at = path.Join(at, part)
-		var err error
-		if fi, err = root.Lstat(at); err != nil {
-			return nil, err
-		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
-			return nil, errNotPlain
-		}
-	}
-	return fi, nil
-}
-
-func readPlainFile(root *os.Root, name string) ([]byte, error) {
-	fi, err := plainPath(root, name)
-	if err != nil {
-		return nil, err
-	}
-	// Before the open: a pipe would block it.
-	if !fi.Mode().IsRegular() {
-		return nil, errNotPlain
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, manifest.MaxProjectFile+1))
-	if err == nil && len(b) > manifest.MaxProjectFile {
-		err = errors.New("is bigger than 1 MB")
-	}
-	return b, err
-}
-
 func projectFailure(msg string) error { return &deployFailure{kind: DeployFailedProject, msg: msg} }
 
-// readSource reads the copy at dir. folder is its name for the messages.
+// readSource reads the copy at dir. folder is its name for the messages. A
+// project with no Dockerfile gets src.app, which says what moose writes.
 func readSource(dir, folder string) (source, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -81,7 +46,7 @@ func readSource(dir, folder string) (source, error) {
 	defer root.Close()
 
 	s := source{Project: manifest.DefaultProject()}
-	data, err := readPlainFile(root, manifest.ProjectFile)
+	data, err := recipe.ReadPlainFile(root, manifest.ProjectFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -92,11 +57,24 @@ func readSource(dir, folder string) (source, error) {
 		}
 	}
 	if s.Context != "." {
-		if fi, err := plainPath(root, s.Context); err != nil || !fi.IsDir() {
+		if fi, err := recipe.PlainPath(root, s.Context); err != nil || !fi.IsDir() {
 			return source{}, projectFailure(fmt.Sprintf("%s: `context` names %q, which is not a folder in the project", manifest.ProjectFile, s.Context))
 		}
 	}
-	s.dockerfile, err = readPlainFile(root, s.Dockerfile)
+	// A Dockerfile that moose.yml names, or one in the root, wins over the rules.
+	if _, err := root.Lstat(s.Dockerfile); !s.DockerfileSet && errors.Is(err, fs.ErrNotExist) {
+		app, err := recipe.Detect(root, s.Context)
+		if err != nil {
+			return source{}, detectFailure(err, folder)
+		}
+		s.Context = app.Dir
+		if app.Kind != recipe.Dockerfile {
+			s.app = &app
+			return s, nil
+		}
+		s.Dockerfile = path.Join(app.Dir, s.Dockerfile)
+	}
+	s.dockerfile, err = recipe.ReadPlainFile(root, s.Dockerfile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return source{}, &deployFailure{kind: DeployFailedNoDockerfile, msg: "There is no " + s.Dockerfile + " in " + folder + ". A Dockerfile tells moose how to build and run the app"}
@@ -104,6 +82,70 @@ func readSource(dir, folder string) (source, error) {
 		return source{}, &deployFailure{kind: DeployFailedNoDockerfile, msg: s.Dockerfile + " " + plainFileError(err)}
 	}
 	return s, nil
+}
+
+// detectFailure words why moose cannot write a Dockerfile for a project.
+func detectFailure(err error, folder string) error {
+	var fe *recipe.FileError
+	switch {
+	case errors.Is(err, recipe.ErrNeedStart):
+		return &deployFailure{kind: DeployFailedNoDockerfile, msg: "moose cannot tell how to start the app in " + folder + " yet"}
+	case errors.Is(err, recipe.ErrUnsupported):
+		return &deployFailure{kind: DeployFailedNoDockerfile, msg: "moose does not know how to run what is in " + folder + " yet. It can run one app made with Node, one made with Python (Django, Flask or FastAPI), or plain web pages"}
+	case errors.As(err, &fe):
+		return projectFailure(fe.Name + " " + plainFileError(fe.Err))
+	}
+	return mooseFault(err)
+}
+
+// writeDockerfile writes moose's Dockerfile for src into the copy at dir, never
+// into the user's folder, and makes src build from it. The project may have put
+// anything under that name, so it is removed first, and every step stays inside
+// the copy.
+func writeDockerfile(dir string, src *source, values []builder.Value) error {
+	var args, secrets []string
+	for _, v := range values {
+		if v.Arg {
+			args = append(args, v.Name)
+		}
+		if v.Secret {
+			secrets = append(secrets, v.Name)
+		}
+	}
+	text, err := src.app.Dockerfile(args, secrets)
+	if err != nil {
+		return mooseFault(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return mooseFault(err)
+	}
+	defer root.Close()
+	own, err := recipe.ReadPlainFile(root, path.Join(src.Context, ".dockerignore"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return projectFailure(".dockerignore " + plainFileError(err))
+	}
+	if err := root.RemoveAll(recipe.Dir); err != nil {
+		return mooseFault(err)
+	}
+	if err := root.Mkdir(recipe.Dir, 0o755); err != nil {
+		return mooseFault(err)
+	}
+	// The builder is another user, so the modes must not follow the umask.
+	if err := root.Chmod(recipe.Dir, 0o755); err != nil {
+		return mooseFault(err)
+	}
+	name := path.Join(recipe.Dir, "Dockerfile")
+	for file, data := range map[string][]byte{name: text, name + ".dockerignore": src.app.Ignore(own)} {
+		if err := root.WriteFile(file, data, 0o644); err != nil {
+			return mooseFault(err)
+		}
+		if err := root.Chmod(file, 0o644); err != nil {
+			return mooseFault(err)
+		}
+	}
+	src.Dockerfile, src.dockerfile = name, text
+	return nil
 }
 
 // plainFileError words why a file could not be read, with no path of the box.

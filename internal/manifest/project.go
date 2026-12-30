@@ -34,8 +34,10 @@ type Project struct {
 	Name       string // "" keeps the folder's name
 	Port       int    // 0 is read from the image
 	Dockerfile string // a path from the project's root
-	Context    string // the folder the build sees, from the root
-	Data       []string
+	// DockerfileSet says moose.yml names the Dockerfile.
+	DockerfileSet bool
+	Context       string // the folder the build sees, from the root
+	Data          []string
 	// Services are the databases, by the name moose.yml gives each.
 	Services map[string]ServiceDep
 	Secrets  []Secret
@@ -163,6 +165,7 @@ func parseProject(data []byte) (*Project, error) {
 		if p.Dockerfile == "." {
 			return nil, errors.New("`dockerfile` must name a file")
 		}
+		p.DockerfileSet = true
 	}
 	if w.Context != "" {
 		if p.Context, err = projectPath("context", w.Context); err != nil {
