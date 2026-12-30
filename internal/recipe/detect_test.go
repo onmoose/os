@@ -58,14 +58,15 @@ func with(a App, change func(*App)) App { change(&a); return a }
 
 func TestDetect(t *testing.T) {
 	built := func(a *App) { a.Build = true }
+	next := func(a *App) { a.Build, a.Next = true, true }
 	for name, c := range map[string]struct {
 		files files
 		want  App
 		err   error
 	}{
-		"next": {files: files{"package.json": nextPkg}, want: with(node(Node, 3000), built)},
+		"next": {files: files{"package.json": nextPkg}, want: with(node(Node, 3000), next)},
 		"next with no start": {files: files{"package.json": `{"dependencies":{"next":"16"}}`},
-			want: with(node(Node, 3000), func(a *App) { a.NoStart = true })},
+			want: with(node(Node, 3000), func(a *App) { a.Next, a.NoStart = true, true })},
 		"tanstack": {files: files{"package.json": `{"scripts":{"build":"vite build"},"dependencies":{"@tanstack/react-start":"1"},"devDependencies":{"vite":"7"}}`},
 			want: with(node(Nitro, 3000), built)},
 		"nuxt with a dev start":      {files: files{"package.json": `{"scripts":{"start":"vite"},"dependencies":{"nuxt":"4"}}`}, want: node(Nitro, 3000)},
@@ -106,7 +107,7 @@ func TestDetect(t *testing.T) {
 		"poetry":                 {files: files{"pyproject.toml": "[tool.poetry.dependencies]\nflask = \"*\"\n", "app.py": "app = Flask(__name__)"}, err: ErrUnsupported},
 		"a tool's pyproject":     {files: files{"pyproject.toml": "[tool.ruff]\n", "index.html": ""}, want: App{Dir: ".", Kind: HTML, Port: 8080}},
 		"python with no rule":    {files: files{"requirements.txt": "requests", "index.html": ""}, err: ErrNeedStart},
-		"python with a node app": {files: files{"requirements.txt": "requests", "package.json": nextPkg}, want: with(node(Node, 3000), built)},
+		"python with a node app": {files: files{"requirements.txt": "requests", "package.json": nextPkg}, want: with(node(Node, 3000), next)},
 
 		"html":     {files: files{"index.html": "", "style.css": ""}, want: App{Dir: ".", Kind: HTML, Port: 8080}},
 		"nothing":  {files: files{"main.go": ""}, err: ErrUnsupported},
@@ -140,9 +141,9 @@ func TestVersionsAndManagers(t *testing.T) {
 	for want, c := range map[int][]files{
 		18: {{".nvmrc": "v18.20.1\n"}, {".node-version": "18"}, {"engines": "^18 || ^20"}},
 		20: {{".nvmrc": "20", ".node-version": "22"}, {"engines": "20.x"}, {".nvmrc": "lts/*", ".node-version": "20.1.0"}},
-		22: {{"engines": "~22.1"}},
-		24: {{}, {"engines": ">=18"}, {"engines": ">= 20.9.0 <23"}, {".nvmrc": "16"}, {".nvmrc": "23"}, {"engines": "*"}, {".nvmrc": "99999"}},
-		26: {{".nvmrc": "26"}, {"engines": ">=26"}},
+		22: {{"engines": "~22.1"}, {"engines": ">= 20.9.0 <23"}, {"engines": ">=18 <=22"}},
+		24: {{}, {"engines": ">=18"}, {".nvmrc": "16"}, {".nvmrc": "23"}, {"engines": "*"}, {".nvmrc": "99999"}},
+		26: {{".nvmrc": "26"}, {"engines": ">=26"}, {"engines": ">=25"}},
 	} {
 		for _, f := range c {
 			f["package.json"] = `{"scripts":{"start":"node ."},"engines":{"node":"` + f["engines"] + `"}}`
@@ -164,8 +165,8 @@ func TestVersionsAndManagers(t *testing.T) {
 		{locks: files{"yarn.lock": "", "package-lock.json": ""}, pm: "yarn"},
 		{locks: files{"yarn.lock": "# yarn\n\n__metadata:\n  version: 8\n"}, pm: "yarn", major: 4},
 		{locks: files{"package-lock.json": "", "bun.lockb": ""}, pm: "npm"},
-		{locks: files{"bun.lockb": ""}, pm: "bun", bun: true},
-		{locks: files{"bun.lock": ""}, pm: "bun", bun: true},
+		{locks: files{"bun.lockb": ""}, pm: "bun"},
+		{locks: files{"bun.lock": ""}, pm: "bun"},
 		{field: "pnpm@9.1.0+sha512.abc", locks: files{"yarn.lock": ""}, pm: "pnpm", major: 9},
 		{field: "evil@1 && id", pm: "npm"},
 	} {
@@ -180,7 +181,7 @@ func TestVersionsAndManagers(t *testing.T) {
 	for want, f := range map[string][]files{
 		"3.9":  {{".python-version": "3.9.18\n"}},
 		"3.10": {{"runtime.txt": "python-3.10.2"}, {".python-version": "3.10", "runtime.txt": "python-3.12"}},
-		"3.11": {{"pyproject.toml": "[project]\nrequires-python = \"==3.11.*\"\n"}},
+		"3.11": {{"pyproject.toml": "[project]\nrequires-python = \">=3.9,<3.12\"\n"}, {"pyproject.toml": "[project]\nrequires-python = \"==3.11.*\"\n"}},
 		"3.12": {{}, {".python-version": "3.8"}, {".python-version": "pypy"}, {"pyproject.toml": "[project]\nrequires-python = \">=3.9\"\n"}},
 		"3.13": {{"pyproject.toml": "[project]\nrequires-python = \">=3.13,<4\"\n"}},
 	} {

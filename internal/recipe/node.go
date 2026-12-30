@@ -2,6 +2,7 @@ package recipe
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -88,7 +89,7 @@ func (p *packageJSON) app(root *os.Root) (App, bool) {
 	a := App{Kind: Node, Port: 3000, Build: p.scripts["build"] != ""}
 	switch {
 	case p.any("next"):
-		a.NoStart = start == ""
+		a.Next, a.NoStart = true, start == ""
 	case p.any(nitroDeps...) && !real:
 		a.Kind = Nitro
 	case real:
@@ -106,7 +107,7 @@ func (p *packageJSON) app(root *os.Root) (App, bool) {
 	}
 	a.Node = p.nodeVersion(root)
 	a.PM, a.PMMajor = p.manager(root)
-	a.Bun = a.Kind == Node && (a.PM == "bun" || strings.HasPrefix(start, "bun "))
+	a.Bun = a.Kind == Node && strings.HasPrefix(start, "bun ")
 	a.Prisma = p.any("prisma", "@prisma/client")
 	if a.Prisma {
 		fi, err := PlainPath(root, "prisma/migrations")
@@ -120,8 +121,38 @@ const defaultNode = 24
 var (
 	nodeVersions = []int{18, 20, 22, 24, 26}
 	// The first version of what a project asks for.
-	nodeWant = regexp.MustCompile(`^\s*(>=|\^|~|=)?\s*v?(\d{1,3})(?:$|[.\s|,<])`)
+	nodeBelow = regexp.MustCompile(`<(=?)\s*v?(\d{1,3})`)
+	nodeWant  = regexp.MustCompile(`^\s*(>=|\^|~|=)?\s*v?(\d{1,3})(?:$|[.\s|,<])`)
 )
+
+// upperBound is the first version that a range such as ">=20 <22" leaves out, 0
+// when it has none.
+func upperBound(re *regexp.Regexp, want string) int {
+	m := re.FindStringSubmatch(want)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[2])
+	if m[1] == "=" {
+		n++
+	}
+	return n
+}
+
+// inRange is the default version when it is from low up to, not including,
+// below, or else the version nearest to it that is.
+func inRange(versions []int, def, low, below int) int {
+	best := 0
+	for _, v := range versions {
+		if v < low || below > 0 && v >= below {
+			continue
+		}
+		if v <= def || best == 0 {
+			best = v
+		}
+	}
+	return cmp.Or(best, def)
+}
 
 func (p *packageJSON) nodeVersion(root *os.Root) int {
 	nvmrc, _ := ReadPlainFile(root, ".nvmrc")
@@ -132,8 +163,8 @@ func (p *packageJSON) nodeVersion(root *os.Root) int {
 			continue
 		}
 		n, _ := strconv.Atoi(m[2])
-		if m[1] == ">=" && n <= defaultNode {
-			return defaultNode
+		if m[1] == ">=" {
+			return inRange(nodeVersions, defaultNode, n, upperBound(nodeBelow, want))
 		}
 		if slices.Contains(nodeVersions, n) {
 			return n

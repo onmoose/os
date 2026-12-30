@@ -130,6 +130,8 @@ func (a App) node(t *text, vars, mounts string) {
 	switch {
 	case a.Build:
 		build = a.PM + " run build"
+	case a.Next:
+		build = "npx next build"
 	case a.Kind == Vite:
 		build = "npx vite build"
 	}
@@ -160,7 +162,11 @@ func (a App) node(t *text, vars, mounts string) {
 	if a.Prisma {
 		t.line("RUN "+aptInstall, "openssl ca-certificates")
 	}
-	if a.Bun {
+	// A start script can call the package manager.
+	if tool := a.tool(); tool != "" && a.Kind == Node {
+		t.line("%s", tool)
+	}
+	if a.Bun && a.PM != "bun" {
 		t.line("RUN npm install -g bun")
 	}
 	t.line("WORKDIR /app")
@@ -212,15 +218,22 @@ EOF`, staticPort, last)
 // djangoSettings wraps the project's settings, which mostly allow only
 // localhost and keep files next to the code.
 const djangoSettings = `COPY --chown=app <<'EOF' /app/moose_settings.py
-import os, urllib.parse as u
+import os, shutil, urllib.parse as u
 from %s import *
 _data = os.environ.get("MOOSE_DATA_DIR", "/moose/data")
+def _keep(old, name):
+    # The files the project brings are the start of the ones moose keeps.
+    old, new = str(old or ""), os.path.join(_data, name)
+    if os.path.isdir(_data) and not os.path.exists(new) and os.path.exists(old) and old:
+        (shutil.copytree if os.path.isdir(old) else shutil.copyfile)(old, new + ".part")
+        os.rename(new + ".part", new)
+    return new
 ALLOWED_HOSTS = ["*"]
 CSRF_TRUSTED_ORIGINS = [os.environ.get("MOOSE_APP_URL", "http://localhost")]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 STATIC_ROOT = "/app/.moose-static"
 STATIC_URL = "/" + (globals().get("STATIC_URL") or "static/").lstrip("/")
-MEDIA_ROOT = os.path.join(_data, "media")
+MEDIA_ROOT = _keep(globals().get("MEDIA_ROOT"), "media")
 MIDDLEWARE = list(globals().get("MIDDLEWARE") or [])
 if not any("whitenoise" in m for m in MIDDLEWARE):
     MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
@@ -231,7 +244,7 @@ _lite = "sqlite" in _db.get("ENGINE", "")
 if _url.scheme in ("postgres", "postgresql", "mysql") and (_lite or _db.get("HOST") in (None, "", "localhost", "127.0.0.1")):
     DATABASES = {"default": {"ENGINE": "django.db.backends." + ("mysql" if _url.scheme == "mysql" else "postgresql"), "NAME": _url.path[1:], "USER": _url.username, "PASSWORD": _url.password, "HOST": _url.hostname, "PORT": _url.port}}
 elif _lite:
-    DATABASES["default"]["NAME"] = os.path.join(_data, "db.sqlite3")
+    DATABASES["default"]["NAME"] = _keep(_db.get("NAME"), "db.sqlite3")
 EOF`
 
 func (a App) python(t *text, vars, mounts string) {
@@ -281,7 +294,7 @@ func (a App) python(t *text, vars, mounts string) {
 	case FastAPI:
 		t.line(`CMD ["sh","-c","exec uvicorn %s --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'"]`, a.Module)
 	case Django:
-		t.line(`CMD ["sh","-c","if [ -f db.sqlite3 ] && [ ! -f /moose/data/db.sqlite3 ]; then cp db.sqlite3 /moose/data/; fi; python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT %s"]`, a.Module)
+		t.line(`CMD ["sh","-c","python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT %s"]`, a.Module)
 	}
 }
 

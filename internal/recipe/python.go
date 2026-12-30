@@ -8,6 +8,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 )
@@ -250,6 +251,7 @@ const defaultPython = "3.12"
 var (
 	pythonVersions = []string{"3.9", "3.10", "3.11", "3.12", "3.13", "3.14"}
 	pythonNamed    = regexp.MustCompile(`^\s*(?:python-)?(3\.\d{1,2})(?:$|[.\s])`)
+	pythonBelow    = regexp.MustCompile(`<(=?)\s*3\.(\d{1,2})`)
 	pythonWant     = regexp.MustCompile(`(>=|~=|==)\s*(3\.\d{1,2})`)
 )
 
@@ -262,11 +264,19 @@ func (p *python) version(root *os.Root) string {
 		}
 	}
 	m := pythonWant.FindStringSubmatch(p.requires)
-	// ">=3.9" is a floor, and the default is above most of them.
-	if m == nil || m[1] != "==" && slices.Index(pythonVersions, m[2]) < slices.Index(pythonVersions, defaultPython) {
+	if m == nil {
 		return defaultPython
 	}
-	return pythonOr(m[2])
+	if m[1] == "==" {
+		return pythonOr(m[2])
+	}
+	// The part after "3." is a number of its own.
+	minor := func(v string) int { n, _ := strconv.Atoi(strings.TrimPrefix(v, "3.")); return n }
+	var minors []int
+	for _, v := range pythonVersions {
+		minors = append(minors, minor(v))
+	}
+	return "3." + strconv.Itoa(inRange(minors, minor(defaultPython), minor(m[2]), upperBound(pythonBelow, p.requires)))
 }
 
 func pythonOr(v string) string {

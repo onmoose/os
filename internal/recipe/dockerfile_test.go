@@ -120,7 +120,7 @@ USER app
 ENV DJANGO_SETTINGS_MODULE=moose_settings PORT=8000 HOST=0.0.0.0 PYTHONUNBUFFERED=1
 RUN ` + m + `python manage.py collectstatic --noinput
 EXPOSE 8000
-CMD ["sh","-c","if [ -f db.sqlite3 ] && [ ! -f /moose/data/db.sqlite3 ]; then cp db.sqlite3 /moose/data/; fi; python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT shop.wsgi:application"]
+CMD ["sh","-c","python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT shop.wsgi:application"]
 `},
 	} {
 		got, err := c.app.Dockerfile(args, secrets)
@@ -135,11 +135,12 @@ func TestDockerfileVariants(t *testing.T) {
 		app       App
 		want, not []string
 	}{
-		{app: App{Kind: Node, PM: "npm", NoStart: true}, want: []string{`CMD ["npx","next","start"]`}, not: []string{"prisma", "run build", "apt-get", "--mount"}},
+		{app: App{Kind: Node, PM: "npm", Next: true, NoStart: true}, want: []string{`CMD ["npx","next","start"]`, "RUN npx next build && rm"}, not: []string{"prisma", "run build", "apt-get", "--mount"}},
 		{app: App{Kind: Node, PM: "npm"}, want: []string{`CMD ["npm","start"]`}},
+		{app: App{Kind: Node, PM: "npm", Bun: true}, want: []string{"-slim\nRUN npm install -g bun\n"}},
 		{app: App{Kind: Node, PM: "bun", Bun: true}, want: []string{"bun install --frozen-lockfile || bun install"}},
 		{app: App{Kind: Node, PM: "yarn", PMMajor: 4}, want: []string{"--force @yarnpkg/cli-dist@4", "YARN_NODE_LINKER=node-modules"}},
-		{app: App{Kind: Node, PM: "pnpm", PMMajor: 9}, want: []string{"pnpm@9"}},
+		{app: App{Kind: Node, PM: "pnpm", PMMajor: 9}, want: []string{"-slim\nRUN npm install -g pnpm@9\n"}},
 		{app: App{Kind: Vite, PM: "npm"}, want: []string{"RUN npx vite build\n"}},
 		{app: App{Kind: Nitro, PM: "npm", Prisma: true, Migrate: true}, want: []string{"cp -a . /home/node/out/", "echo 'npx prisma migrate deploy && exec node", "openssl"}},
 	} {
@@ -156,7 +157,7 @@ func TestDockerfileVariants(t *testing.T) {
 			}
 		}
 		// A bun in the last image too, for the app that runs.
-		if c.app.Bun && strings.Count(got, "npm install -g bun") != 2 {
+		if c.app.PM == "bun" && strings.Count(got, "npm install -g bun") != 2 {
 			t.Errorf("bun:\n%s", got)
 		}
 	}

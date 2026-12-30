@@ -234,15 +234,15 @@ moose picks the first row that fits, and writes the Dockerfile next to the copy,
 | `index.html` | nginx. Dot files, `moose.yml` and Dockerfiles stay out of the image |
 
 - **Built** (`internal/recipe`), except the question about the start command. moose writes it as `.moose-build/Dockerfile` in the copy, with an ignore file next to it: the project's own `.dockerignore`, and then `node_modules`, `.git` and what earlier builds left. No text of the project goes into it, only names and numbers that are checked first.
-- The package manager comes from `packageManager`, then from the lock file (pnpm, yarn, npm, bun, in that order, because many projects have several). The Node and Python versions come from the project when it names one, else Node 24 and Python 3.12. Python 3.13 is newer, but many projects pin packages with no ready-made build for it. A Python package that must be compiled gets the compiler only when the plain install fails.
+- The package manager comes from `packageManager`, then from the lock file (pnpm, yarn, npm, bun, in that order, because many projects have several). The Node and Python versions come from the project when it names one or a range, else Node 24 and Python 3.12. Python 3.13 is newer, but many projects pin packages with no ready-made build for it. A Python package that must be compiled gets the compiler only when the plain install fails.
 - A `start` script that only runs a tool for writing the app (`vite`, `react-scripts start`) does not count.
 - Every value of the build is there from the install on, because Prisma can need the database's address already then. A secret is a mount, never a build argument. `NODE_ENV` stays out of the build, or the install would leave out what the build needs.
 - **The port** is the one moose picks (3000 for Node, 8000 for Python), or a `-p` in the `start` script. The owner's answer wins over `moose.yml`, and that wins over the rules. When the app is silent on that port, the app page asks for the right one.
-- **Django** gets a small settings file around its own. Most projects accept only `localhost`, so every visitor would get an error. The file allows the app's address, serves the static files, and puts an SQLite file and uploads in the data folder. The migrations run before each start.
+- **Django** gets a small settings file around its own. Most projects accept only `localhost`, so every visitor would get an error. The file allows the app's address, serves the static files, and puts an SQLite file and uploads in the data folder. The ones the project brings are copied there first, once. The migrations run before each start.
 - The app gets `PORT` and `HOST=0.0.0.0`, and the Dockerfile has a `USER` that is not root, so the app runs in the strict sandbox.
 - With Prisma migrations in the project, they run before each start.
 - **A project in one subfolder** is used from there.
-- **A Node or Python project that fits no row** makes the app page ask: "How do you start this app?" The answer is kept.
+- **A Node or Python project that fits no row** makes the app page ask: "How do you start this app?", with the hint "The command you use on your computer, such as npm start or python app.py." The answer is kept. Not built yet: today the publish fails with a message.
 - **Anything else** fails with a plain message. That includes a project with a separate frontend and backend, because each one joins the two in its own way.
 
 ### Databases
@@ -251,7 +251,7 @@ moose looks for a database in this order: a compose file, `.env.example`, the Pr
 
 - When it is clear that the app needs Postgres, MySQL, MariaDB or Redis, moose makes one without asking. The app page shows it.
 - The app gets the address as `DATABASE_URL`, or `REDIS_URL` for Redis (Valkey), and also under any other name the project uses for it.
-- A library alone is not always clear: a project can hold one it never uses. Then the app page asks.
+- A library alone is not always clear: a project can hold one it never uses. It counts only when the code also reads `DATABASE_URL` or `REDIS_URL`. Nobody is asked if the app needs a database (`DECISIONS.md` 2026-12-30).
 - **Supabase and Firebase stay where they are.** They are outside services, and the app keeps using them with the user's own keys.
 - A database is made at the first publish that needs it, and is never removed by a later publish. A version that leaves it out of `moose.yml` is taken off it, with the data kept, and it is connected again when the same name comes back. Another name for the same engine, or another engine under the same name, fails the publish, because the app would start with an empty database.
 - **Going back by hand past the version that added a database removes that database,** with its data. It is what going back does with all newer data. A publish that fails also drops only the database it added itself.
@@ -259,6 +259,8 @@ moose looks for a database in this order: a compose file, `.env.example`, the Pr
 ### Settings
 
 - **What moose asks for:** each name in `.env.example` with no real value (empty, or a placeholder such as `your-key-here`), and each `config:` entry.
+- **What a rule found can stay empty,** because an `.env.example` often lists many optional names. moose asks once, with the text "This app may need these settings. Leave empty the ones you don't have.", and a name that is new later is asked once too. A required `config:` entry of `moose.yml` must have a value.
+- **An app that uses Supabase and has no `.env.example`** is asked for the names with `SUPABASE` in them that its code reads. Such a project does not build without them.
 - **What it does not ask for:** a name with a real value, which is passed on as it is; the database's address; a few well-known names for the app's own address, which get `MOOSE_APP_URL`; and a few well-known names for a login secret (`AUTH_SECRET`, `NEXTAUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`), which moose generates once. These are exact names, so a Stripe or Google secret is still asked for.
 - **They reach the build too, all of them,** with the values of `env`, the defaults of `config` and `MOOSE_APP_URL`. Many projects build the values into their pages, or refuse to build without them. A secret one is a BuildKit secret, with the setting's name as its id, so it is not saved in the image. Other values are build arguments. A project's own `Dockerfile` gets a secret one as a build argument too when it has an `ARG` line with that name, because it asked for it that way. Its value is then in the image's history, and the image never leaves the box. So a secret reaches a project's own `Dockerfile` only with such a line or with `RUN --mount=type=secret,id=NAME,env=NAME`.
 - **A value is not in the arguments of any process outside the builder.** The brain gives it to the Docker CLI in the CLI's environment, under a name with a prefix, so a setting called `PATH` cannot change the builder. The script in the builder container passes it on to `buildctl`.

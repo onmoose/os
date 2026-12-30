@@ -21,6 +21,13 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-30 — App hosting: no question about databases, and settings that can stay empty (#688)
+
+**Previously:** when only a library pointed to a database, the app page asked if the app needs one. Every setting with no value in `.env.example` had to be filled in.
+**Now:** (1) A library counts when the code also reads the address of a database, and nobody is asked. (2) The settings a rule found can stay empty, and moose asks for them once. A required one of `moose.yml` still needs a value.
+**Why:** (1) Most users cannot answer the question. (2) One real project lists 16 empty names, and most are optional.
+**Affected docs:** `APP_HOSTING.md` # Databases, # Settings.
+
 ## 2026-12-30 — App hosting: the rules after building real projects (#688)
 
 **Previously:** the table of rules came from reading 38 repos. A project with Vite was a static site, and Python had no default version.

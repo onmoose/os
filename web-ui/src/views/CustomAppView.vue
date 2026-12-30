@@ -94,7 +94,7 @@ const addressError = computed(() => {
 });
 const intro = computed(() => {
   if (folder.value) return `Choose the address of the app in ${folder.value}. Only you can open it.`;
-  return choosing.value ? "Choose the folder of the app. It needs a Dockerfile." : "What do you want to add?";
+  return choosing.value ? "Choose the folder of the app." : "What do you want to add?";
 });
 </script>
 
@@ -145,7 +145,7 @@ const intro = computed(() => {
         <Folder class="size-5 shrink-0" aria-hidden="true" />
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium">A folder</span>
-          <span class="block text-xs text-muted-foreground">An app you or your agent wrote on this box, with a Dockerfile.</span>
+          <span class="block text-xs text-muted-foreground">An app you or your agent wrote on this box.</span>
         </span>
       </button>
       <button type="button" :class="choiceClass" @click="router.push(COMPOSE)">

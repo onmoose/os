@@ -37,9 +37,10 @@ type App struct {
 	PM              string // npm, pnpm, yarn or bun
 	PMMajor         int    // 0 when the project does not say
 	Build           bool   // there is a `build` script
+	Next            bool   // Next.js, which can be built with no `build` script
 	NoStart         bool   // Next.js with no `start` script
 	Prisma, Migrate bool
-	Bun             bool // the running app needs bun too
+	Bun             bool // the start script calls bun
 	Python          string
 	Module          string // what the Python server runs, such as app:app
 	Settings        string // Django's settings module
