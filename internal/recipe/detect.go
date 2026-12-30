@@ -7,7 +7,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 // Kind is how a project runs.
@@ -82,13 +81,18 @@ func folder(root *os.Root, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	top, err := root.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer top.Close()
+	// A Python app that does not say what it needs. A folder of it is not the
+	// app.
+	if mod, _ := find(top, flaskFiles(top), pythonApp); mod != "" || has(top, "manage.py") {
+		return dir, nil
+	}
 	var found []string
 	for _, e := range entries {
-		// A Python app that does not say what it needs. A folder of it is not
-		// the app.
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".py") {
-			return dir, nil
-		}
 		// IsDir is false for a link to a folder.
 		if !e.IsDir() || !folderName.MatchString(e.Name()) || slices.Contains(skipped, e.Name()) {
 			continue

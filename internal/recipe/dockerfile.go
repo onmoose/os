@@ -226,6 +226,8 @@ def _keep(old, name):
     # The files the project brings are the start of the ones moose keeps.
     old, new = str(old or ""), os.path.join(_data, name)
     if os.path.isdir(_data) and not os.path.exists(new) and os.path.exists(old) and old:
+        # A start that was cut off can leave a part of the copy.
+        shutil.rmtree(new + ".part", ignore_errors=True)
         (shutil.copytree if os.path.isdir(old) else shutil.copyfile)(old, new + ".part")
         os.rename(new + ".part", new)
     return new

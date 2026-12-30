@@ -130,6 +130,7 @@ var (
 	flaskObject  = regexp.MustCompile(`(?m)^([A-Za-z_]\w*)[ \t]*=[ \t]*Flask\(`)
 	flaskFactory = regexp.MustCompile(`(?m)^def (create_app)\(`)
 	apiObject    = regexp.MustCompile(`(?m)^([A-Za-z_]\w*)[ \t]*=[ \t]*FastAPI\(`)
+	pythonApp    = regexp.MustCompile(`(?m)^(?:([A-Za-z_]\w*)[ \t]*=[ \t]*(?:Flask|FastAPI)\(|def create_app\()`)
 	djangoModule = regexp.MustCompile(`DJANGO_SETTINGS_MODULE["'][ \t]*(?:,|\][ \t]*=)[ \t]*["']([^"'\n]*)["']`)
 	wsgiSetting  = regexp.MustCompile(`(?m)^WSGI_APPLICATION[ \t]*=[ \t]*["']([^"'\n]*)["']`)
 )

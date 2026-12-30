@@ -120,6 +120,7 @@ func TestDetect(t *testing.T) {
 		"a strange folder name":               {files: files{"my app/index.html": ""}, err: ErrUnsupported},
 		"python with pages to build":          {files: files{"requirements.txt": "flask", "app.py": "app = Flask(__name__)", "package.json": `{"scripts":{"build":"tailwindcss"}}`}, err: ErrUnsupported},
 		"python with no requirements":         {files: files{"app.py": "app = Flask(__name__)", "pages/index.html": ""}, err: ErrUnsupported},
+		"a script next to an app":             {files: files{"generate.py": "print()", "web/package.json": nextPkg}, want: with(node(Node, 3000), func(a *App) { a.Dir = "web"; next(a) })},
 		"only templates":                      {files: files{"templates/index.html": "", "static/index.html": ""}, err: ErrUnsupported},
 		"python with a frontend": {files: files{"requirements.txt": "flask", "app.py": "app = Flask(__name__)", "frontend/package.json": `{"scripts":{"build":"vite build"}}`},
 			err: ErrUnsupported},
