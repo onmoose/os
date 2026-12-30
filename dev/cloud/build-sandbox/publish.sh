@@ -36,6 +36,8 @@ HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6)"; IDS="$(id -u "$OWNER"):$(id 
 P="$HOME_DIR/Projects"; mkdir -p "$P"; chown "$IDS" "$P"
 clone() { docker run --rm --userns=host --user "$IDS" -v "$P:/w" alpine/git:v2.49.1 clone -q --depth 1 -b "$1" "$2" "/w/$3" 2>&1 | tail -2; }
 
+if [ "$CASE" = projects ]; then . "$HERE/projects.sh"; return; fi
+
 # --- A small site that keeps a file, for the many short steps.
 site() { # TEXT [extra Dockerfile lines]
     mkdir -p "$P/trip"

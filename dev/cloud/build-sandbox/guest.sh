@@ -25,7 +25,7 @@ say "case=$CASE variant=${VARIANT:-none} builder=${LIMIT}MB+${SWAP}MB swap kerne
 for _ in $(seq 240); do [ "$(docker inspect -f '{{.State.Running}}' moose-ui 2>/dev/null)" = true ] && break; sleep 1; done
 expect "control plane is up next to the builder" true "$(docker inspect -f '{{.State.Running}}' moose-ui 2>&1)"
 
-if [ "$CASE" = publish ]; then
+if [ "$CASE" = publish ] || [ "$CASE" = projects ]; then
     . "$HERE/publish.sh"
     journalctl -k -b --no-pager 2>/dev/null | grep 'apparmor="DENIED"' | sed -E 's/.*(operation=)/\1/; s/pid=[0-9]+ //' | sort | uniq -c | sort -rn | head -4 | cut -c1-240 | sed 's/^/SANDBOX:   | /'
     if [ -z "$bad" ]; then done_ PASS; else done_ "FAIL:$bad"; fi

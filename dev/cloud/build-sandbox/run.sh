@@ -11,14 +11,14 @@ IMAGE="$(realpath "$1")"; CASE="$2"
 MEM=4G; CPUS=2; case "$CASE" in *-8gb) MEM=8G; CPUS=4 ;; esac
 RUN="$(mktemp -d)"; QPID=""
 trap '[ -z "$QPID" ] || kill "$QPID" 2>/dev/null || true; rm -rf "$RUN"' EXIT
-mkdir "$RUN/files"; cp "$HERE"/{guest.sh,publish.sh,evil.py} "$HERE/../../../internal/builder/seccomp.json" "$HERE"/../mkosi.extra/etc/moose/build-sandbox/* "$RUN/files/"
+mkdir "$RUN/files"; cp "$HERE"/{guest.sh,publish.sh,projects.sh,evil.py} "$HERE/../../../internal/builder/seccomp.json" "$HERE"/../mkosi.extra/etc/moose/build-sandbox/* "$RUN/files/"
 printf '%s' "$CASE" > "$RUN/files/case"
-# The publish case plays the portal: a seed with a key made here, and one sign-in
+# The publish and projects cases play the portal: a seed with a key made here, and one sign-in
 # token for it. host-agent gets the app domain, which no real box has yet; it is
 # the box's own domain, where the sign-in works today.
 cred() { echo "type=11,value=io.systemd.credential.binary:$1=$(base64 -w0)"; }
 SMBIOS=()
-if [ "$CASE" = publish ]; then
+if [ "$CASE" = publish ] || [ "$CASE" = projects ]; then
     { read -r key; read -r token; } < "${PORTAL:?run dev/cloud/mkassertion -box sandbox first and pass its output as PORTAL}"
     SMBIOS+=(-smbios "$(printf '{"box_id":"sandbox","assertion_verification_key":"%s"}' "$key" | cred moose.seed)"
         -smbios "$(printf '%s' "$token" | cred moose.sso_token)"
