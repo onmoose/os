@@ -26,10 +26,19 @@ version_of() { str "$(body "$(api GET "/apps/$1")")" version; }
 
 for _ in $(seq 120); do R="$(send GET /api/v1/auth/state "$APEX" "")"; [ "$(code "$R")" = 200 ] && break; sleep 1; done
 expect "the brain answers" 200 "$(code "$R")"
-R="$(send GET "/_moose/sso?token=$(cat "$CREDENTIALS_DIRECTORY/moose.sso_token")" "$APEX" "")"
-SESSION="$(grep -i '^set-cookie:' <<<"$R" | grep -oE 'moose_session=[^;]+' | head -1)"
-FA="$(grep -i '^set-cookie:' <<<"$R" | grep -oE 'moose_forward_auth=[^;]+' | head -1)"
-ME="$(body "$(api GET /me)")"; OWNER="$(str "$ME" username)"
+# The dashboard's address can answer 404 for a moment while the box starts. The
+# token works once, so it is sent again only when nobody took it.
+SESSION=""; OWNER=""
+for _ in $(seq 30); do
+    if [ -z "$SESSION" ]; then
+        R="$(send GET "/_moose/sso?token=$(cat "$CREDENTIALS_DIRECTORY/moose.sso_token")" "$APEX" "")"
+        SESSION="$(grep -i '^set-cookie:' <<<"$R" | grep -oE 'moose_session=[^;]+' | head -1)"
+        FA="$(grep -i '^set-cookie:' <<<"$R" | grep -oE 'moose_forward_auth=[^;]+' | head -1)"
+    fi
+    ME="$(body "$(api GET /me)")"; OWNER="$(str "$ME" username)"
+    [ -z "$OWNER" ] || break
+    sleep 1
+done
 expect "the owner signed in, and the box can host their apps" yes "$([ -n "$OWNER" ] && grep -q '"app_hosting":true' <<<"$ME" && echo yes || echo "no: $ME")"
 [ -n "$OWNER" ] || done_ "FAIL:$bad"
 HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6)"; IDS="$(id -u "$OWNER"):$(id -g "$OWNER")"
