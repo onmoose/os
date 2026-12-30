@@ -18,12 +18,15 @@ Follows [app-settings-and-databases.md](app-settings-and-databases.md), and is t
 
 `APP_HOSTING.md` # No Dockerfile, without the question about the start command.
 
-**Real projects, on a laptop, with no rights and a normal user.** Draft files built 26 of 28 public repos. Of the two others, one got a rule and one needs settings. Then files written by this code built 12 projects. 11 of them answered: two Lovable apps with nitro and an older one without, a Vite site, two Next.js apps (one with Prisma and Postgres), an Express app with Prisma, two Flask apps, a Django app with Postgres, and a plain page. The twelfth, a Django app, builds since the change to Python 3.12, and cannot run because its code names a database elsewhere that is gone.
+**Real projects, on a laptop, with no rights and a normal user.** Draft files built 26 of 28 public repos. Of the two others, one got a rule and one needs settings. Then files written by this code built 12 projects. 11 of them answered: two Lovable apps with nitro and an older one without, a Vite site, two Next.js apps (one with Prisma and Postgres), an Express app with Prisma, two Flask apps, a Django app with Postgres, and a plain page. The twelfth, another Django app, builds since the change to Python 3.12, and cannot run because its code names a database elsewhere that is gone.
+
+**On the booted hosted image,** the new `projects` case of `CI / Build sandbox` publishes seven of these projects at a fixed commit through the API, with moose's own builder. All seven went live, answered, and did not run as root. The slowest, Next.js with Prisma, took 227 seconds on a box with 2 CPUs and 4 GB.
 
 ## Known gaps & deviations
 
-- No project went through moose's own builder yet, only through Docker's.
 - FastAPI, yarn, Nuxt, Create React App and `pyproject.toml` were not built with the files this code writes.
+- A Python project whose pages need a build with Node is refused.
+- A Django project always starts from the settings module that `manage.py` names, also when a setting names another one.
 - A project that needs settings during its build fails until the rules for settings are there.
 - A project whose start moose cannot tell fails with a message, and the owner cannot say it yet.
 - A publish with a secret setting runs every step again, so it is slower.
@@ -32,4 +35,3 @@ Follows [app-settings-and-databases.md](app-settings-and-databases.md), and is t
 
 1. The rules that find databases and settings.
 2. The question about the start command.
-3. Real projects in `CI / Build sandbox`.

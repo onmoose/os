@@ -52,7 +52,7 @@ RUN npm install -g pnpm@10
 WORKDIR /app
 RUN chown node:node /app
 USER node
-ENV npm_config_dangerously_allow_all_builds=true
+ENV npm_config_dangerously_allow_all_builds=true pnpm_config_dangerously_allow_all_builds=true
 ENV NITRO_PRESET=node-server
 ARG PUBLIC
 COPY --chown=node:node . .
@@ -117,10 +117,10 @@ COPY --chown=app . .
 RUN ` + m + `pip install --no-cache-dir -r requirements.txt gunicorn whitenoise setuptools || (` + compiler + ` && pip install --no-cache-dir -r requirements.txt gunicorn whitenoise setuptools)
 ` + strings.Replace(djangoSettings, "%s", "shop.settings", 1) + `
 USER app
-ENV DJANGO_SETTINGS_MODULE=moose_settings PORT=8000 HOST=0.0.0.0 PYTHONUNBUFFERED=1
-RUN ` + m + `python manage.py collectstatic --noinput
+ENV PORT=8000 HOST=0.0.0.0 PYTHONUNBUFFERED=1
+RUN ` + m + `export DJANGO_SETTINGS_MODULE=moose_settings; python manage.py collectstatic --noinput
 EXPOSE 8000
-CMD ["sh","-c","python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT shop.wsgi:application"]
+CMD ["sh","-c","export DJANGO_SETTINGS_MODULE=moose_settings; python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT shop.wsgi:application"]
 `},
 	} {
 		got, err := c.app.Dockerfile(args, secrets)

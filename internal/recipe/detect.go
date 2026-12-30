@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // Kind is how a project runs.
@@ -64,7 +65,7 @@ const staticPort = 8080
 // to the builder, so it is kept to plain characters.
 var folderName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
-var skipped = []string{"node_modules", "docs", "examples", "test"}
+var skipped = []string{"node_modules", "docs", "examples", "test", "templates", "static"}
 
 var markers = []string{"package.json", "requirements.txt", "pyproject.toml", "index.html", "Dockerfile"}
 
@@ -83,6 +84,11 @@ func folder(root *os.Root, dir string) (string, error) {
 	}
 	var found []string
 	for _, e := range entries {
+		// A Python app that does not say what it needs. A folder of it is not
+		// the app.
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".py") {
+			return dir, nil
+		}
 		// IsDir is false for a link to a folder.
 		if !e.IsDir() || !folderName.MatchString(e.Name()) || slices.Contains(skipped, e.Name()) {
 			continue
@@ -140,6 +146,11 @@ func Detect(root *os.Root, dir string) (App, error) {
 			return App{}, err
 		}
 		if ok {
+			// Its pages need a build of their own, which the Python image
+			// cannot do.
+			if pkg != nil && pkg.scripts["build"] != "" {
+				return App{}, ErrUnsupported
+			}
 			a.Dir = dir
 			return a, nil
 		}

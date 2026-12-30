@@ -111,8 +111,9 @@ func (a App) node(t *text, vars, mounts string) {
 	t.line("USER node")
 	switch {
 	case a.PM == "pnpm":
-		// pnpm 10 skips the build of native packages without this.
-		t.line("ENV npm_config_dangerously_allow_all_builds=true")
+		// pnpm skips the build of native packages without this. Version 10 reads
+		// the first name, and 11 the second.
+		t.line("ENV npm_config_dangerously_allow_all_builds=true pnpm_config_dangerously_allow_all_builds=true")
 	case a.PM == "yarn" && a.PMMajor >= 2:
 		// `npm start` and npx need a node_modules folder.
 		t.line("ENV YARN_NODE_LINKER=node-modules")
@@ -279,13 +280,12 @@ func (a App) python(t *text, vars, mounts string) {
 		t.line(djangoSettings, a.Settings)
 	}
 	t.line("USER app")
-	env := ""
+	t.line("ENV PORT=%d HOST=0.0.0.0 PYTHONUNBUFFERED=1", a.Port)
+	// Set in the commands and not with ENV: a setting of that name would win
+	// over ENV, and the app's files would be outside what moose keeps.
+	const settings = "export DJANGO_SETTINGS_MODULE=moose_settings; "
 	if a.Kind == Django {
-		env = "DJANGO_SETTINGS_MODULE=moose_settings "
-	}
-	t.line("ENV %sPORT=%d HOST=0.0.0.0 PYTHONUNBUFFERED=1", env, a.Port)
-	if a.Kind == Django {
-		t.line("RUN %spython manage.py collectstatic --noinput", mounts)
+		t.line("RUN %s"+settings+"python manage.py collectstatic --noinput", mounts)
 	}
 	t.line("EXPOSE %d", a.Port)
 	switch a.Kind {
@@ -294,7 +294,7 @@ func (a App) python(t *text, vars, mounts string) {
 	case FastAPI:
 		t.line(`CMD ["sh","-c","exec uvicorn %s --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'"]`, a.Module)
 	case Django:
-		t.line(`CMD ["sh","-c","python manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT %s"]`, a.Module)
+		t.line(`CMD ["sh","-c","%spython manage.py migrate --noinput && exec gunicorn --bind 0.0.0.0:$PORT %s"]`, settings, a.Module)
 	}
 }
 

@@ -243,7 +243,7 @@ moose picks the first row that fits, and writes the Dockerfile next to the copy,
 - With Prisma migrations in the project, they run before each start.
 - **A project in one subfolder** is used from there.
 - **A Node or Python project that fits no row** makes the app page ask: "How do you start this app?", with the hint "The command you use on your computer, such as npm start or python app.py." The answer is kept. Not built yet: today the publish fails with a message.
-- **Anything else** fails with a plain message. That includes a project with a separate frontend and backend, because each one joins the two in its own way.
+- **Anything else** fails with a plain message. That includes a project with a separate frontend and backend, because each one joins the two in its own way, and a Python project whose pages need a build with Node.
 
 ### Databases
 
