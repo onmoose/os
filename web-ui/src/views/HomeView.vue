@@ -29,7 +29,8 @@ const apps = useQuery({
 
 const shown = computed(() =>
   (apps.data.value?.apps ?? []).filter(
-    (a) => a.scope === "household" || (a.scope === "personal" && a.owner_user_id === currentUser.value?.id),
+    // An app that never had a working version has nothing to open (#727).
+    (a) => !a.unpublished && (a.scope === "household" || (a.scope === "personal" && a.owner_user_id === currentUser.value?.id)),
   ),
 );
 

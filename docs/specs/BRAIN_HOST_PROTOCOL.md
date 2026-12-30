@@ -465,6 +465,23 @@ PUT  /v1/files/content?user=alex&root=home&path=Photos/new.jpg    ← request bo
 
 This is a **deliberate exception to the ">5s = job" rule** — a transfer can take minutes, but it is pure I/O streaming with transport-native progress (the browser's own upload/download progress) and no server-side job state to poll, the same reasoning that exempts SSE log tails. See `FILES.md` # Transfers and `BRAIN_UI_PROTOCOL.md` # files for the dashboard-facing half.
 
+#### Building a user's app (#727)
+
+Three calls behind `APP_HOSTING.md` # Publish a folder. The brain runs the builder container itself; these do only what needs the host. The hosted host-agent has them. Another one, or an older one, answers 404 (`builds-unsupported`), and the brain says that the box cannot build apps. The types are in `internal/protocol/builds.go`.
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /v1/builds/copy` | `build_id`, `username`, `path` | `dir`, `files`, `bytes` |
+| `POST /v1/builds/start` | `build_id`, `user_id`, `empty_cache` | `state_dir`, `cgroup_parent`, `apparmor_profile` |
+| `POST /v1/builds/finish` | `build_id` | `out_of_memory` |
+
+- **copy** takes `path` relative to the home, with the rules of `prepare-folder`, and walks to it like `folders/pin`, so a symlink on the way is 409 `not-a-directory`. The copy itself reads through a handle on the folder, so nothing in it can lead outside. Over the limits it answers 413 `too-big`.
+- **start** answers 503 `sandbox-not-ready` when the builder's AppArmor profile or its firewall rules are not loaded. The brain runs one build at a time, so a build that still holds the build disk is one whose finish got lost, and the new one takes over from it.
+- **copy and start** answer 507 `no-space` with `need_bytes` and `free_bytes`.
+- **finish** can be sent twice, and for a build that never started. The brain sends one after every start, also a failed or cancelled one. For another build than the one that runs it answers 409 `busy`.
+
+These calls can take minutes, so the brain's client gives them no 30 second limit.
+
 ### Pattern B — Jobs (long-running ops)
 
 For anything that **may exceed 5 seconds** or that needs progress / cancel:

@@ -200,6 +200,27 @@ func (m *LinuxUserManager) PinFolder(username string, shared bool, rel string) (
 	return pin, nil
 }
 
+// OpenFolder opens <home>/<rel> as a root, for a copy of it (#727). It walks as
+// PinFolder does, so a symlink on the way is hostagent.ErrNotADirectory.
+func (m *LinuxUserManager) OpenFolder(username, rel string) (*os.Root, error) {
+	home, _, _, err := m.ResolveHome(username)
+	if err != nil {
+		return nil, err
+	}
+	return openFolder(home, rel)
+}
+
+func openFolder(home, rel string) (*os.Root, error) {
+	fd, _, err := walkFolder(home, rel)
+	if err != nil {
+		return nil, err
+	}
+	defer syscall.Close(fd)
+	// The fd's own /proc entry leads to the inode that was walked, not to a
+	// path someone could have changed since.
+	return os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", fd))
+}
+
 // walkFolder opens root and each level of rel below it with O_NOFOLLOW, one
 // level at a time from the previous fd. A file or a symlink on the way returns
 // hostagent.ErrNotADirectory. It returns the final fd and its stat, so the

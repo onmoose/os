@@ -161,6 +161,8 @@ type isolation struct {
 	// the pulled images for the image tier only (imageuser.go). The owner of
 	// a service's bind dirs follows it.
 	imageIDs map[string]imageIDs
+	// kept are the image's VOLUME paths a built app keeps (kept.go).
+	kept []string
 }
 
 // hostSource resolves the host path bound for one mount: <home>/<Path> for a
@@ -300,6 +302,16 @@ type Manager struct {
 	// notifier tells people about app update outcomes (#634). nil means no
 	// notifications (a Manager built by hand in a test).
 	notifier UpdateNotifier
+
+	// Building apps from their owner's files (deploy.go, #727). All zero on a
+	// box where it is off.
+	appDomain string
+	builder   AppBuilder
+	buildHost BuildHost
+	answers   AnswerFunc
+	deploys   deployQueue
+	// deployEnded is told how each deploy ended (OnDeployEnd).
+	deployEnded func(store.Deploy, store.Instance)
 
 	// heavy is the global limit on installs and updates running at once
 	// (APP_LIFECYCLE.md # concurrency): each takes a slot for its whole run.
@@ -1273,6 +1285,10 @@ func (m *Manager) waitHealthy(ctx context.Context, id, mainService string, timeo
 // Uninstall tears down an instance (APP_LIFECYCLE.md: compose down -v, remove
 // route + mDNS, rm instance dir). Skeleton always deletes data.
 func (m *Manager) Uninstall(ctx context.Context, id string) error {
+	// Before the lock: a publish holds it, and one that only builds must stop.
+	if inst, err := m.store.Get(id); err == nil && inst.Built() {
+		m.dropDeploys(id)
+	}
 	defer m.lockInstance(id)()
 	inst, err := m.store.Get(id)
 	if err != nil {
@@ -1424,7 +1440,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if inst.State != "stopped" && inst.State != "failed" && inst.State != "update_failed" {
+	if inst.State != "stopped" && inst.State != "failed" && inst.State != "update_failed" || inst.Unpublished() {
 		return fmt.Errorf("%w (state=%s)", ErrNotStartable, inst.State)
 	}
 	// An update whose rollback failed left its record: finish the rollback
@@ -1664,12 +1680,22 @@ func (m *Manager) startFailed(ctx context.Context, inst store.Instance, host, ap
 // publishHost instead.
 func (m *Manager) routeHost(inst store.Instance) string {
 	if m.hosted() {
-		return profile.HostedAppHost(m.boxID, inst.Slug)
+		return m.hostOf(inst)
 	}
 	if inst.MDNSName != "" {
 		return inst.MDNSName
 	}
 	return inst.Slug + protocol.AppHostSuffix
+}
+
+// hostOf is an app's public host on hosted. A store app is on the box's own
+// domain, and a built app on the app domain (#727, APP_HOSTING.md # Public URLs
+// and the app domain).
+func (m *Manager) hostOf(inst store.Instance) string {
+	if inst.Built() {
+		return profile.BuiltAppHost(m.appDomain, m.boxID, inst.Slug)
+	}
+	return profile.HostedAppHost(m.boxID, inst.Slug)
 }
 
 // publishHost re-asserts the instance's mDNS name via host-agent and returns the
@@ -1687,7 +1713,7 @@ func (m *Manager) publishHost(ctx context.Context, inst store.Instance) (string,
 	// host is the public "<slug>.<box-id>.onmoose.io" and nothing is
 	// multicast. Report avahiOK=true — there is no mDNS leg that could fail.
 	if m.hosted() {
-		return profile.HostedAppHost(m.boxID, inst.Slug), true
+		return m.hostOf(inst), true
 	}
 	host := inst.MDNSName
 	avahiOK := true
@@ -1775,6 +1801,16 @@ func (m *Manager) reclaimImages(ctx context.Context, instanceID string, images [
 	done := map[string]bool{}
 	for _, img := range images {
 		ref := storedRef(img)
+		// A built image has a tag for each deploy that made it, and Docker does
+		// not remove an image by its ID while it has two. So the deploy's own
+		// tag goes, and the image with its last one.
+		if isBuiltTag(img.Image) && !inUse[img.Image] {
+			if err := m.docker.RemoveImage(ctx, img.Image); err == nil {
+				slog.Info("reclaimed image", "instance_id", instanceID, "image", img.Image)
+				continue
+			}
+			// No tag yet, or a container still uses it: by its ID below.
+		}
 		if inUse[ref] || done[ref] {
 			continue
 		}
@@ -1786,6 +1822,9 @@ func (m *Manager) reclaimImages(ctx context.Context, instanceID string, images [
 		slog.Info("reclaimed image", "instance_id", instanceID, "image", ref)
 	}
 }
+
+// isBuiltTag reports whether an image name is one moose gave to an app it built.
+func isBuiltTag(image string) bool { return strings.HasPrefix(image, builtTagPrefix) }
 
 // inUseImageRefs is the set of pinned `repo@sha256:…` references held by all
 // currently-installed instances, current and previous generation: the "don't
@@ -1809,6 +1848,9 @@ func (m *Manager) inUseImageRefs() (map[string]bool, error) {
 		}
 		for _, img := range append(imgs, prev...) {
 			refs[storedRef(img)] = true
+			if isBuiltTag(img.Image) {
+				refs[img.Image] = true
+			}
 		}
 	}
 	return refs, nil
@@ -1825,6 +1867,13 @@ func (m *Manager) teardown(ctx context.Context, inst store.Instance, removeDir b
 		if out, err := m.docker.ComposeDown(ctx, m.instanceDir(inst.ID), "moose-"+inst.ID); err != nil {
 			slog.Warn("teardown: compose down",
 				"instance_id", inst.ID, "err", err, "output", out)
+		}
+	}
+	// `down -v` removes only the volumes the current files name. A version that
+	// was taken back can have left more.
+	if inst.Built() {
+		if err := m.docker.RemoveVolumes(ctx, inst.ID); err != nil {
+			slog.Warn("teardown: remove the app's volumes", "instance_id", inst.ID, "err", err)
 		}
 	}
 	if err := m.caddy.RemoveRoute(ctx, inst.ID); err != nil {
@@ -1934,6 +1983,11 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	var splashes []store.Instance // stopped and failed, written after the loop
 	for _, inst := range desired {
 		seen[inst.ID] = true
+		// A built app with no working version yet has nothing to bring back.
+		// The deploy worker goes on with it (RunDeploys).
+		if inst.Unpublished() {
+			continue
+		}
 		// An app installed before #608 is still on moose-ingress. Move it off
 		// before anything below runs compose up on its override.
 		if inst.State == "running" || inst.State == "stopped" || inst.State == "failed" || inst.State == "update_failed" {
@@ -2732,6 +2786,11 @@ func (m *Manager) writeOverride(id string, man *manifest.Manifest, composeBytes 
 		"services": services,
 		"networks": networks,
 	}
+	if len(iso.kept) > 0 {
+		if err := m.addKeptVolumes(id, override, services[man.MainService].(map[string]any), iso); err != nil {
+			return err
+		}
+	}
 	out, err := yaml.Marshal(override)
 	if err != nil {
 		return err
@@ -2746,7 +2805,11 @@ func (m *Manager) writeEnv(id, slug string, iso isolation, mail *manifest.Mail) 
 	// plain-HTTP "<slug>.local".
 	appURL := "http://" + slug + protocol.AppHostSuffix
 	if m.hosted() {
-		appURL = profile.HostedAppURL(m.boxID, slug)
+		inst, err := m.store.Get(id)
+		if err != nil {
+			return fmt.Errorf("read the app: %w", err)
+		}
+		appURL = profile.AppURL(m.hostOf(inst))
 	}
 	lines := []string{
 		"MOOSE_INSTANCE_ID=" + id,

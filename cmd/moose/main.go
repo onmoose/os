@@ -46,7 +46,7 @@ import (
 	"github.com/onmoose/os/internal/manifest"
 )
 
-const usage = "usage:\n  moose manifest lint    [--ai-providers <path/to/ai_providers.yml>] <path/to/manifest.yml>\n  moose manifest check   [--ai-providers <path/to/ai_providers.yml>] <path/to/manifest.yml>\n  moose manifest resolve <path/to/manifest.yml>"
+const usage = "usage:\n  moose manifest lint    [--ai-providers <path/to/ai_providers.yml>] <path/to/manifest.yml|moose.yml>\n  moose manifest check   [--ai-providers <path/to/ai_providers.yml>] <path/to/manifest.yml>\n  moose manifest resolve <path/to/manifest.yml>"
 
 // errUsage signals a malformed invocation (wrong/missing subcommand or args),
 // as opposed to a lint failure. It maps to exit 2 (Unix convention for usage
@@ -209,6 +209,11 @@ func lint(path string, opts lintOptions) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	// A project's own moose.yml is a smaller file with its own rules.
+	if filepath.Base(path) == manifest.ProjectFile {
+		_, err := manifest.ParseProject(data)
+		return nil, err
 	}
 	man, err := manifest.Parse(data)
 	if err != nil {

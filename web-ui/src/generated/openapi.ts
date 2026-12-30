@@ -92,6 +92,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an address is free for a new built app */
+        get: operations["check-app-address"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/custom": {
         parameters: {
             query?: never;
@@ -160,6 +177,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/apps/from-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make an app from a folder with a Dockerfile, build it and publish it (hosted, admin only) */
+        post: operations["create-app-from-folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/apps/{id}": {
         parameters: {
             query?: never;
@@ -173,6 +207,23 @@ export interface paths {
         post?: never;
         /** Uninstall an app (job) */
         delete: operations["uninstall-app"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/at-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The folders a built app wrote to that the next publish would lose */
+        get: operations["get-at-risk"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -224,6 +275,41 @@ export interface paths {
         /** Update an app instance's user-supplied configuration (owner or admin) */
         put: operations["update-app-config"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/deploys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a built app comes from, and its last deploys */
+        get: operations["get-built-app"];
+        put?: never;
+        /** Build a built app's folder again and publish it */
+        post: operations["publish-app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/deploys/{number}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop a deploy that waits or builds */
+        post: operations["cancel-deploy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -309,6 +395,24 @@ export interface paths {
         /** Reveal an app instance's owner-visible setup secrets (owner or admin) */
         get: operations["get-app-secrets"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apps/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The values the owner gave a built app */
+        get: operations["get-app-settings"];
+        /** Change the values of a built app. They reach it with its next publish */
+        put: operations["update-app-settings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1410,6 +1514,19 @@ export interface components {
             readonly $schema?: string;
             job_id: string;
         };
+        AddressDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AddressDTO.json
+             */
+            readonly $schema?: string;
+            domain: string;
+            free: boolean;
+            reason?: string;
+            slug: string;
+            suggestion?: string;
+        };
         AiProvidersOutputBody: {
             /**
              * Format: uri
@@ -1587,6 +1704,15 @@ export interface components {
             instance_id: string;
             name: string;
         };
+        AtRiskDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AtRiskDTO.json
+             */
+            readonly $schema?: string;
+            folders: string[] | null;
+        };
         AuditEventDTO: {
             action: string;
             actor_role: string;
@@ -1674,6 +1800,18 @@ export interface components {
             period?: components["schemas"]["UsageWindowDTO"];
             week?: components["schemas"]["UsageWindowDTO"];
         };
+        BuiltAppDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/BuiltAppDTO.json
+             */
+            readonly $schema?: string;
+            deploys: components["schemas"]["DeployDTO"][] | null;
+            folder: string;
+            /** Format: int64 */
+            port: number;
+        };
         Category: {
             id: string;
             label: string;
@@ -1755,6 +1893,18 @@ export interface components {
             brain?: string;
             ui?: string;
         };
+        "Create-app-from-folderRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Create-app-from-folderRequest.json
+             */
+            readonly $schema?: string;
+            /** @description Relative to your home, such as Projects/my-site */
+            folder: string;
+            /** @description The address to give the app. Made from the folder's name when left out */
+            slug?: string;
+        };
         "Create-userRequest": {
             /**
              * Format: uri
@@ -1784,6 +1934,27 @@ export interface components {
             gpu: boolean;
             internet: boolean;
             lan: boolean;
+        };
+        DeployDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/DeployDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            ended_at?: number;
+            failed_kind?: string;
+            message?: string;
+            missing?: components["schemas"]["MissingSettingDTO"][] | null;
+            /** Format: int64 */
+            number: number;
+            /** Format: int64 */
+            started_at?: number;
+            /** @enum {string} */
+            state: "copying" | "waiting" | "building" | "starting" | "live" | "failed" | "cancelled" | "replaced" | "needs_input";
         };
         Detail: {
             /**
@@ -2118,6 +2289,7 @@ export interface components {
             readonly $schema?: string;
             auto_restart: boolean;
             auto_update: boolean;
+            built?: boolean;
             /** @enum {string} */
             exposure: "restricted" | "public";
             exposure_locked?: boolean;
@@ -2136,6 +2308,7 @@ export interface components {
             short_description?: string;
             slug: string;
             state: string;
+            unpublished?: boolean;
             update: components["schemas"]["AppUpdateDTO"];
             url: string;
             version: string;
@@ -2401,6 +2574,12 @@ export interface components {
             used_by: components["schemas"]["AppUseDTO"][] | null;
             username: string;
         };
+        MissingSettingDTO: {
+            description?: string;
+            name: string;
+            secret: boolean;
+            title?: string;
+        };
         MooseAIDTO: {
             /**
              * Format: uri
@@ -2491,6 +2670,19 @@ export interface components {
             amount: number;
             currency: string;
             interval: string;
+        };
+        "Publish-appRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Publish-appRequest.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description The port the app listens on, when moose asked for it
+             */
+            port?: number;
         };
         RecoverRequest: {
             /**
@@ -2677,6 +2869,26 @@ export interface components {
             readonly $schema?: string;
             timezone: string;
         };
+        SettingDTO: {
+            name: string;
+            secret: boolean;
+            value?: string;
+        };
+        SettingInput: {
+            name: string;
+            secret?: boolean;
+            value: string;
+        };
+        SettingsDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SettingsDTO.json
+             */
+            readonly $schema?: string;
+            missing: components["schemas"]["MissingSettingDTO"][] | null;
+            settings: components["schemas"]["SettingDTO"][] | null;
+        };
         SetupRequest: {
             /**
              * Format: uri
@@ -2787,6 +2999,16 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        "Update-app-settingsRequest": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Update-app-settingsRequest.json
+             */
+            readonly $schema?: string;
+            remove?: string[] | null;
+            set?: components["schemas"]["SettingInput"][] | null;
+        };
         "Update-user-roleRequest": {
             /**
              * Format: uri
@@ -2846,6 +3068,7 @@ export interface components {
              * @example https://example.com/schemas/UserDTO.json
              */
             readonly $schema?: string;
+            app_hosting?: boolean;
             box_id?: string;
             /** Format: int64 */
             created_at: number;
@@ -3162,6 +3385,38 @@ export interface operations {
             };
         };
     };
+    "check-app-address": {
+        parameters: {
+            query?: {
+                /** @description A folder's name, or what the user typed */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddressDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "install-custom-app": {
         parameters: {
             query?: never;
@@ -3294,6 +3549,39 @@ export interface operations {
             };
         };
     };
+    "create-app-from-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Create-app-from-folderRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-app": {
         parameters: {
             query?: never;
@@ -3343,6 +3631,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-at-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtRiskDTO"];
                 };
             };
             /** @description Error */
@@ -3480,6 +3799,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Job"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-built-app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuiltAppDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "publish-app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Publish-appRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeployDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cancel-deploy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -3684,6 +4099,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppSecretsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-app-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-app-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Update-app-settingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDTO"];
                 };
             };
             /** @description Error */

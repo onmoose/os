@@ -35,6 +35,7 @@ func entryFor(man *manifest.Manifest) Entry {
 		Footprint:        man.Footprint(),
 		recommended:      man.Resources.Recommended,
 		needsRemap:       man.RootSetup || man.ImageUser,
+		preferredSlugs:   man.PreferredSlugs,
 	}
 	if man.Icon != "" {
 		e.IconURL = iconURL(man.ID)

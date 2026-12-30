@@ -30,6 +30,8 @@ type DockerDriver interface {
 	ImageInspect(ctx context.Context, image string) (RepoDigests, error)
 	ComposeUp(ctx context.Context, dir, project string) (string, error)
 	ComposeDown(ctx context.Context, dir, project string) (string, error)
+	// RemoveVolumes removes every volume labelled with the instance's id.
+	RemoveVolumes(ctx context.Context, instanceID string) error
 	ComposeStop(ctx context.Context, dir, project string) (string, error)
 	// RunningContainers lists the ids of the running containers of a compose
 	// project, by its label, without reading any compose file. StopContainer
@@ -273,6 +275,22 @@ func (cliDocker) ComposeUp(ctx context.Context, dir, project string) (string, er
 
 func (cliDocker) ComposeDown(ctx context.Context, dir, project string) (string, error) {
 	return composeRun(ctx, dir, project, "down", "-v")
+}
+
+func (cliDocker) RemoveVolumes(ctx context.Context, instanceID string) error {
+	out, err := exec.CommandContext(ctx, "docker", "volume", "ls", "-q",
+		"--filter", "label=moose.instance_id="+instanceID).Output()
+	if err != nil {
+		return fmt.Errorf("docker volume ls: %w", err)
+	}
+	names := strings.Fields(string(out))
+	if len(names) == 0 {
+		return nil
+	}
+	if out, err := exec.CommandContext(ctx, "docker", append([]string{"volume", "rm"}, names...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker volume rm: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (cliDocker) ComposeStop(ctx context.Context, dir, project string) (string, error) {

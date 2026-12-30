@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/onmoose/os/internal/hostagent"
+	"github.com/onmoose/os/internal/hostagent/buildbox"
 	"github.com/onmoose/os/internal/hostagent/clockhealth"
 	"github.com/onmoose/os/internal/hostagent/defaultgw"
 	"github.com/onmoose/os/internal/hostagent/diskusage"
@@ -53,7 +54,8 @@ func buildAgent() (*hostagent.Agent, func()) {
 		&pamverifier.PAMVerifier{Service: "moose"},
 		noopPublisher{},
 	)
-	a.UserMgr = &usermgr.LinuxUserManager{}
+	users := &usermgr.LinuxUserManager{}
+	a.UserMgr = users
 	a.Timezone = timezone.New()
 	// Same manager as the appliance: which factor is mandatory is the brain's
 	// decision, not host-agent's. Here it also carries more weight than on the
@@ -78,6 +80,11 @@ func buildAgent() (*hostagent.Agent, func()) {
 	// gateway, and the brain lets Caddy take a PROXY protocol header from that
 	// address only (ENVIRONMENT.md # Shared ingress, #685).
 	a.Gateway = defaultgw.New()
+
+	// Building a user's own app (APP_HOSTING.md, #727). Hosted only.
+	builds := buildbox.New("/var/lib/moose/build")
+	builds.OpenFolder, builds.RemapBase = users.OpenFolder, users.RemapBase
+	a.Builds = builds
 
 	return a, func() {}
 }

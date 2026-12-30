@@ -403,6 +403,22 @@ Available to **every** signed-in user — host-level state isn't per-user data (
 
 **No reconnect replay.** This channel is exempt from the `Last-Event-ID` buffer below — replaying stale samples is wrong for a live gauge. A reconnecting client resumes at the next live `sample`; the first event after any connect reports `cpu_pct`/`*_bps` rate fields as `null` (no prior sample to diff against), with real rates from the second sample on. It still counts against the ≤16-stream cap.
 
+#### Deploys of a built app (#727)
+
+An app moose builds from its owner's folder (`APP_HOSTING.md` # Publish a folder). Every route answers 404 when app hosting is off, and for an app that is not the caller's own. `GET /me` has `app_hosting: true` when the caller can use it.
+
+- `GET /api/v1/apps/address?name=My%20Trip` answers `{"slug": "my-trip", "free": true, "domain": ".box.example.app"}`: the name cleaned, whether it can be a new app's address, and what comes after it. When it cannot, it has `reason`, in words for the user, and `suggestion`, a free one near it.
+- `POST /api/v1/apps/from-folder` with `{"folder": "Projects/site", "slug": "my-trip"}` makes the app and starts its first publish. It answers with the app. `slug` is optional: without it the address is made from the folder's name. One that cannot be had is a 409 with the same words as `reason` above (location `slug`), and no app is made.
+- `GET /api/v1/apps/{id}/deploys` has the folder, the port the owner gave, and the last deploys, the newest first. A deploy in the state `needs_input` stopped before the build, and its `missing` lists the settings it needs: `{"name", "title", "description", "secret"}`.
+- `POST /api/v1/apps/{id}/deploys` publishes again, with an optional `port`.
+- `POST /api/v1/apps/{id}/deploys/{number}/cancel` stops one that is copied, waits or builds, and answers 409 later than that.
+- `GET /api/v1/apps/{id}/deploys/{number}/log` is a stream. Each frame is `data: {"text": "..."}` with one or more whole lines, and its `id` is a place in the log, so a reconnect goes on from there. An `event: end` comes when the deploy is over.
+- `GET /api/v1/apps/{id}/settings` answers `{"settings": [{"name": "REGION", "secret": false, "value": "eu"}]}`: what the owner typed. A secret one has no `value`. `missing` is what the newest publish asked for and still has no value, so a page can ask before or after the first publish.
+- `PUT /api/v1/apps/{id}/settings` with `{"set": [{"name", "value", "secret"}], "remove": ["NAME"]}` changes some of them and answers the new list. A name is in capital letters, and not one that moose or the system sets (422). A secret stays secret until it is removed. The app gets the change with its next publish. It is audited as `app.config.update`, with the names only. `GET /api/v1/apps/{id}/config` of a built app has no fields, and its `PUT` answers 409.
+- `GET /api/v1/apps/{id}/at-risk` answers `{"folders": ["/app/uploads"]}`: folders inside the app's container that hold what looks like data and that the next publish would lose (`APP_HOSTING.md` # Data that would be lost). The list is empty when there is nothing, when the app was never published, and when moose could not look. Asking can take up to 10 seconds, so the app page must not wait for it.
+
+The event `app.deploy_changed` (`instance_id`, `number`, `state`) says a deploy moved on. In the app list, `built` marks such an app, and `unpublished` one that never had a working version.
+
 ### Pattern D — WebSocket (future, reserved)
 
 Reserved for the web terminal (`NEXT.md` Tier 3). HTTP upgrade on the same server. No v1 pre-design. The terminal has its own security implications (root PTY = root on host) that need separate design — `AUTH.md` already locks the gating gesture (re-type dashboard password for a root shell).

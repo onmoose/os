@@ -144,6 +144,11 @@ func (s *Server) getAppConfig(ctx context.Context, in *struct {
 		return nil, err
 	}
 	caller, _ := auth.FromContext(ctx) // authorizeAppMutation already required it
+	// A built app's values change with a publish, so they are not here
+	// (builtapps.go # settings).
+	if inst, err := s.store.Get(in.ID); err == nil && inst.Built() {
+		return &struct{ Body AppConfigDTO }{Body: AppConfigDTO{Fields: []AppConfigFieldDTO{}, AIBindings: []AppAIBindingDTO{}, Missing: []string{}}}, nil
+	}
 	man, err := s.life.InstanceManifest(in.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("load manifest failed", err)
@@ -299,6 +304,10 @@ func (s *Server) updateAppConfig(ctx context.Context, in *struct {
 	}
 	caller, _ := auth.FromContext(ctx) // authorizeAppMutation already required it
 	tgt := audit.Target{Kind: "app", ID: id}
+	if inst, err := s.store.Get(id); err == nil && inst.Built() {
+		s.auditor.Record(ctx, audit.ActionAppConfigUpdate, tgt, nil, false)
+		return nil, huma.Error409Conflict("This app's settings change with its next publish.")
+	}
 	man, err := s.life.InstanceManifest(id)
 	if err != nil {
 		s.auditor.Record(ctx, audit.ActionAppConfigUpdate, tgt, nil, false)

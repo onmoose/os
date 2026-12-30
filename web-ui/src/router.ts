@@ -15,7 +15,10 @@ const routes: RouteRecordRaw[] = [
   // (the view guards the role; Installed apps hides the link from members).
   // Declared before /store/:id; Vue Router also ranks the static segment higher,
   // so "custom" never matches the app-detail param.
-  { path: "/store/custom", name: "store-custom", component: () => import("@/views/CustomInstallView.vue") },
+  // The first page asks what to add when the box can build the owner's own apps
+  // (#727), and goes straight to the compose form when it cannot.
+  { path: "/store/custom", name: "store-custom", component: () => import("@/views/CustomAppView.vue") },
+  { path: "/store/custom/compose", name: "store-custom-compose", component: () => import("@/views/CustomInstallView.vue") },
   // Pack page: one pack's apps, each with its own Install button. A pack never
   // installs in one step (APP_STORE.md # Landing page).
   { path: "/store/packs/:id", name: "store-pack", component: () => import("@/views/StorePackView.vue") },

@@ -166,6 +166,8 @@ The following `action` strings are the pinned v1 set. Defined as exported consts
 | `app.install` | Catalog (Door-1) app installed. |
 | `app.uninstall` | App uninstalled. |
 | `app.custom.create` | User-pasted (Door-2) compose installed. |
+| `app.publish` | A publish of an app built from its owner's folder ended, live or failed (#727). |
+| `app.publish_cancel` | A publish was cancelled. |
 | `user.create` | Admin created a new user via `POST /api/v1/users`. |
 | `user.role.change` | Admin changed a user's role via `PATCH /api/v1/users/:id`. |
 | `user.delete` | Admin deleted a user via `DELETE /api/v1/users/:id`. |

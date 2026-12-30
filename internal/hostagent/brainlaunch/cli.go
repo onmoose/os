@@ -2,6 +2,7 @@ package brainlaunch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -17,16 +18,32 @@ type CLIDocker struct{}
 // NewCLIDocker returns the production Docker backed by the `docker` CLI.
 func NewCLIDocker() CLIDocker { return CLIDocker{} }
 
-// ImagePresent uses `docker images -q <ref>`: it prints the image ID when the
-// image exists and nothing when it doesn't, exiting 0 either way — so a
-// non-empty result is "present" and a non-zero exit is a real Docker error
-// (daemon down), not "absent".
-func (CLIDocker) ImagePresent(ctx context.Context, ref string) (bool, error) {
-	out, err := exec.CommandContext(ctx, "docker", "images", "-q", ref).Output()
+// ImagePresent reports whether ImageID finds the image. It does not use
+// `docker images -q <ref>`, which prints nothing for an image ID, and the
+// control plane is started by ID (PinImages).
+func (c CLIDocker) ImagePresent(ctx context.Context, ref string) (bool, error) {
+	id, err := c.ImageID(ctx, ref)
+	return id != "", err
+}
+
+// ImageID inspects the image. Docker exits non-zero both for an image it does
+// not have and for a real error (daemon down), so the message tells them apart.
+func (CLIDocker) ImageID(ctx context.Context, ref string) (string, error) {
+	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).Output()
 	if err != nil {
-		return false, fmt.Errorf("docker images -q %s: %w", ref, err)
+		// Output, not CombinedOutput: a warning the CLI prints on success must
+		// not end up in the ID, which is saved and started from.
+		var stderr []byte
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			stderr = exit.Stderr
+		}
+		if strings.Contains(strings.ToLower(string(stderr)), "no such image") {
+			return "", nil
+		}
+		return "", fmt.Errorf("docker image inspect %s: %w\n%s", ref, err, stderr)
 	}
-	return strings.TrimSpace(string(out)) != "", nil
+	return strings.TrimSpace(string(out)), nil
 }
 
 func (CLIDocker) Load(ctx context.Context, tarPath string) error {

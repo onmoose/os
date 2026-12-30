@@ -249,6 +249,11 @@ type wireApp struct {
 	RootSetup bool `json:"root_setup,omitempty"`
 	ImageUser bool `json:"image_user,omitempty"`
 
+	// PreferredSlugs copies the manifest's preferred_slugs. The box keeps a
+	// user's own app off them (APP_HOSTING.md # The dashboard). The catalog
+	// service does not send them yet, so only the ids are kept off.
+	PreferredSlugs []string `json:"preferred_slugs,omitempty"`
+
 	// Resources copies the manifest's resources block: the memory and CPU the
 	// app recommends (APP_MANIFEST.md # B2). The box compares it with its own
 	// memory and cores to show on the app's store page whether the app fits

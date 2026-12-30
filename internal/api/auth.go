@@ -109,6 +109,9 @@ type UserDTO struct {
 	// (issue #469). False (and omitted) on appliance and for every other account,
 	// so appliance responses stay byte-unchanged.
 	Owner bool `json:"owner,omitempty"`
+	// AppHosting is true for an admin on a box that can build and host their own
+	// apps (#727). The dashboard shows nothing about it otherwise.
+	AppHosting bool `json:"app_hosting,omitempty"`
 	// UpdatePromptDismissed is true when the person closed the update
 	// prompt in this session without choosing (#633). Only GET /me sets it;
 	// a new session starts without it, so the prompt comes back at the next
@@ -147,6 +150,7 @@ func (s *Server) fullUserDTO(u store.User) (UserDTO, error) {
 			return UserDTO{}, err
 		}
 		dto.Owner = ownerID != "" && ownerID == u.ID
+		dto.AppHosting = s.life != nil && s.life.BuildsOn() && u.Role == store.RoleAdmin
 	}
 	return dto, nil
 }

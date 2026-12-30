@@ -206,6 +206,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/events", s.events)
 	mux.HandleFunc("GET /api/v1/system/live", s.systemLive)
 	mux.HandleFunc("GET /api/v1/apps/{id}/log", s.appLog)
+	mux.HandleFunc("GET /api/v1/apps/{id}/deploys/{number}/log", s.deployLog)
 
 	// Liveness probe for the control-plane updater (healthz.go). Raw, public,
 	// and outside /api/v1 — an operational probe, not part of the versioned API
@@ -273,6 +274,7 @@ func (s *Server) registerAll(api huma.API) {
 	s.registerAppFolders(api)
 	s.registerAppExposure(api)
 	s.registerAppAutoRestart(api)
+	s.registerBuiltApps(api)
 	s.registerAppUpdate(api)
 }
 
@@ -450,6 +452,11 @@ type InstanceDTO struct {
 	// (UPDATES.md # Per-app auto-update toggle, #631). On unless the owner
 	// turned it off.
 	AutoUpdate bool `json:"auto_update"`
+	// Built is true for an app moose builds from its owner's folder (#727).
+	// GET /apps/{id}/deploys has the rest. Unpublished is true while such an app
+	// never had a working version: it has no page to open and nothing to start.
+	Built       bool `json:"built,omitempty"`
+	Unpublished bool `json:"unpublished,omitempty"`
 	// Update is what the box knows about a new version of the app, and the
 	// last update that did not go through (UPDATES.md # 6).
 	Update AppUpdateDTO `json:"update"`
@@ -467,6 +474,8 @@ func (s *Server) toDTO(ctx context.Context, i store.Instance, ownerUsername stri
 	// publish failed.
 	url := ""
 	switch {
+	case i.Built() && s.life != nil:
+		url = s.life.URLOf(i)
 	case s.profile == profile.Hosted && s.boxID != "" && i.Slug != "":
 		url = profile.HostedAppURL(s.boxID, i.Slug)
 	case i.MDNSName != "":
@@ -481,6 +490,10 @@ func (s *Server) toDTO(ctx context.Context, i store.Instance, ownerUsername stri
 		OwnerUserID: i.OwnerUserID, OwnerUsername: ownerUsername, Scope: i.Scope,
 		Exposure: i.Exposure, AutoRestart: !i.AutoRestartOff,
 		AutoUpdate: !i.AutoUpdateOff, Update: appUpdateDTO(actor, i),
+		Built: i.Built(), Unpublished: i.Unpublished(),
+	}
+	if i.Unpublished() {
+		dto.ExposureLocked = true // no manifest yet to read it from
 	}
 	if e != nil {
 		dto.IconURL = e.IconURL

@@ -21,6 +21,48 @@ Keep entries skimmable. The detailed rationale lives in the affected doc; this f
 
 ---
 
+## 2026-12-30 — App hosting: no question about databases, and settings that can stay empty (#688)
+
+**Previously:** when only a library pointed to a database, the app page asked if the app needs one. Every setting with no value in `.env.example` had to be filled in.
+**Now:** (1) A library counts when the code also reads the address of a database, and nobody is asked. (2) The settings a rule found can stay empty, and moose asks for them once. A required one of `moose.yml` still needs a value.
+**Why:** (1) Most users cannot answer the question. (2) One real project lists 16 empty names, and most are optional.
+**Affected docs:** `APP_HOSTING.md` # Databases, # Settings.
+
+## 2026-12-30 — App hosting: the rules after building real projects (#688)
+
+**Previously:** the table of rules came from reading 38 repos. A project with Vite was a static site, and Python had no default version.
+**Now:** (1) TanStack Start, Nuxt and nitro have a rule of their own, which runs the server the build makes. (2) Python is 3.12 when the project does not say. (3) A Django project runs with a small settings file of moose's around its own.
+**Why:** We built and ran 28 projects. (1) Lovable now makes TanStack Start apps, which would have been published as an empty site. (2) Seven of seven older package versions we tried have a ready-made build for 3.12, and none has one for 3.13. (3) Most Django projects accept only `localhost`, so each visitor would get an error page while moose thinks the app is good.
+**Affected docs:** `APP_HOSTING.md` # No Dockerfile.
+
+## 2026-12-29 — App hosting: picking a folder leads to one page with the address and Publish (#688)
+
+**Previously:** picking a folder made the app at once, under an address made from the folder's name, and started the build (point 2 of "picking a folder makes and publishes the app").
+**Now:** picking a folder leads to one page with the app's address, filled in from the folder's name and editable, and a **Publish** button. Missing settings are still asked for on the app page. Changing the address of an app that is there is not decided.
+**Why:** the address is easiest to choose before anybody has the link.
+**Affected docs:** `APP_HOSTING.md` # Publish a folder: the first slice, `BRAIN_UI_PROTOCOL.md`.
+
+## 2026-12-29 — App hosting: moose works out how to run a project, and settings reach the build (#688)
+
+**Previously:** the project had to bring a `Dockerfile`, and moose never guessed how to run an app. No setting reached a build step. `moose.yml` came after the repo URL, and could not give a value to the app under the app's own name. Who clones a repo was open.
+**Now:** (1) When there is no `Dockerfile`, moose writes one, from a few rules of its own for Node, Vite, Python and static sites. (2) Rules also find the databases and the settings. The user is asked only for what is missing. (3) Projects the rules do not cover wait for the planned OS-wide agent. Both, and the user, fill in the same `moose.yml`. (4) Every setting the user enters reaches the build and the running app. Only the address of a database moose made stays out of the build. (5) A compose file is read for hints and never run. (6) `moose.yml` is built together with the repo URL, and has `env`, `dockerfile` and `context`. (7) A container of its own clones the repo. (8) The app page lets the user change the settings they entered, and add one.
+**Why:** (1) Of 21 public repos made with Lovable, Bolt or v0, 2 had a Dockerfile. Our users will not know what one is. We looked at Railpack, which does this for many languages, and turned it down: it is another company's project, its plan is made for its own builder, and our users' projects come in a few kinds. (3) A list of rules for every odd repo would never end. (4) Vite and Next.js build settings into their pages, and some projects do not build without them. A limit to names such as `VITE_` would need a list that keeps growing, and it protects little: the running app has the same secrets, much of the same code, and the internet. (7) The brain must read the files before the build, and a private repo's token must never reach the builder. (8) Keys change, and without this the only way is to remove the app and its data.
+**Affected docs:** `APP_HOSTING.md` # Import a project: the second slice, `NEXT.md` # App hosting from a repo.
+
+## 2026-12-29 — App hosting: picking a folder makes and publishes the app, and everything else is on the app page (#688)
+
+**Previously:** the first slice only published a folder, and publishing it again came with redeploy, in a later step. **Publish a folder** was a link of its own in Settings → Installed apps, with a form. How the folder reaches the build, where builds live, how a built image is pinned and how a deploy is recorded were open. A store app keeps every data copy for 7 days, and its image may not change user.
+**Now:** (1) **Publish again** is in the first slice. (2) The way in is the **Custom app** link: pick a folder, and moose makes the app, opens its page, builds it and publishes it, with no form and no extra step. (3) The app page has everything else: the log, Publish again, rollback, uninstall. A first publish that fails keeps the app, as failed. (4) Automatic publish for a folder is for later, as a switch that is off by default. (5) The brain runs the build through the socket proxy, and host-agent only copies the folder and sets up the disk, the swap and the memory limits. (6) A built image is pinned by its ID, and a missing one is not rebuilt by moose. (7) A built app may change its image user, and it keeps only the newest data copy. (8) App hosting is off while the app domain setting is empty.
+**Why:** (1) An app nobody can change is not useful. (2) and (3) One place for everything, and a failed build is easier to fix when its app is still there. (4) A folder has no clear sign that the work is finished, so a half-finished version could go live. (5) host-agent changes only with an OS update, and the brain already does everything else in Docker. (6) The copy of the source is gone after the build. (7) A developer adds a `USER` line one day, and publishes many times a day. (8) A release cannot ship the feature by accident.
+**Affected docs:** `APP_HOSTING.md` # Publish a folder: the first slice, `NEXT.md` # App hosting from a repo.
+
+## 2026-12-29 — App hosting: the sandbox tier, waiting builds, old versions and build memory (#688)
+
+**Previously:** the tier of a built app, and what a second build does while one runs, were open. A build had a hard limit of 2 GB of memory, or half the box's if that was less, and 5 GB of cache.
+**Now:** (1) moose picks the tier from the built image: a `USER` that is not root gets the strict sandbox, anything else gets the caps tier. The user is not asked. (2) A publish that arrives during a build waits, and only the newest waiting one of an app is built. (3) One old version is kept. (4) A build has a soft memory limit of half the box's RAM, a hard one 1 GB above it, and 4 GB of swap, and 10 GB of disk for its cache.
+**Why:** (1) nginx, which many static sites use, does not start in the strict sandbox, and a non-technical user cannot judge the question. Some store apps run in the caps tier already. Trying strict first was turned down: a failed first start can leave half-written data. The cost is that some apps get the caps tier without needing it. (2) The last click is what the user wants to see. (3) Disk space on a small box. (4) On the hosted image a hard limit of 2 GB killed normal Next.js and static site builds, also with swap (`docs/dev/spikes/build-sandbox.md`).
+**Affected docs:** `APP_HOSTING.md`, `NEXT.md` # App hosting from a repo.
+
 ## 2026-12-29 — Compose admission is an allowlist
 
 **Previously:** admission refused a list of compose keys and values, and let every other key through.

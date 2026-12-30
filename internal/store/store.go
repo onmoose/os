@@ -61,6 +61,9 @@ type Instance struct {
 	// host owners. That is also the value every row from before the column
 	// gets.
 	UsernsTier string
+	// Source is SourceBuilt for an app built from its owner's own files (#727),
+	// and "" for every other one. Set once, when the app is made.
+	Source string
 	// AutoRestartOff turns off the automatic restart of an app that stays
 	// unresponsive (#598, HEALTH.md # Automatic restart). The zero value is on,
 	// so every instance, new or from before the column, is restarted by
@@ -236,6 +239,7 @@ func (s *Store) migrate() error {
 			update_last_from TEXT NOT NULL DEFAULT '',
 			update_last_at INTEGER NOT NULL DEFAULT 0,
 			update_last_auto INTEGER NOT NULL DEFAULT 0,
+			source      TEXT NOT NULL DEFAULT '',
 			created_at  INTEGER NOT NULL
 		);
 		CREATE TABLE IF NOT EXISTS instance_images (
@@ -533,6 +537,10 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(madeFoldersDDL); err != nil {
 		return err
 	}
+	// Apps built from a user's own files (builtapps.go, #727). New tables too.
+	if _, err := s.db.Exec(builtAppsDDL); err != nil {
+		return err
+	}
 
 	// Idempotent migrations: add new columns when an older DB predates them.
 	// SQLite doesn't support IF NOT EXISTS on ALTER TABLE; we detect existence
@@ -595,6 +603,8 @@ func (s *Store) migrate() error {
 		{"instances", "update_last_from", "ALTER TABLE instances ADD COLUMN update_last_from TEXT NOT NULL DEFAULT ''"},
 		{"instances", "update_last_at", "ALTER TABLE instances ADD COLUMN update_last_at INTEGER NOT NULL DEFAULT 0"},
 		{"instances", "update_last_auto", "ALTER TABLE instances ADD COLUMN update_last_auto INTEGER NOT NULL DEFAULT 0"},
+		// No app from before the column was built by moose (#727).
+		{"instances", "source", "ALTER TABLE instances ADD COLUMN source TEXT NOT NULL DEFAULT ''"},
 		{"users", "updates_seen_at", "ALTER TABLE users ADD COLUMN updates_seen_at INTEGER NOT NULL DEFAULT 0"},
 		{"mail_providers", "provider_type", "ALTER TABLE mail_providers ADD COLUMN provider_type TEXT NOT NULL DEFAULT 'custom'"},
 		{"users", "display_name", "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"},
@@ -607,6 +617,10 @@ func (s *Store) migrate() error {
 		// The backup source an image was pulled from (#588). '' on rows from
 		// before it, and on every upstream pull: the image is then repo@digest.
 		{"instance_images", "ref", "ALTER TABLE instance_images ADD COLUMN ref TEXT NOT NULL DEFAULT ''"},
+		// The VOLUME paths a built app keeps (builtapps.go).
+		{"built_apps", "volumes", "ALTER TABLE built_apps ADD COLUMN volumes TEXT NOT NULL DEFAULT '[]'"},
+		{"app_deploys", "missing", "ALTER TABLE app_deploys ADD COLUMN missing TEXT NOT NULL DEFAULT '[]'"},
+		{"app_deploys", "settings", "ALTER TABLE app_deploys ADD COLUMN settings TEXT NOT NULL DEFAULT '[]'"},
 	} {
 		has, hErr := s.hasColumn(col.table, col.name)
 		if hErr != nil {
@@ -1091,9 +1105,9 @@ func (s *Store) Create(i Instance) error {
 		return fmt.Errorf("invalid instance userns tier %q", i.UsernsTier)
 	}
 	_, err := s.db.Exec(
-		`INSERT INTO instances (id, manifest_id, name, slug, version, state, mdns_name, owner_user_id, scope, service_uid, service_gid, exposure, userns_tier, created_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		i.ID, i.ManifestID, i.Name, i.Slug, i.Version, i.State, i.MDNSName, i.OwnerUserID, i.Scope, i.ServiceUID, i.ServiceGID, i.Exposure, i.UsernsTier, i.CreatedAt.Unix())
+		`INSERT INTO instances (id, manifest_id, name, slug, version, state, mdns_name, owner_user_id, scope, service_uid, service_gid, exposure, userns_tier, source, created_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		i.ID, i.ManifestID, i.Name, i.Slug, i.Version, i.State, i.MDNSName, i.OwnerUserID, i.Scope, i.ServiceUID, i.ServiceGID, i.Exposure, i.UsernsTier, i.Source, i.CreatedAt.Unix())
 	return err
 }
 
@@ -1229,7 +1243,7 @@ func (s *Store) Delete(id string) error {
 	return err
 }
 
-const instanceColumns = `id, manifest_id, name, slug, version, state, mdns_name, owner_user_id, scope, service_uid, service_gid, pending_recreate, exposure, userns_tier, auto_restart_off, auto_restarts, auto_restart_last_at, auto_update_off, update_version, update_status, update_reason, update_failed_version, update_failed_kind, update_failed_message, update_failed_at, update_failed_count, update_tried_version, update_tried_night, update_wants, update_approved_version, update_approved_access, update_approved_by, update_approved_at, update_declined_version, update_failed_auto, update_failed_acked, update_last_from, update_last_at, update_last_auto, created_at`
+const instanceColumns = `id, manifest_id, name, slug, version, state, mdns_name, owner_user_id, scope, service_uid, service_gid, pending_recreate, exposure, userns_tier, auto_restart_off, auto_restarts, auto_restart_last_at, auto_update_off, update_version, update_status, update_reason, update_failed_version, update_failed_kind, update_failed_message, update_failed_at, update_failed_count, update_tried_version, update_tried_night, update_wants, update_approved_version, update_approved_access, update_approved_by, update_approved_at, update_declined_version, update_failed_auto, update_failed_acked, update_last_from, update_last_at, update_last_auto, source, created_at`
 
 func (s *Store) Get(id string) (Instance, error) {
 	return scan(s.db.QueryRow(
@@ -1897,7 +1911,7 @@ func scan(row scanner) (Instance, error) {
 		&i.UpdateFailure.Version, &i.UpdateFailure.Kind, &i.UpdateFailure.Message, &failedAt, &i.UpdateFailure.Count,
 		&i.UpdateTry.Version, &i.UpdateTry.Night,
 		&wants, &i.UpdateApproval.Version, &i.UpdateApproval.Access, &i.UpdateApproval.By, &approvedAt, &i.UpdateDeclined,
-		&failedAuto, &failedAcked, &i.LastUpdate.From, &lastAt, &lastAuto, &created)
+		&failedAuto, &failedAcked, &i.LastUpdate.From, &lastAt, &lastAuto, &i.Source, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Instance{}, ErrNotFound
 	}

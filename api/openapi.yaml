@@ -247,6 +247,31 @@ components:
       required:
         - job_id
       type: object
+    AddressDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AddressDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        domain:
+          type: string
+        free:
+          type: boolean
+        reason:
+          type: string
+        slug:
+          type: string
+        suggestion:
+          type: string
+      required:
+        - slug
+        - free
+        - domain
+      type: object
     AiProvidersOutputBody:
       additionalProperties: false
       properties:
@@ -695,6 +720,25 @@ components:
         - instance_id
         - name
       type: object
+    AtRiskDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AtRiskDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        folders:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - folders
+      type: object
     AuditEventDTO:
       additionalProperties: false
       properties:
@@ -888,6 +932,32 @@ components:
         week:
           $ref: "#/components/schemas/UsageWindowDTO"
       type: object
+    BuiltAppDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/BuiltAppDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        deploys:
+          items:
+            $ref: "#/components/schemas/DeployDTO"
+          type:
+            - array
+            - "null"
+        folder:
+          type: string
+        port:
+          format: int64
+          type: integer
+      required:
+        - folder
+        - port
+        - deploys
+      type: object
     Category:
       additionalProperties: false
       properties:
@@ -1067,6 +1137,25 @@ components:
         ui:
           type: string
       type: object
+    Create-app-from-folderRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Create-app-from-folderRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        folder:
+          description: Relative to your home, such as Projects/my-site
+          type: string
+        slug:
+          description: The address to give the app. Made from the folder's name when left out
+          type: string
+      required:
+        - folder
+      type: object
     Create-userRequest:
       additionalProperties: false
       properties:
@@ -1148,6 +1237,55 @@ components:
         - gpu
         - folders
         - devices
+      type: object
+    DeployDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/DeployDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        created_at:
+          format: int64
+          type: integer
+        ended_at:
+          format: int64
+          type: integer
+        failed_kind:
+          type: string
+        message:
+          type: string
+        missing:
+          items:
+            $ref: "#/components/schemas/MissingSettingDTO"
+          type:
+            - array
+            - "null"
+        number:
+          format: int64
+          type: integer
+        started_at:
+          format: int64
+          type: integer
+        state:
+          enum:
+            - copying
+            - waiting
+            - building
+            - starting
+            - live
+            - failed
+            - cancelled
+            - replaced
+            - needs_input
+          type: string
+      required:
+        - number
+        - state
+        - created_at
       type: object
     Detail:
       additionalProperties: false
@@ -1908,6 +2046,8 @@ components:
           type: boolean
         auto_update:
           type: boolean
+        built:
+          type: boolean
         exposure:
           enum:
             - restricted
@@ -1949,6 +2089,8 @@ components:
           type: string
         state:
           type: string
+        unpublished:
+          type: boolean
         update:
           $ref: "#/components/schemas/AppUpdateDTO"
         url:
@@ -2573,6 +2715,21 @@ components:
         - created_at
         - used_by
       type: object
+    MissingSettingDTO:
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        name:
+          type: string
+        secret:
+          type: boolean
+        title:
+          type: string
+      required:
+        - name
+        - secret
+      type: object
     MooseAIDTO:
       additionalProperties: false
       properties:
@@ -2786,6 +2943,21 @@ components:
         - amount
         - currency
         - interval
+      type: object
+    Publish-appRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Publish-appRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        port:
+          description: The port the app listens on, when moose asked for it
+          format: int64
+          type: integer
       type: object
     RecoverRequest:
       additionalProperties: false
@@ -3143,6 +3315,58 @@ components:
       required:
         - timezone
       type: object
+    SettingDTO:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        secret:
+          type: boolean
+        value:
+          type: string
+      required:
+        - name
+        - secret
+      type: object
+    SettingInput:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        secret:
+          type: boolean
+        value:
+          type: string
+      required:
+        - name
+        - value
+      type: object
+    SettingsDTO:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SettingsDTO.json
+          format: uri
+          readOnly: true
+          type: string
+        missing:
+          items:
+            $ref: "#/components/schemas/MissingSettingDTO"
+          type:
+            - array
+            - "null"
+        settings:
+          items:
+            $ref: "#/components/schemas/SettingDTO"
+          type:
+            - array
+            - "null"
+      required:
+        - settings
+        - missing
+      type: object
     SetupRequest:
       additionalProperties: false
       properties:
@@ -3363,6 +3587,29 @@ components:
       required:
         - count
       type: object
+    Update-app-settingsRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Update-app-settingsRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        remove:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        set:
+          items:
+            $ref: "#/components/schemas/SettingInput"
+          type:
+            - array
+            - "null"
+      type: object
     Update-user-roleRequest:
       additionalProperties: false
       properties:
@@ -3481,6 +3728,8 @@ components:
           format: uri
           readOnly: true
           type: string
+        app_hosting:
+          type: boolean
         box_id:
           type: string
         created_at:
@@ -3712,6 +3961,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Install an app (job)
+  /api/v1/apps/address:
+    get:
+      operationId: check-app-address
+      parameters:
+        - description: A folder's name, or what the user typed
+          explode: false
+          in: query
+          name: name
+          schema:
+            description: A folder's name, or what the user typed
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddressDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Whether an address is free for a new built app
   /api/v1/apps/custom:
     post:
       operationId: install-custom-app
@@ -3804,6 +4078,29 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Render elected Door-2 permissions as the Edit-as-YAML overlay (admin-only)
+  /api/v1/apps/from-folder:
+    post:
+      operationId: create-app-from-folder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Create-app-from-folderRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstanceDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Make an app from a folder with a Dockerfile, build it and publish it (hosted, admin only)
   /api/v1/apps/{id}:
     delete:
       operationId: uninstall-app
@@ -3849,6 +4146,29 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get one app instance
+  /api/v1/apps/{id}/at-risk:
+    get:
+      operationId: get-at-risk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AtRiskDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The folders a built app wrote to that the next publish would lose
   /api/v1/apps/{id}/auto-restart:
     put:
       operationId: set-app-auto-restart
@@ -3958,6 +4278,82 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Update an app instance's user-supplied configuration (owner or admin)
+  /api/v1/apps/{id}/deploys:
+    get:
+      operationId: get-built-app
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuiltAppDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Where a built app comes from, and its last deploys
+    post:
+      operationId: publish-app
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Publish-appRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Build a built app's folder again and publish it
+  /api/v1/apps/{id}/deploys/{number}/cancel:
+    post:
+      operationId: cancel-deploy
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: number
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Stop a deploy that waits or builds
   /api/v1/apps/{id}/exposure:
     put:
       operationId: set-app-exposure
@@ -4115,6 +4511,57 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Reveal an app instance's owner-visible setup secrets (owner or admin)
+  /api/v1/apps/{id}/settings:
+    get:
+      operationId: get-app-settings
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The values the owner gave a built app
+    put:
+      operationId: update-app-settings
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Update-app-settingsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDTO"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Change the values of a built app. They reach it with its next publish
   /api/v1/apps/{id}/start:
     post:
       operationId: start-app

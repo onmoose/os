@@ -1,6 +1,6 @@
 # Spike: the build sandbox for user apps
 
-> **Local part, 2026-12-28, for #688.** Tests the design in `docs/specs/APP_HOSTING.md` # The build sandbox. The check on the hosted OS image in CI is still to do.
+> **2026-12-28 and 2026-12-29, for #688.** Tests the design in `docs/specs/APP_HOSTING.md` # The build sandbox: first in a local VM, then on the hosted OS image in CI with real apps (# On the hosted image). Where the two differ, the hosted image is right.
 
 ## The question
 
@@ -19,7 +19,7 @@ A local QEMU VM with 2 CPUs and 2 GB of RAM: Debian 13, kernel 6.12.122 (`linux-
 - **Seven system calls added to Docker's default seccomp profile:** `unshare`, `mount`, `umount2`, `clone`, `setns`, `pivot_root`, `sethostname`. A build fails without any one of them. `clone3`, `chroot` and `keyctl` are not needed.
 - **`--cap-drop ALL --cap-add SETUID --cap-add SETGID`.** `newuidmap` needs the two.
 - **No `no-new-privileges`.** `newuidmap` gets its rights from the file, so the builder fails with the flag on. An app keeps the flag.
-- **A smaller id range.** The image's `/etc/subuid` starts at 100000, and a container under the remap only has ids 0 to 65535, so the stock image fails. Mounting `user:2000:63000` over `/etc/subuid` and `/etc/subgid` fixes it.
+- **A smaller id range.** The image's `/etc/subuid` starts at 100000, and a container under the remap only has ids 0 to 65535, so the stock image fails. Mounting a smaller range over `/etc/subuid` and `/etc/subgid` fixes it. The local test used `user:2000:63000`, which has no id for `nobody` (65534). Use `user:1:999` and `user:1001:64535`, which give a build ids 0 to 65534.
 - **`--oci-worker-no-process-sandbox`.** Without it a build step asks for a session keyring, which seccomp refuses. The cost is that a build step sees the builder's own processes. It could not read their environment or their files.
 
 ## What was measured
@@ -47,9 +47,40 @@ Rootless BuildKit does not start under `runsc` (release 20261228.0): it is refus
 
 The hosted image has `libapparmor1` but not the `apparmor` package (`dev/cloud/expected-packages.txt`). In the VM, with the package removed, a container ran `unconfined`, although `docker info` still listed AppArmor. So a box very likely runs its apps with no AppArmor profile today, while `THREAT_MODEL.md` counts on Docker's default one. This is not checked on a real box yet.
 
+## On the hosted image
+
+`dev/cloud/build-sandbox/` boots the hosted boot-proof image in CI, with the size of a real box and with internet, and builds apps from their git URLs (`.github/workflows/ci-build-sandbox.yml`). The smallest box has 2 CPUs and 4 GB of RAM. The control plane runs next to the builder.
+
+**The sandbox holds.** The builder does not start under Docker's default AppArmor profile, and does under `moose-builder.apparmor`. A hostile build step was refused every risky system call it tried, writes to `/proc/sys/kernel/core_pattern` and `/proc/sysrq-trigger`, private addresses, the metadata address and port 25 (in the local VM, without the firewall rules, the private addresses and port 25 were open). It can send signals to the builder's own processes, so it can stop its own build. A tar with its names taken out left the Caddy tag alone.
+
+**Real apps**, built on the smallest box:
+
+| App | Build | Rebuild, nothing changed | Runs in |
+|---|---|---|---|
+| Gatus (Go) | 71 s, 789 MB of memory | 1 s | the strict sandbox |
+| changedetection.io (Python, `apt`) | 91 s, 419 MB | 4 s | the strict sandbox |
+| Excalidraw (static site, nginx) | 109 to 190 s with the soft limit | 2 s | the caps tier: nginx changes file owners at start |
+| Umami (Next.js, Postgres) | 209 to 259 s with the soft limit | 3 to 6 s | the strict sandbox |
+
+A rebuild after a real code change takes longer than the rebuild column.
+
+**Memory** is what decides whether a heavy app builds:
+
+| Setup, on the smallest box | Umami | Excalidraw |
+|---|---|---|
+| 2 GB hard limit | failed after 17 min | failed after 15 min |
+| 2 GB hard limit and 4 GB of swap | passed 1 of 5 | passed 1 of 1 |
+| 2 GB soft limit, 3 GB hard limit, 4 GB of swap | passed 3 of 3 | passed 3 of 3 |
+
+In three of the failures with swap we have the kernel's log: the build was killed at 2 GB with at least two thirds of the swap free. The working setup changes two things at once, the soft limit and the extra 1 GB below the hard one, and we did not test them apart. On the 8 GB box, with a 4 GB limit and no swap, Umami built in 201 s and used 3.6 GB.
+
+**The rest of the box** stayed fast. The dashboard was asked every second during each build. It always answered, and the slowest answer was 182 ms.
+
+**Disk:** one Umami build left about 5 GB in BuildKit's folder.
+
 ## Not tested
 
-- The hosted OS image itself.
-- A build that needs close to 2 GB of memory.
-- BuildKit's cache kept between builds. A kept cache must live on a volume with a fixed size, because garbage collection cannot stop a running step from filling the disk.
-- Whether a build step can kill or change the builder's processes. The design already treats the builder and its tar as hostile.
+- Real build speed and the real network on a hosted box.
+- A private repo.
+- More than one app sharing the cache folder, and cleaning it up.
+- A build while the box's own apps use most of its memory.

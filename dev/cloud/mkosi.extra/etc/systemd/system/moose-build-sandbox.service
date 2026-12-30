@@ -1,0 +1,21 @@
+# Hosted cloud image: the two layers of the build sandbox that must be there
+# before a build (#727, docs/specs/APP_HOSTING.md # Who does what): the builder's
+# AppArmor profile and its firewall rules. host-agent checks both before every
+# build and refuses the build when one is missing, so a failure here stops
+# builds, never the box.
+#
+# apparmor.service is masked on this image, so it does not load the profile.
+[Unit]
+Description=moose: the build sandbox's AppArmor profile and firewall
+Documentation=https://github.com/onmoose/os/blob/main/docs/specs/APP_HOSTING.md
+Before=docker.service host-agent.service
+After=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/apparmor_parser -r --skip-cache /etc/moose/build-sandbox/moose-builder.apparmor
+ExecStart=/usr/sbin/nft -f /etc/moose/build-sandbox/firewall.nft
+
+[Install]
+WantedBy=multi-user.target

@@ -40,27 +40,28 @@ The **seed is how it gets there.** It is the only per-box channel a real box has
 
 ### App hosting from a repo (`APP_HOSTING.md`)
 
-The app domain, the way private repos are reached and the build sandbox's security design were decided on 2026-12-17, and the order of the work on 2026-12-28 (`DECISIONS.md`, `APP_HOSTING.md` # The order of the work). What still blocks the first slice:
+The big decisions are made (`DECISIONS.md` 2026-12-17, 12-28 and 12-29), and `APP_HOSTING.md` # Publish a folder: the first slice is the design of the first slice, and # Import a project: the second slice of the next one. What is still open:
 
-- **The last check of the build sandbox,** on the hosted OS image in `CI / Cloud image`. The local part is done (`docs/dev/spikes/build-sandbox.md`): rootless BuildKit works under the remap with a tight seccomp profile, and gVisor is not in the first version. The local part ran with no AppArmor, so this check also finds the AppArmor profile the builder needs.
-- **The app domain.** It is bought with the product's new name, and the feature does not ship before then. It does not block building or testing.
-- **What the build must define before slice 1:**
-  - who clones a repo (BuildKit's own git context, a one-shot git container, or `git` in the brain image);
-  - how a folder source reaches the build, since the brain does not mount `/home` (a host-agent copy op, or a read-only bind with the #604 risk);
-  - where build folders and the cache live on disk;
-  - a "local" pin kind next to digest pins, and what happens when a built image is missing (rebuild from the recorded commit, or fail with a plain message);
-  - an update entry point fed by the build, not the catalog, and `updatecheck` and the nightly loop skipping built apps;
-  - the userns tier of a built app: the image tier keeps the Dockerfile's `USER`, but `mount_source` is a folder bind (host tier), and admission refuses `image_user` with folders;
-  - whether the health wait probes the port of an app with no `HEALTHCHECK`;
-  - a built app's scope, `manifest_id` and slug when two repos share a name;
-  - the `moose.yml` schema: its own type and version field in `internal/manifest`, how `port`, `context`, `data`, `mount_source` and `services` map onto the manifest, and which other manifest keys it allows;
-  - the deploys table, how many deploys and logs are kept, queue or refuse a second build, a build that a brain restart cuts off, the endpoints, the job kind and the audit action names;
-  - the takedown channel: a new control-plane to box channel, or off the box.
+**Before launch:**
+
+- **The app domain.** It is bought with the product's new name. Its cert, its acme-dns record and the sign-in on it are a slice of their own.
+- **Managed databases start by tag** (`internal/lifecycle/services.go`). The brain takes the names out of a built image, and today that is the only thing that keeps a build away from those tags.
+- **A lost pin is made again from the tag.** When the pinned Caddy or UI image is gone from a box, host-agent looks its ID up from the local tag again (`internal/hostagent/brainlaunch/pins.go`), and a ledger from before the pins can still name a tag. Nothing on a box removes those images today.
+- **The release that ships app hosting must require a host-agent that pins the control-plane images** (`minimum_host_agent`), or an older box could build apps while Caddy still starts by tag. The move of an older box must be tested.
+- **The limits that are decided but not in the first slice:** bandwidth and connection caps, a cap on builds per hour, and the record of where a build connected.
+- **The takedown channel** for public apps: a new control-plane to box channel, or off the box.
+- **Store apps' preferred slugs.** A user's app must not take the address a store app would get. The catalog listing does not send `preferred_slugs`, so a box only keeps off the ids until the catalog service adds the field (`onmoose/store`). The box already reads it.
+
+**Before the slice that needs it:**
+
+- **Data written outside the data folder.** Whether `docker diff` tells real data from noise well enough to warn the user (`APP_HOSTING.md` # Data that would be lost).
+- **A project with a separate frontend and backend.** Left out of the second slice. It is 7 of the 38 repos we looked at.
+- **`mount_source` and the tier.** It is a folder bind (host tier), and admission refuses `image_user` with folders.
 
 Private repos and deploy on push also need the moose GitHub App and the token and webhook calls on the control plane. The box's signed requests (`SERVICE_PROVISIONING.md` # The box-level moose account (hosted)) already prove which box asks.
 
 **Context:** `APP_HOSTING.md` # The build sandbox, # Private repos, # Public URLs and the app domain, # Abuse, `APP_LIFECYCLE.md` # image digest pinning, `APP_ISOLATION.md` # User-namespace tiers.
-**Why Tier 1:** the open points above decide the shape of the first slice.
+**Why Tier 1:** the launch waits for the first group.
 
 ---
 

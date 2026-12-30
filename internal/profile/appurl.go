@@ -23,7 +23,22 @@ func HostedAppHost(boxID, slug string) string {
 // HostedAppHost, since the box always holds a real Let's Encrypt wildcard cert
 // (always-on, no toggle: ENVIRONMENT.md # Networking & discovery).
 func HostedAppURL(boxID, slug string) string {
-	return hostedScheme + "://" + HostedAppHost(boxID, slug)
+	return AppURL(HostedAppHost(boxID, slug))
+}
+
+// AppURL is the user-facing URL of an app's public host.
+func AppURL(host string) string { return hostedScheme + "://" + host }
+
+// AppDomain is the domain of the apps users build themselves (#727,
+// APP_HOSTING.md # The app domain setting), apart from the domain of the box.
+// It is empty until the domain is bought, and while it is empty app hosting is
+// off on every box.
+const AppDomain = ""
+
+// BuiltAppHost is the public host of an app the box built from its owner's
+// files, on the app domain: "<slug>.<box-id>.<domain>".
+func BuiltAppHost(domain, boxID, slug string) string {
+	return slug + "." + boxID + "." + domain
 }
 
 // hostedScheme is the scheme of every hosted URL the box hands out. It is

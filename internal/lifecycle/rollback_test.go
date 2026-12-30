@@ -25,6 +25,25 @@ const (
 	upDigest3 = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
 )
 
+// wantReclaimed checks that the image of a version that was taken back is
+// removed once the old version's containers took the place of its own. Docker
+// refuses to remove an image that a stopped container still uses.
+func (e *testEnv) wantReclaimed(t *testing.T, image string) {
+	t.Helper()
+	made, removed := -1, -1
+	for i, c := range e.docker.Calls() {
+		switch {
+		case c.method == "ComposeUp" || c.method == "ComposeCreate":
+			made = i
+		case c.method == "RemoveImage" && strings.Contains(c.args[0].(string), image):
+			removed = i
+		}
+	}
+	if removed < made || removed < 0 {
+		t.Errorf("image %s: last removed at call %d, the old containers were made at %d", image, removed, made)
+	}
+}
+
 // versionsMigrate makes each new version write its own data when it starts,
 // and the versions in bad never become healthy.
 func (e *testEnv) versionsMigrate(t *testing.T, bad ...string) {
@@ -124,6 +143,7 @@ func TestRollbackByHand(t *testing.T) {
 	if !strings.Contains(e.onDisk(t, inst.ID), upImage1) {
 		t.Fatal("the old compose is not back")
 	}
+	e.wantReclaimed(t, upDigest2)
 	if pins, _ := e.store.GetInstanceImages(inst.ID); !slices.Equal(pinDigests(t, pins), []string{upDigest1}) {
 		t.Fatalf("pins %v", pins)
 	}

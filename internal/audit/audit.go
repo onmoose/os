@@ -30,6 +30,10 @@ const (
 	ActionAppInstall      = "app.install"
 	ActionAppUninstall    = "app.uninstall"
 	ActionAppCustomCreate = "app.custom.create"
+	// A publish of an app built from its owner's folder (#727), when it has
+	// ended, and the cancel of one.
+	ActionAppPublish       = "app.publish"
+	ActionAppPublishCancel = "app.publish_cancel"
 
 	// User management actions (USERS_AND_GROUPS.md).
 	ActionUserCreate         = "user.create"

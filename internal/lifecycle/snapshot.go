@@ -156,6 +156,11 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id string) (Snapshot, error)
 		if data, err = m.fallbackDataPaths(id); err != nil {
 			return Snapshot{}, err
 		}
+		// Also when it is not there yet: a restore then removes what a newer
+		// version put in it.
+		if inst.Built() {
+			data = append(data, keptDir)
+		}
 	}
 	grants, err := m.store.GetServiceGrants(id)
 	if err != nil {

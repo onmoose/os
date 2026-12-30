@@ -24,6 +24,9 @@ const props = defineProps<{
   // top). startNew says its first level is a new folder not made yet.
   start: string;
   startNew: boolean;
+  // existingOnly is for a folder that must be there already, such as the source
+  // of an app moose builds: no new folder, and not a whole top-level one.
+  existingOnly?: boolean;
 }>();
 const emit = defineEmits<{
   choose: [pick: { source: string; path: string; isNew: boolean }];
@@ -199,12 +202,12 @@ const heading = computed(() => (atTop.value ? sourceName(source.value) : (segs.v
     <div class="flex flex-wrap items-center gap-2 pt-1">
       <!-- The top of the shared tree takes only the shared use-case folders, so
            a new folder there would always be refused (APP_ISOLATION.md). -->
-      <Button v-if="!naming && !(atTop && source === 'shared')" type="button" size="sm" variant="secondary" @click="startNaming">
+      <Button v-if="!naming && !existingOnly && !(atTop && source === 'shared')" type="button" size="sm" variant="secondary" @click="startNaming">
         <FolderPlus class="size-4" aria-hidden="true" /> New folder
       </Button>
       <span class="flex-1" />
       <Button type="button" size="sm" variant="ghost" @click="emit('cancel')">Cancel</Button>
-      <Button type="button" size="sm" :disabled="atTop" @click="choose">Choose this folder</Button>
+      <Button type="button" size="sm" :disabled="atTop || (existingOnly && (segs.length < 2 || notThere))" @click="choose">Choose this folder</Button>
     </div>
   </div>
 </template>

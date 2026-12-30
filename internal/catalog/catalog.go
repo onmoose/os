@@ -564,7 +564,15 @@ type Entry struct {
 	// its one use is WithoutRemapApps, which leaves such an app out of the
 	// store lists on a box with no remap.
 	needsRemap bool
+
+	// preferredSlugs is the manifest's preferred_slugs, when the source has
+	// them. Read them through Slugs.
+	preferredSlugs []string
 }
+
+// Slugs is the addresses this app would ask for at install: its id, and its
+// preferred slugs when the catalog says them.
+func Slugs(e Entry) []string { return append([]string{e.ID}, e.preferredSlugs...) }
 
 // Detail is the full store detail-page view of one app (APP_STORE.md # Catalog
 // schema): everything in Entry plus the long markdown body, screenshots, and the

@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# What a build may reach (docs/specs/APP_HOSTING.md # The network): DNS, HTTP(S),
+# SSH and git. No private address, no port 25, no IPv6, nothing on the box itself.
+# The brain gives the builder's network the bridge name br-moose-build
+# (internal/builder), so the rules are in place before the bridge is.
+#
+# The add and delete make a second load safe, as in metadata-firewall.nft.
+add table inet moose_build
+delete table inet moose_build
+
+table inet moose_build {
+	chain c_forward {
+		type filter hook forward priority -10; policy accept;
+		iifname "br-moose-build" meta nfproto ipv6 drop
+		iifname "br-moose-build" ct state established,related accept
+		iifname "br-moose-build" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } drop
+		iifname "br-moose-build" udp dport 53 accept
+		iifname "br-moose-build" tcp dport { 53, 80, 443, 22, 9418 } accept
+		iifname "br-moose-build" drop
+	}
+	chain c_input {
+		type filter hook input priority -10; policy accept;
+		iifname "br-moose-build" drop
+	}
+}

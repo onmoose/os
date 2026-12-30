@@ -33,6 +33,9 @@ func check(ctx context.Context, admit composeChecker, manifestPath string, opts 
 	if err != nil {
 		return warnings, err // lint errors already name the field/slug/compose problem
 	}
+	if filepath.Base(manifestPath) == manifest.ProjectFile {
+		return warnings, nil // moose makes the compose file of a project itself
+	}
 
 	// lint proved the manifest parses and the compose resolves + parses; re-read
 	// the verbatim compose bytes and run them through admission.

@@ -173,6 +173,8 @@ EOF
 # container; the host-root seed fetch (OUTPUT path) is untouched. The unit + ruleset
 # are committed static files under mkosi.extra/ (etc/moose/metadata-firewall.nft).
 enable_unit /etc/systemd/system/moose-metadata-firewall.service moose-metadata-firewall.service
+# The build sandbox's AppArmor profile and firewall (#727).
+enable_unit /etc/systemd/system/moose-build-sandbox.service moose-build-sandbox.service
 
 # The OS update trial's safety net (UPDATES.md # 1, #563): reboots a box whose
 # new slot was never marked good, when host-agent itself cannot. A timer, so

@@ -151,7 +151,8 @@ func (m *Manager) rollback(ctx context.Context, id string, step func(string)) er
 		From: prev.From, To: prev.To, Rollback: true,
 		PrevKept: true, SnapshotTaken: true, Writing: true,
 		AddedServices: prev.AddedServices, AddedSecrets: prev.AddedSecrets, AddedConfig: prev.AddedConfig,
-		MovedServices: prev.MovedServices, NetworkRemade: prev.NetworkRemade, NewImages: curPins,
+		MovedServices: prev.MovedServices, NetworkRemade: prev.NetworkRemade, NewImages: curPins, PrevTier: prev.PrevTier,
+		PrevVolumes: prev.PrevVolumes,
 	}
 	prevState := inst.State
 	if err := m.store.SetState(id, "updating"); err != nil {
@@ -210,6 +211,7 @@ func (m *Manager) rollback(ctx context.Context, id string, step func(string)) er
 		m.publishUpdateChanged(id)
 		return fmt.Errorf("moose went back to version %s, but it did not start. Start the app to try again", rec.From)
 	}
+	m.reclaimReplaced(ctx, id, rec)
 	inst.State = "running"
 	m.emitState(inst, "updating")
 	m.publishUpdateChanged(id)
@@ -272,6 +274,8 @@ func (m *Manager) recoverRollback(ctx context.Context, inst store.Instance, rec 
 	m.finishRecord(inst.ID, rec)
 	if out, err := m.composeUpInstance(ctx, inst.ID, nil); err != nil {
 		slog.Warn("reconcile: compose up after a rollback", "instance_id", inst.ID, "err", err, "output", out)
+	} else {
+		m.reclaimReplaced(ctx, inst.ID, rec)
 	}
 	inst.State, inst.Version = "running", rec.From
 	m.emitState(inst, "updating")

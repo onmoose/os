@@ -105,6 +105,11 @@ export type CatalogSearchResult = Schemas["SearchResult"];
 // id with the display label the store renders. Carried on the landing payload.
 export type CatalogCategoryRef = Schemas["Category"];
 export type Instance = Schemas["InstanceDTO"];
+export type BuiltApp = Schemas["BuiltAppDTO"];
+export type Deploy = Schemas["DeployDTO"];
+export type AtRisk = Schemas["AtRiskDTO"];
+export type Address = Schemas["AddressDTO"];
+export type BuiltSettings = Schemas["SettingsDTO"];
 // Exposure is the per-app access mode (#306, hosted only): "restricted" is the
 // box-login-gated owner-only default, "public" is anonymous. Unlike Scope below,
 // the brain DOES declare this one as an enum, so the generated schema carries the

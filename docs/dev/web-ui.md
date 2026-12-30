@@ -76,6 +76,8 @@ web-ui/
     ├── installSteps.ts     # the install flow as pages: plan -> pages, AI needs,
     │                       #   the key picked in advance, the session-storage
     │                       #   draft, and the page that owns a 422
+    ├── deploys.ts          # the words for a built app's deploys (#727)
+    ├── useDeployLog.ts     # one deploy's log stream
     ├── updates.ts          # the words for app update outcomes (#634): the failed
     │                       #   step, the tile banner, which apps the toast counts
     │
@@ -88,7 +90,8 @@ web-ui/
     │   ├── AppDetailView.vue   # /store/:id — app detail page; Install starts here
     │   ├── InstallSetupView.vue    # /store/:id/install?step=: the install flow's pages
     │   ├── InstallProgressView.vue # /store/:id/install/:jobId: install job progress
-    │   ├── CustomInstallView.vue  # Door-2 custom-container form (admin-only)
+    │   ├── CustomAppView.vue      # /store/custom: a folder or a compose file (#727); admin-only
+    │   ├── CustomInstallView.vue  # /store/custom/compose: Door-2 custom-container form (admin-only)
     │   ├── FilesView.vue
     │   └── settings/           # Settings left-nav shell + its sections
     │       ├── SettingsLayout.vue        # grouped nav rows (chips on a phone) + content pane
